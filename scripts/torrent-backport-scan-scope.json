@@ -5,15 +5,15 @@
   "owner": "KPanel release maintainers",
   "sourceManifestSha256": "d71dfdf7706b65bcc97fde40b8c44081164bb525be11c12d01a30f500e9a6965",
   "sourceManifestEncoding": "SHA256 of UTF-8 MODULE@VERSION followed by a space and the Go h1 module content checksum; go mod verify checks the downloaded archive and extracted module.",
-  "selectedGraphSha256": "e9c0b6fd8e03a8bc7b9806331f810da5c07c0469e669c21964a91c7dedb62dfc",
+  "selectedGraphSha256": "2c141a8ea86cd366fb3d861c974ff403871707192101f8d4729d812c35ebfd43",
   "buildTargetFilesSha256": {
     "Dockerfile": "0fb7f22b6a2c8c49f948041a2861417706e7895fb9231b430dbf189857c5f102",
     ".github/workflows/release.yml": "8496b64039e21e715ff199723485d50b84adf27b252525281eb78942e68d4ee3",
     "scripts/build-mcp-clients.sh": "29b0e82668f585aa46d10432912e1050954430cfac6a0550dd408d728979e113",
     "Makefile": "f651d8ce2f10adc487118e1ccb476615347661922a8c8ef529f1b8013da5d53e"
   },
-  "closureSha256": "4a9ba1c2226cbd09dc69dbc33f9ac44f610d29a5a549f4823b76b4987633caea",
-  "firstPartySourceSha256": "fdb0adb0214b4a2be407674649b88ed288badf1924bebcbb2aaea1b196775250",
+  "closureSha256": "5d708ada30749dfecad24c23e0e4b4822d180ff0a382f9c401161e7844aa0e70",
+  "firstPartySourceSha256": "5bc1b89694caa520a4853c967b050fd07b26571a18b6bb4526541f51b2506506",
   "buildTargetHashEncoding": "UTF-8 with LF line endings",
   "closureEncoding": "SHA256 of JSON.stringify of ordered OS/architecture rows; packages sorted by import path; path, module and selected version; stdlib go1.27.4; main-module packages additionally bind relative sourceDirectory and sorted actual GoFiles.",
   "firstPartySourceEncoding": "SHA256 of JSON.stringify of all cmd/internal Go source path and SHA256 pairs sorted by relative path; contents normalized to UTF-8 LF. All actual main-module production GoFiles must be covered. Generated .pb.go and .proto files or symlinks require a new review.",
@@ -584,6 +584,16 @@
       "severity": "HIGH",
       "disposition": "not-in-production",
       "reason": "The affected module is present in the selected build list but absent from all six verified production package closures. Its upstream command/test use remains an inventory finding."
+    },
+    {
+      "scope": "standalone",
+      "kind": "vulnerability",
+      "id": "CVE-2026-135388",
+      "module": "github.com/pion/dtls/v3",
+      "version": "v3.0.3",
+      "severity": "CRITICAL",
+      "disposition": "superseded-by-selected-version",
+      "reason": "The pinned upstream standalone torrent lock retains v3.0.3. KPanel selects and builds v3.1.13, the recorded upstream fixed version, in the actual and original production closures. The production and selected Trivy reports for candidate d9a8ad8e contain no finding for this CVE."
     }
   ],
   "rc130Rc10IdentitySummary": "RC10 source rebind after desktop open chooser, local music metadata cache and the Windows cache-removal fix: canonical firstPartySources observed 1,314 Go/proto files; scan-inventories with Go 1.27.3 matched actual and original production closures across all six OS/architecture targets. The existing dependency graph, module manifests and build-target files are unchanged. Exact-SHA GitHub CI, security scanners and full Release L3 remain mandatory; this identity record is not a scan or release result.",
@@ -612,5 +622,12 @@
   "rc131Rc5InventoryEvidenceSha256": "1fd022e130534759c709819b88c307ac454ab6cc78c7b67c2aaf33cfb273fcb9",
   "rc131Rc5FinalRebindSummary": "RC5 source rebind after the legacy third-party selector runtime guard, bounded live appmarket task-log redaction (including the AppJobs list projection) and Compose pull-policy filtering. Canonical Go 1.27.4 inventory observes 1,351 first-party Go files and 113 production modules; source manifest, selected graph, build-target hashes and all six actual/original closure identities remain unchanged. The first-party source identity is 65f6260532bf6e52716308cf1ff9999729395209a962c7701c1bd8fd6a6ffcd1; source-file comparison shows only internal/appmarket/jobs.go and terminal_log_test.go changed from the preceding RC5 binding. The 38 findings/dispositions and Nov22-Dec6 observation window remain unchanged. This receipt is not a vulnerability scan, CI/L2/L3, publication or deployment result.",
   "rc131Rc5FinalInventoryProbeEvidenceSha256": "a054f2d17ac099ec7229c900915ff3b3f426e2adadab689b5beff31e4596b279",
-  "rc131Rc5FinalInventoryProbeLogSha256": "a1ef7c141854ce22e59c2bd81e9b6945515811415a7f524819c8803897789363"
+  "rc131Rc5FinalInventoryProbeLogSha256": "a1ef7c141854ce22e59c2bd81e9b6945515811415a7f524819c8803897789363",
+  "rc131Rc6PionStandaloneScanEvidence": {
+    "production": "fc6a02c9f5acb1a36de31a1fdabfed5cf4ac0b463462c42d36302b8d12b82ad1",
+    "selected": "7b0592eb26a5e0bb634c3c95d1479beba9b5b99ba3de74960d53b3aa9cc42004",
+    "standalone": "970464f2299bd0fe7d71cac028737854d7bc412f1fd5cd792a644fc89df1ede0"
+  },
+  "rc131Rc6PionStandaloneRun": "46839267980",
+  "rc131Rc6PionStandaloneSummary": "Pinned Trivy 0.74.0 reported unchanged production (0) and selected (10) scopes on candidate d9a8ad8e. The standalone upstream scan retained its 28 reviewed findings and added exactly one old Pion DTLS v3.0.3 finding. The actual and original KPanel module closures select verified v3.1.13. Keep the finding scoped to the standalone report, preserve fatal production matching, and retain the 2026-12-06 expiry."
 }

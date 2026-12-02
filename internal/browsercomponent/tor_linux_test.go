@@ -47,7 +47,7 @@ func TestTorSelectionRequiresUninstallAndSurvivesRuntimeRecovery(t *testing.T) {
 	if _, err = s.Start(ctx, contract.BrowserComponentRequest{Action: "install", Kind: "chromium", ExpectedResourceVersion: v.ResourceVersion}); !errors.Is(err, ErrConflict) {
 		t.Fatal(err)
 	}
-	f.imageOverride = "kpanel-browser-tor:16.0.1-kpanel.1"
+	f.imageOverride = "kpanel-browser-tor:16.0.1-kpanel.2"
 	v, err = s.Snapshot(ctx)
 	if err != nil || v.Kind != "tor" || v.Image != f.imageOverride || !v.NeedsUpgrade {
 		t.Fatalf("legacy image must remain visible until repair: %+v, %v", v, err)
