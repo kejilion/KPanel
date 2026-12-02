@@ -17,6 +17,9 @@ const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const MAIN_MODULE = 'github.com/kejilion/kejilion-panel';
 const BUILD_FILES = ['Dockerfile', '.github/workflows/release.yml', 'scripts/build-mcp-clients.sh', 'Makefile'];
 const GO_VERSION = 'go1.27.4';
+const PION_DTLS_MODULE = 'github.com/pion/dtls/v3';
+const PION_DTLS_ADVISORY = 'CVE-2026-135388';
+const PION_DTLS_FIXED_VERSION = 'v3.1.13';
 const SOURCE_ROOTS = ['cmd', 'internal'];
 const ascii = (a, b) => {
   if (a < b) return -1;
@@ -103,7 +106,7 @@ export function validateScanScope(policy, identity, now = new Date()) {
       || JSON.stringify(policy.buildTargetFilesSha256) !== JSON.stringify(identity.buildTargetFilesSha256)) throw new Error('Scan scope source, targets or closure changed');
   if (policy.review?.state !== 'reviewed' || !policy.owner || !policy.review.reviewerRole
       || !/^[a-f0-9]{64}$/.test(policy.review.evidenceSha256 ?? '')) throw new Error('Scan scope requires independent review');
-  if (!Array.isArray(policy.findings) || policy.findings.length !== 38) throw new Error('Unexpected bounded scan scope');
+  if (!Array.isArray(policy.findings) || policy.findings.length !== 39) throw new Error('Unexpected bounded scan scope');
   const keys = new Set();
   for (const f of policy.findings) {
     const key = [f.scope, f.kind, f.id, f.module, f.version].join('|');
@@ -114,8 +117,13 @@ export function validateScanScope(policy, identity, now = new Date()) {
         || keys.has(key)) throw new Error('Invalid or duplicate bounded scan finding');
     keys.add(key);
   }
+  if (!policy.findings.some(f => f.scope === 'standalone' && f.kind === 'vulnerability'
+      && f.id === PION_DTLS_ADVISORY && f.module === PION_DTLS_MODULE && f.version === 'v3.0.3'
+      && f.severity === 'CRITICAL' && f.disposition === 'superseded-by-selected-version')) {
+    throw new Error('The reviewed standalone Pion DTLS finding is missing');
+  }
   if (policy.findings.filter(f => f.scope === 'selected' && f.kind === 'vulnerability').length !== 10
-      || policy.findings.filter(f => f.scope === 'standalone' && f.kind === 'vulnerability').length !== 26
+      || policy.findings.filter(f => f.scope === 'standalone' && f.kind === 'vulnerability').length !== 27
       || policy.findings.filter(f => f.scope === 'standalone' && f.kind === 'misconfiguration').length !== 2) throw new Error('Unexpected bounded scan finding kinds');
 }
 
@@ -168,7 +176,11 @@ export function verifyScanReport(report, inventory, exitCode, scope, policy, pro
     } else if (allowed.disposition === 'not-in-production') {
       if (productionNames.has(f.module)) throw new Error('Previously nonproduction module is now in production');
     } else if (allowed.disposition === 'superseded-by-selected-version') {
-      if (scope !== 'standalone' || !selectedVersions.has(f.module) || selectedVersions.get(f.module) === f.version) throw new Error('Standalone finding is not superseded by the selected version');
+      const selectedVersion = selectedVersions.get(f.module);
+      if (scope !== 'standalone' || !selectedVersion || selectedVersion === f.version) throw new Error('Standalone finding is not superseded by the selected version');
+      if (f.id === PION_DTLS_ADVISORY && f.module === PION_DTLS_MODULE && selectedVersion !== PION_DTLS_FIXED_VERSION) {
+        throw new Error('The standalone Pion DTLS finding requires the reviewed fixed selected version');
+      }
     } else throw new Error('Invalid vulnerability disposition');
   }
   return { scope, actualScannerExitCode: exitCode, packageCount: found.size, findingsRetained: findings,

@@ -584,6 +584,16 @@
       "severity": "HIGH",
       "disposition": "not-in-production",
       "reason": "The affected module is present in the selected build list but absent from all six verified production package closures. Its upstream command/test use remains an inventory finding."
+    },
+    {
+      "scope": "standalone",
+      "kind": "vulnerability",
+      "id": "CVE-2026-135388",
+      "module": "github.com/pion/dtls/v3",
+      "version": "v3.0.3",
+      "severity": "CRITICAL",
+      "disposition": "superseded-by-selected-version",
+      "reason": "The pinned upstream standalone torrent lock retains v3.0.3. KPanel selects and builds v3.1.13, the recorded upstream fixed version, in the actual and original production closures. The production and selected Trivy reports for candidate d9a8ad8e contain no finding for this CVE."
     }
   ],
   "rc130Rc10IdentitySummary": "RC10 source rebind after desktop open chooser, local music metadata cache and the Windows cache-removal fix: canonical firstPartySources observed 1,314 Go/proto files; scan-inventories with Go 1.27.3 matched actual and original production closures across all six OS/architecture targets. The existing dependency graph, module manifests and build-target files are unchanged. Exact-SHA GitHub CI, security scanners and full Release L3 remain mandatory; this identity record is not a scan or release result.",
@@ -616,5 +626,12 @@
   "rc131Rc6IdentitySummary": "RC6 Go 1.27.4 source qualification: all six actual/original production closures agree. Only media.go appears in the Linux and Windows virtualmachine package file lists. Module inventories, build targets, findings and the reviewed 2026-11-22 to 2026-12-06 window are unchanged. Exact candidate CI and L3 remain required.",
   "rc131Rc6InventoryEvidenceSha256": "060ab709a5e09cd3de6e6a646d185359499440cb03b2bf836ebc3388bed8fefd",
   "rc131Rc6PionIdentitySummary": "RC6 security qualification with Go 1.27.4: the selected and production inventories update Pion DTLS to v3.1.13 and add its required transport/v5 v5.0.0. Six actual/original closures match, with only Pion package identity changes. Standalone torrent and reviewed finding dispositions, build targets and observation window remain unchanged. The exact hosted scans and release gates still apply.",
-  "rc131Rc6PionInventorySha256": "867ea55a4352822a487be6d5993fa0e266e07d2c94af9311bf592d1e7fccbdb6"
+  "rc131Rc6PionInventorySha256": "867ea55a4352822a487be6d5993fa0e266e07d2c94af9311bf592d1e7fccbdb6",
+  "rc131Rc6PionStandaloneScanEvidence": {
+    "production": "fc6a02c9f5acb1a36de31a1fdabfed5cf4ac0b463462c42d36302b8d12b82ad1",
+    "selected": "7b0592eb26a5e0bb634c3c95d1479beba9b5b99ba3de74960d53b3aa9cc42004",
+    "standalone": "970464f2299bd0fe7d71cac028737854d7bc412f1fd5cd792a644fc89df1ede0"
+  },
+  "rc131Rc6PionStandaloneRun": "46839267980",
+  "rc131Rc6PionStandaloneSummary": "Pinned Trivy 0.74.0 reported unchanged production (0) and selected (10) scopes on candidate d9a8ad8e. The standalone upstream scan retained its 28 reviewed findings and added exactly one old Pion DTLS v3.0.3 finding. The actual and original KPanel module closures select verified v3.1.13. Keep the finding scoped to the standalone report, preserve fatal production matching, and retain the 2026-12-06 expiry."
 }
