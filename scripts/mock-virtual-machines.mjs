@@ -5,7 +5,6 @@ const machines = [
   { id: '22222222-2222-2222-2222-222222222222', name: 'debian-test', osId: 'http://debian.org/debian/12', state: 'shut off', cpus: 1, memoryMiB: 1024, autostart: false, resourceVersion: version, addresses: [], disks: [{ target: 'vda', path: '/var/lib/libvirt/images/debian-test.qcow2', device: 'disk' }], console: true },
 ]
 const jobs = []
-machines[1].disks.push({ target: 'sda', path: '', device: 'cdrom', media: true })
 const requests = new Map()
 const environment = { supported: true, ready: true, writable: true, installable: true, reason: '', architecture: 'amd64', missing: [], cpus: 8, memoryMiB: 16384 }
 
@@ -18,7 +17,7 @@ export async function handleMockVirtualMachines(request, response, url, { send, 
   const input = await readJSON(request)
   if (!input || typeof input !== 'object' || Array.isArray(input)
     || typeof input.requestId !== 'string' || !input.requestId || input.requestId.length > 128
-    || !['create', 'install', 'prepare', 'start', 'shutdown', 'reboot', 'poweroff', 'autostart', 'mount', 'eject', 'boot', 'enableClipboard', 'delete'].includes(input.action)
+    || !['create', 'install', 'prepare', 'start', 'shutdown', 'reboot', 'poweroff', 'autostart', 'eject', 'delete'].includes(input.action)
     || (input.name !== undefined && (typeof input.name !== 'string' || input.name.length > 80))) {
     send(response, 422, { code: 'vm_invalid', title: 'Invalid mock action' })
     return true
@@ -37,12 +36,6 @@ export async function handleMockVirtualMachines(request, response, url, { send, 
     if (input.action === 'create') machines.push({ id: input.requestId, name: input.name, osId: input.source === 'cloud' ? ({'debian-12':'http://debian.org/debian/12','ubuntu-24.04':'http://ubuntu.com/ubuntu/24.04'}[input.image]) : undefined, cpus: input.cpus, memoryMiB: input.memoryMiB, state: 'running', autostart: input.autostart, resourceVersion: version, addresses: [], disks: [{ target: 'vda', path: `/var/lib/libvirt/images/${input.name}.qcow2`, device: 'disk' }], console: true })
     else if (input.action === 'delete') machines.splice(machines.indexOf(machine), 1)
     else if (input.action === 'autostart') machine.autostart = input.autostart
-    else if (input.action === 'enableClipboard') machine.clipboard = true
-    else if (input.action === 'mount' || input.action === 'eject') {
-      const drive = machine.disks.find(disk => disk.media && disk.target === input.target)
-      if (drive) drive.path = input.action === 'mount' ? `/var/lib/libvirt/images/${input.image}` : ''
-      else if (input.action === 'mount') machine.disks.push({ target: 'sdb', path: `/var/lib/libvirt/images/${input.image}`, device: 'cdrom', media: true })
-    }
     else if (['start', 'reboot', 'shutdown', 'poweroff'].includes(input.action)) machine.state = ['shutdown', 'poweroff'].includes(input.action) ? 'shut off' : 'running'
     if (machine) machine.resourceVersion = (BigInt(`0x${machine.resourceVersion}`) + 1n).toString(16).padStart(64, '0')
     job.status = 'succeeded'; job.stage = 'completed'; job.updatedAt = new Date().toISOString()
