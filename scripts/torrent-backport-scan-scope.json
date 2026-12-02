@@ -5,15 +5,15 @@
   "owner": "KPanel release maintainers",
   "sourceManifestSha256": "d71dfdf7706b65bcc97fde40b8c44081164bb525be11c12d01a30f500e9a6965",
   "sourceManifestEncoding": "SHA256 of UTF-8 MODULE@VERSION followed by a space and the Go h1 module content checksum; go mod verify checks the downloaded archive and extracted module.",
-  "selectedGraphSha256": "e9c0b6fd8e03a8bc7b9806331f810da5c07c0469e669c21964a91c7dedb62dfc",
+  "selectedGraphSha256": "2c141a8ea86cd366fb3d861c974ff403871707192101f8d4729d812c35ebfd43",
   "buildTargetFilesSha256": {
     "Dockerfile": "0fb7f22b6a2c8c49f948041a2861417706e7895fb9231b430dbf189857c5f102",
     ".github/workflows/release.yml": "8496b64039e21e715ff199723485d50b84adf27b252525281eb78942e68d4ee3",
     "scripts/build-mcp-clients.sh": "29b0e82668f585aa46d10432912e1050954430cfac6a0550dd408d728979e113",
     "Makefile": "f651d8ce2f10adc487118e1ccb476615347661922a8c8ef529f1b8013da5d53e"
   },
-  "closureSha256": "ee5d040b48e669597665cdca68fa5ec606ce5487a95ab1125655a0ca0a30db39",
-  "firstPartySourceSha256": "879b9a5e0ce43220fe58b1aa24bd6de71bcd6c812a2f690d01c94b4fd90c3953",
+  "closureSha256": "63143fedd20bfe3a9be3efba6805359745aff3aae751e8ba5d19a74e1a116f80",
+  "firstPartySourceSha256": "3c8c12fce1bc4f6e6da5ceaadb196e1915c52b9bb85c8c19b3d86414a1126f81",
   "buildTargetHashEncoding": "UTF-8 with LF line endings",
   "closureEncoding": "SHA256 of JSON.stringify of ordered OS/architecture rows; packages sorted by import path; path, module and selected version; stdlib go1.27.4; main-module packages additionally bind relative sourceDirectory and sorted actual GoFiles.",
   "firstPartySourceEncoding": "SHA256 of JSON.stringify of all cmd/internal Go source path and SHA256 pairs sorted by relative path; contents normalized to UTF-8 LF. All actual main-module production GoFiles must be covered. Generated .pb.go and .proto files or symlinks require a new review.",
@@ -614,5 +614,7 @@
   "rc131Rc5FinalInventoryProbeEvidenceSha256": "a054f2d17ac099ec7229c900915ff3b3f426e2adadab689b5beff31e4596b279",
   "rc131Rc5FinalInventoryProbeLogSha256": "a1ef7c141854ce22e59c2bd81e9b6945515811415a7f524819c8803897789363",
   "rc131Rc6IdentitySummary": "RC6 Go 1.27.4 source qualification: all six actual/original production closures agree. Only media.go appears in the Linux and Windows virtualmachine package file lists. Module inventories, build targets, findings and the reviewed 2026-11-22 to 2026-12-06 window are unchanged. Exact candidate CI and L3 remain required.",
-  "rc131Rc6InventoryEvidenceSha256": "060ab709a5e09cd3de6e6a646d185359499440cb03b2bf836ebc3388bed8fefd"
+  "rc131Rc6InventoryEvidenceSha256": "060ab709a5e09cd3de6e6a646d185359499440cb03b2bf836ebc3388bed8fefd",
+  "rc131Rc6PionIdentitySummary": "RC6 security qualification with Go 1.27.4: the selected and production inventories update Pion DTLS to v3.1.13 and add its required transport/v5 v5.0.0. Six actual/original closures match, with only Pion package identity changes. Standalone torrent and reviewed finding dispositions, build targets and observation window remain unchanged. The exact hosted scans and release gates still apply.",
+  "rc131Rc6PionInventorySha256": "867ea55a4352822a487be6d5993fa0e266e07d2c94af9311bf592d1e7fccbdb6"
 }

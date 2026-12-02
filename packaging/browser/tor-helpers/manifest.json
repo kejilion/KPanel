@@ -26,8 +26,11 @@
       "package": "./cmd/lyrebird",
       "url": "https://gitlab.torproject.org/api/v4/projects/tpo%2Fanti-censorship%2Fpluggable-transports%2Flyrebird/repository/archive.tar.gz?sha=59ac7e400c384773f5584dbe366516ad04a33d9f",
       "archiveSha256": "a8e294e74a0737576f020e273000969ab4bb427ad93846291b6d9c8be33a7e75",
-      "moduleSha256": "c42888a84c42eee88ae15bb9ee3ffe3fcda13cfda1a12c06a8b97bcac3819968",
-      "sumSha256": "3820dbfd1ed260785089adc7b338c86d51e25ae887f410da82d611e524f0379b"
+      "moduleSha256": "23191621bfa78950c1a75ffd185372f55c7d39138cad0fa3390782fb4b40c561",
+      "sumSha256": "23d427c85c2e323b04f1797f0b5fcb3918828c14ecfccfa0bac15fce8c924344",
+      "dependencyOverrides": {
+        "github.com/pion/dtls/v3": "v3.1.13"
+      }
     }
   },
   "origin": "KPanel rebuild of pinned Tor helper sources with security dependency updates; these two helper binaries are not the original Tor-signed bytes"

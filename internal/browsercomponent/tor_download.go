@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const torArchiveURL = "https://dist.torproject.org/torbrowser/16.0.1/tor-browser-linux-x86_64-16.0.1.tar.xz"
+const torArchiveURL = "https://archive.torproject.org/tor-package-archive/torbrowser/16.0.1/tor-browser-linux-x86_64-16.0.1.tar.xz"
 const torArchiveSHA256 = "5b36ad610c20c81faa72caf27d1cd3a11f14a327c320b4cec581400016ba78b0"
 
 func downloadTor(ctx context.Context, directory string) error {
