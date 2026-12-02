@@ -8,6 +8,7 @@ declare module '@novnc/novnc' {
     sendCtrlAltDel(): void
     sendCredentials(credentials: { password: string }): void
     clipboardPasteFrom(text: string): void
+    focus(): void
     sendKey(keysym: number, code: string, down?: boolean): void
   }
 }

@@ -46,8 +46,28 @@ describe('virtual machine journey', () => {
     await w.get('.vm-form').trigger('submit');await flushPromises();expect(w.text()).toContain('确认创建')
     await w.get('.vm-form').trigger('submit');await flushPromises()
     expect(mocks.action).toHaveBeenCalledTimes(1)
-    expect(mocks.action.mock.calls[0]![0]).toMatchObject({action:'create',name:'my-test',source:'iso',image:'debian.iso',pool:'default',network:'default'})
+    expect(mocks.action.mock.calls[0]![0]).toMatchObject({action:'create',name:'my-test',source:'iso',image:'debian.iso',pool:'default',network:'default',diskBus:'sata'})
     expect(w.text()).toContain('请求已接收')
+  })
+  it('inserts media into the selected optical drive', async () => {
+    mocks.list.mockResolvedValue({ ...data, machines: [{ ...machine, disks: [
+      { target: 'vda', device: 'disk', path: '/images/system.qcow2' },
+      { target: 'sda', device: 'cdrom', path: '', media: true },
+    ] }] })
+    const w = view(); await flushPromises()
+    await click(w, '详情'); await click(w, '插入 ISO'); await click(w, '确认操作')
+    expect(mocks.action.mock.calls[0]![0]).toMatchObject({
+      action: 'mount', id: machine.id, target: 'sda', pool: 'default', image: 'debian.iso',
+      expectedResourceVersion: machine.resourceVersion,
+    })
+  })
+  it('sets boot priority for a shut-off virtual machine', async () => {
+    mocks.list.mockResolvedValue({ ...data, machines: [{ ...machine, state: 'shut off' }] })
+    const w = view(); await flushPromises()
+    await click(w, '详情'); await click(w, '固件与启动')
+    await w.get('[role="dialog"] select').setValue('cdrom')
+    await click(w, '确认操作')
+    expect(mocks.action.mock.calls[0]![0]).toMatchObject({ action: 'boot', firstBoot: 'cdrom', id: machine.id })
   })
   it('confirms deletion with disk retention by default', async () => {
     const w=view();await flushPromises();await click(w,'详情');await click(w,'删除')

@@ -32,7 +32,12 @@ const selectedJobID = ref('')
 const selectedJob = computed(() => snapshot.value?.jobs.find(job => job.id === selectedJobID.value))
 const confirmation = ref<{ action: string; machine: VirtualMachine }>()
 const deleteDisks = ref(false)
+const drive = ref('')
+const mediaPool = ref('')
+const mediaImage = ref('')
+const firstBoot = ref('')
 const form = reactive({ name: '', source: 'cloud', image: 'debian-12', cpus: 2, memoryMiB: 2048, diskGiB: 20, pool: 'default', network: 'default', username: 'kpanel', publicKey: '', password: '', autostart: false })
+const diskBus = ref('sata')
 let controller: AbortController | undefined
 let timer: ReturnType<typeof setTimeout> | undefined
 let active = true
@@ -42,6 +47,9 @@ const writable = computed(() => snapshot.value?.environment.writable && !pending
 const machines = computed(() => (snapshot.value?.machines ?? []).filter(m => (filter.value === 'all' || m.state === filter.value) && m.name.toLowerCase().includes(search.value.toLowerCase())))
 const detail = computed(() => snapshot.value?.machines.find(m => m.id === detailID.value))
 const isoImages = computed(() => snapshot.value?.images.filter(image => image.path === form.pool) ?? [])
+const mediaPools = computed(() => snapshot.value?.pools.filter(pool => snapshot.value?.images.some(image => image.path === pool.name)) ?? [])
+const mediaImages = computed(() => snapshot.value?.images.filter(image => image.path === mediaPool.value) ?? [])
+const opticalDrives = computed(() => confirmation.value?.machine.disks.filter(disk => disk.media && (confirmation.value?.action !== 'eject' || disk.path)) ?? [])
 const steps = computed(() => [t('sourceStep'), t('settingsStep'), t('reviewStep')])
 const envReason = computed(() => {
   const reason = snapshot.value?.environment.reason
@@ -92,6 +100,7 @@ function openCreate(): void {
   step.value = 0; formError.value = ''; notice.value = ''
   form.pool = snapshot.value?.pools.find(p => p.name === 'default')?.name || snapshot.value?.pools[0]?.name || ''
   form.network = snapshot.value?.networks.find(n => n.name === 'default')?.name || snapshot.value?.networks[0]?.name || ''
+  diskBus.value = snapshot.value?.environment.architecture === 'arm64' ? 'virtio' : 'sata'
   wizard.value = true
 }
 function validStep(): boolean {
@@ -126,17 +135,45 @@ async function submit(input: Omit<VMRequest, 'requestId'>): Promise<void> {
 }
 async function create(): Promise<void> {
   if (!validStep()) return
-  await submit({ action: 'create', ...form, publicKey: form.source === 'cloud' && loginMethod.value === 'key' ? form.publicKey.trim() : '', password: form.source === 'cloud' && loginMethod.value === 'password' ? form.password : '', username: form.source === 'cloud' ? form.username : '' })
+  await submit({ action: 'create', ...form, diskBus: form.source === 'iso' ? diskBus.value : undefined, publicKey: form.source === 'cloud' && loginMethod.value === 'key' ? form.publicKey.trim() : '', password: form.source === 'cloud' && loginMethod.value === 'password' ? form.password : '', username: form.source === 'cloud' ? form.username : '' })
 }
-function confirm(action: string, machine: VirtualMachine): void { confirmation.value = { action, machine: { ...machine } }; deleteDisks.value = false; formError.value = '' }
+function confirm(action: string, machine: VirtualMachine): void {
+  confirmation.value = { action, machine: { ...machine } }
+  deleteDisks.value = false
+  formError.value = ''
+  drive.value = opticalDrives.value[0]?.target ?? ''
+  mediaPool.value = mediaPools.value[0]?.name ?? ''
+  mediaImage.value = mediaImages.value[0]?.name ?? ''
+  firstBoot.value = ''
+}
+function actionAvailable(action: string, machine: VirtualMachine): boolean {
+  if (!writable.value) return false
+  switch (action) {
+    case 'start': case 'boot': return machine.state === 'shut off'
+    case 'enableClipboard': return machine.state === 'shut off' && machine.console && !machine.clipboard
+    case 'shutdown': case 'reboot': case 'poweroff': return machine.state === 'running'
+    case 'mount': return machine.state === 'shut off' || (['running', 'paused'].includes(machine.state) && machine.disks.some(disk => disk.media))
+    case 'eject': return ['shut off', 'running', 'paused'].includes(machine.state) && machine.disks.some(disk => disk.media && disk.path)
+    default: return true
+  }
+}
 async function apply(): Promise<void> {
   const item = confirmation.value
-  if (!item) return
-  await submit({ action: item.action, id: item.machine.id, expectedResourceVersion: item.machine.resourceVersion, autostart: item.action === 'autostart' ? !item.machine.autostart : undefined, deleteDisks: item.action === 'delete' ? deleteDisks.value : undefined })
+  if (!item || (item.action === 'mount' && !mediaImage.value)) return
+  const { action, machine } = item
+  await submit({
+    action, id: machine.id, expectedResourceVersion: machine.resourceVersion,
+    autostart: action === 'autostart' ? !machine.autostart : undefined,
+    deleteDisks: action === 'delete' ? deleteDisks.value : undefined,
+    target: action === 'mount' || action === 'eject' ? drive.value || undefined : undefined,
+    pool: action === 'mount' ? mediaPool.value : undefined,
+    image: action === 'mount' ? mediaImage.value : undefined,
+    firstBoot: action === 'boot' ? firstBoot.value || undefined : undefined,
+  })
 }
 const confirmationHint = computed(() => {
   const action = confirmation.value?.action
-  return action && ['delete', 'poweroff', 'shutdown', 'reboot', 'eject', 'autostart'].includes(action) ? t(`${action}Hint` as VMTextKey) : ''
+  return action && ['delete', 'poweroff', 'shutdown', 'reboot', 'eject', 'mount', 'boot', 'enableClipboard', 'autostart'].includes(action) ? t(`${action}Hint` as VMTextKey) : ''
 })
 function resume(): void { active = true; void load() }
 watch(step, async () => { await nextTick(); wizardForm.value?.querySelector<HTMLElement>('input, select, textarea')?.focus() })
@@ -194,16 +231,71 @@ onBeforeUnmount(pause)
           <label>{{ t('name') }}<input v-model="form.name" maxlength="63" required autocomplete="off" placeholder="my-server" /></label>
           <div class="vm-form-grid"><label>{{ t('cpus') }}<input v-model.number="form.cpus" type="number" min="1" max="256" required /></label><label>{{ t('memory') }}<input v-model.number="form.memoryMiB" type="number" min="256" max="1048576" step="256" required /></label><label>{{ t('disk') }}<input v-model.number="form.diskGiB" type="number" min="4" max="65536" required /></label></div>
           <template v-if="form.source === 'cloud'"><label>{{ t('username') }}<input v-model="form.username" required autocomplete="off" maxlength="31" /></label><label>{{ t('loginMethod') }}<select v-model="loginMethod"><option value="password">{{ t('passwordLogin') }}</option><option value="key">{{ t('keyLogin') }}</option></select></label><label v-if="loginMethod === 'password'">{{ t('loginPassword') }}<input v-model="form.password" type="password" autocomplete="new-password" required minlength="12" maxlength="72" /></label><p v-if="loginMethod === 'password'" class="vm-muted">{{ t('passwordHint') }}</p><label v-if="loginMethod === 'key'">{{ t('publicKey') }}<textarea v-model="form.publicKey" required rows="3" maxlength="8192" spellcheck="false" :aria-description="t('keyHint')" /></label><p v-if="loginMethod === 'key'" class="vm-muted">{{ t('keyHint') }}</p></template>
+          <template v-if="form.source === 'iso'">
+            <label>{{ t('diskBus') }}<select v-model="diskBus"><option value="sata">SATA</option><option value="virtio">VirtIO</option></select></label>
+            <p class="vm-muted">{{ t('diskBusHint') }}</p>
+          </template>
           <details><summary>{{ t('advanced') }}</summary><div class="vm-form-grid"><label>{{ t('pool') }}<select v-model="form.pool"><option v-for="pool in snapshot?.pools" :key="pool.name">{{ pool.name }}</option></select></label><label>{{ t('network') }}<select v-model="form.network"><option v-for="network in snapshot?.networks" :key="network.name">{{ network.name }}</option></select></label></div><p class="vm-muted">{{ t('networkHint') }}</p><label class="vm-check"><input v-model="form.autostart" type="checkbox" />{{ t('autostart') }}</label></details>
         </template>
-        <template v-else><dl class="vm-review"><dt>{{ t('name') }}</dt><dd>{{ form.name }}</dd><dt>{{ t('image') }}</dt><dd>{{ form.image }}</dd><dt>{{ t('resources') }}</dt><dd>{{ form.cpus }} CPU · {{ form.memoryMiB }} MiB · {{ form.diskGiB }} GiB</dd><dt>{{ t('pool') }}</dt><dd>{{ form.pool }}</dd><dt>{{ t('network') }}</dt><dd>{{ form.network }}</dd><dt v-if="form.source === 'cloud'">{{ t('username') }}</dt><dd v-if="form.source === 'cloud'">{{ form.username }}</dd></dl><p class="vm-alert">{{ t('reviewHint') }}</p><p class="vm-muted">{{ t('readyHint') }}</p></template>
+        <template v-else><dl class="vm-review"><dt>{{ t('name') }}</dt><dd>{{ form.name }}</dd><dt>{{ t('image') }}</dt><dd>{{ form.image }}</dd><dt>{{ t('resources') }}</dt><dd>{{ form.cpus }} CPU · {{ form.memoryMiB }} MiB · {{ form.diskGiB }} GiB</dd><dt>{{ t('pool') }}</dt><dd>{{ form.pool }}</dd><dt>{{ t('network') }}</dt><dd>{{ form.network }}</dd><dt v-if="form.source === 'iso'">{{ t('diskBus') }}</dt><dd v-if="form.source === 'iso'">{{ diskBus === 'sata' ? 'SATA' : 'VirtIO' }}</dd><dt v-if="form.source === 'cloud'">{{ t('username') }}</dt><dd v-if="form.source === 'cloud'">{{ form.username }}</dd></dl><p class="vm-alert">{{ t('reviewHint') }}</p><p class="vm-muted">{{ t('readyHint') }}</p></template>
         <footer class="vm-actions"><button type="button" class="button button--secondary" :disabled="submitting" @click="step ? step-- : wizard = false">{{ step ? t('back') : t('cancel') }}</button><button type="submit" class="button button--primary" :disabled="submitting || !writable">{{ submitting ? t('queued') : step < 2 ? t('next') : t('submit') }}</button></footer>
       </form>
     </ModalDialog>
 
     <ModalDialog :open="installOpen" :title="prepareMode ? t('prepareTitle') : t('installTitle')" :close-disabled="submitting" @close="installOpen = false"><div class="vm-form"><p>{{ prepareMode ? t('prepareHint') : t('installHint') }}</p><p v-if="!prepareMode" class="vm-muted">{{ t('installNote') }}</p><p v-if="formError" role="alert" class="vm-alert vm-alert--error">{{ formError }}</p><footer class="vm-actions"><button class="button button--secondary" :disabled="submitting" @click="installOpen = false">{{ t('cancel') }}</button><button class="button button--primary" :disabled="submitting || !writable" @click="submit({ action: prepareMode ? 'prepare' : 'install' })">{{ prepareMode ? t('prepare') : t('install') }}</button></footer></div></ModalDialog>
-    <ModalDialog :open="!!detail" :title="detail?.name || t('details')" size="large" @close="detailID = ''"><div v-if="detail" class="vm-form"><div class="vm-machine"><VMSystemIcon :os-id="detail.osId" /><span>{{ t('declaredSystem') }}：{{ virtualMachineSystem(detail.osId)?.label || t('unknownSystem') }}</span></div><dl class="vm-review"><dt>{{ t('state') }}</dt><dd>{{ state(detail.state) }}</dd><dt>{{ t('resources') }}</dt><dd>{{ detail.cpus }} CPU · {{ detail.memoryMiB }} MiB</dd><dt>{{ t('autostart') }}</dt><dd>{{ detail.autostart ? t('enabled') : t('disabled') }}</dd></dl><p class="vm-muted">{{ detail.addresses.length ? detail.addresses.join(', ') : t('addressPending') }}</p><h3>{{ t('diskFiles') }}</h3><p v-for="disk in detail.disks" :key="disk.target" class="vm-path"><code>{{ disk.target }} · {{ disk.path }}</code></p><div class="vm-actions"><button class="button button--secondary" :disabled="detail.state !== 'running' || !detail.console" @click="consoleMachine = detail">{{ t('console') }}</button><button v-for="action in ['start', 'shutdown', 'reboot', 'poweroff', 'autostart', 'eject', 'delete']" :key="action" class="button button--secondary" :disabled="!writable || (['shutdown', 'reboot', 'poweroff'].includes(action) && detail.state !== 'running') || (action === 'start' && detail.state !== 'shut off')" @click="confirm(action, detail)">{{ actionLabel(action) }}</button></div></div></ModalDialog>
-    <ModalDialog :open="!!confirmation" :title="confirmation ? actionLabel(confirmation.action) : t('confirm')" :close-disabled="submitting" @close="confirmation = undefined"><div class="vm-form"><p>{{ t('confirmTarget') }}：<strong>{{ confirmation?.machine.name }}</strong></p><p>{{ confirmationHint }}</p><template v-if="confirmation?.action === 'delete'"><label class="vm-check"><input v-model="deleteDisks" type="checkbox" />{{ t('deleteDisks') }}</label><p class="vm-muted">{{ t('keepDisks') }}</p></template><p v-if="formError" role="alert" class="vm-alert vm-alert--error">{{ formError }}</p><footer class="vm-actions"><button class="button button--secondary" :disabled="submitting" @click="confirmation = undefined">{{ t('cancel') }}</button><button class="button" :class="confirmation?.action === 'delete' ? 'button--danger' : 'button--primary'" :disabled="submitting || !writable" @click="apply">{{ t('confirm') }}</button></footer></div></ModalDialog>
+    <ModalDialog :open="!!detail" :title="detail?.name || t('details')" size="large" @close="detailID = ''">
+      <div v-if="detail" class="vm-form">
+        <div class="vm-machine"><VMSystemIcon :os-id="detail.osId" /><span>{{ t('declaredSystem') }}：{{ virtualMachineSystem(detail.osId)?.label || t('unknownSystem') }}</span></div>
+        <dl class="vm-review"><dt>{{ t('state') }}</dt><dd>{{ state(detail.state) }}</dd><dt>{{ t('resources') }}</dt><dd>{{ detail.cpus }} CPU · {{ detail.memoryMiB }} MiB</dd><dt>{{ t('autostart') }}</dt><dd>{{ detail.autostart ? t('enabled') : t('disabled') }}</dd></dl>
+        <p class="vm-muted">{{ detail.addresses.length ? detail.addresses.join(', ') : t('addressPending') }}</p>
+        <h3>{{ t('diskFiles') }}</h3>
+        <p v-for="disk in detail.disks" :key="disk.target" class="vm-path"><code>{{ disk.target }}</code> · {{ disk.path || (disk.media ? t('emptyDrive') : '—') }}</p>
+        <div class="vm-actions">
+          <button class="button button--secondary" :disabled="detail.state !== 'running' || !detail.console" @click="consoleMachine = detail">{{ t('console') }}</button>
+          <button v-for="action in ['start', 'shutdown', 'reboot', 'poweroff', 'autostart', 'mount', 'eject', 'boot', 'enableClipboard', 'delete']"
+            :key="action" class="button button--secondary" :disabled="!actionAvailable(action, detail)" @click="confirm(action, detail)">{{ actionLabel(action) }}</button>
+        </div>
+        <p v-if="detail.state !== 'shut off'" class="vm-muted">{{ t('offlineSettings') }}</p>
+      </div>
+    </ModalDialog>
+    <ModalDialog :open="!!confirmation" :title="confirmation ? actionLabel(confirmation.action) : t('confirm')" :close-disabled="submitting" @close="confirmation = undefined">
+      <form class="vm-form" @submit.prevent="apply">
+        <p>{{ t('confirmTarget') }}：<strong>{{ confirmation?.machine.name }}</strong></p>
+        <p v-if="confirmationHint">{{ confirmationHint }}</p>
+        <template v-if="confirmation?.action === 'delete'">
+          <label class="vm-check"><input v-model="deleteDisks" type="checkbox" />{{ t('deleteDisks') }}</label>
+          <p class="vm-muted">{{ t('keepDisks') }}</p>
+        </template>
+        <label v-if="(confirmation?.action === 'mount' || confirmation?.action === 'eject') && opticalDrives.length">
+          {{ t('opticalDrive') }}
+          <select v-model="drive">
+            <option v-for="disk in opticalDrives" :key="disk.target" :value="disk.target">{{ disk.target }} · {{ disk.path || t('emptyDrive') }}</option>
+          </select>
+        </label>
+        <template v-if="confirmation?.action === 'mount'">
+          <p v-if="!opticalDrives.length" class="vm-muted">{{ t('addDrive') }}</p>
+          <div v-if="mediaPools.length" class="vm-form-grid">
+            <label>{{ t('pool') }}<select v-model="mediaPool" @change="mediaImage = mediaImages[0]?.name ?? ''"><option v-for="pool in mediaPools" :key="pool.name">{{ pool.name }}</option></select></label>
+            <label>{{ t('image') }}<select v-model="mediaImage"><option v-for="image in mediaImages" :key="image.name">{{ image.name }}</option></select></label>
+          </div>
+          <p v-else class="vm-alert">{{ t('noISO') }} <a href="/files" target="_blank" rel="noopener">{{ t('files') }}</a></p>
+        </template>
+        <label v-if="confirmation?.action === 'boot'">
+          {{ t('firstBoot') }}
+          <select v-model="firstBoot">
+            <option value="">{{ t('keepBootOrder') }}</option>
+            <option value="hd">{{ t('bootDisk') }}</option>
+            <option value="cdrom">{{ t('bootISO') }}</option>
+          </select>
+        </label>
+        <p v-if="formError" role="alert" class="vm-alert vm-alert--error">{{ formError }}</p>
+        <footer class="vm-actions">
+          <button type="button" class="button button--secondary" :disabled="submitting" @click="confirmation = undefined">{{ t('cancel') }}</button>
+          <button class="button" :class="confirmation?.action === 'delete' ? 'button--danger' : 'button--primary'"
+            :disabled="!writable || (confirmation?.action === 'mount' && !mediaImage)">{{ t('confirm') }}</button>
+        </footer>
+      </form>
+    </ModalDialog>
     <ModalDialog :open="!!selectedJob" :title="t('viewTask')" @close="selectedJobID = ''"><div v-if="selectedJob" class="vm-form"><p>{{ actionLabel(selectedJob.action) }} · {{ selectedJob.name }}</p><p>{{ jobState(selectedJob) }} · {{ stage(selectedJob.stage) }}</p><p v-if="selectedJob.message" data-i18n-ignore class="vm-path">{{ selectedJob.message === 'worker_interrupted' ? t('worker_interrupted') : selectedJob.message }}</p><p v-if="selectedJob.status === 'needs_attention'" class="vm-alert">{{ t('taskFailureHint') }}</p><code class="vm-path">{{ selectedJob.id }}</code><code v-for="artifact in selectedJob.artifacts" :key="artifact" class="vm-path" data-i18n-ignore>{{ artifact }}</code></div></ModalDialog>
     <VMConsole v-if="consoleMachine" :machine="consoleMachine" @close="consoleMachine = undefined" />
   </main>

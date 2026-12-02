@@ -13,11 +13,26 @@ const screen = ref<HTMLElement>()
 const status = ref('connecting')
 const password = ref('')
 const needsPassword = ref(false)
+const clipboardOpen = ref(false)
+const outgoing = ref('')
+const incoming = ref('')
+const clipboardLimit = 8192
 let rfb: RFB | undefined
 let socket: WebSocket | undefined
 let epoch = 0
 let timeout: ReturnType<typeof setTimeout> | undefined
-function disconnect(): void { epoch++; clearTimeout(timeout); socket?.close(); socket = undefined; rfb?.disconnect(); rfb = undefined; password.value = ''; needsPassword.value = false }
+function disconnect(): void {
+  epoch++
+  clearTimeout(timeout)
+  socket?.close()
+  socket = undefined
+  rfb?.disconnect()
+  rfb = undefined
+  password.value = ''
+  needsPassword.value = false
+  outgoing.value = ''
+  incoming.value = ''
+}
 async function connect(): Promise<void> {
   disconnect(); const current = epoch; status.value = 'connecting'
   try {
@@ -43,16 +58,41 @@ async function connect(): Promise<void> {
       rfb.addEventListener('disconnect', () => { if (current === epoch) { clearTimeout(timeout); status.value = 'disconnected' } })
       rfb.addEventListener('credentialsrequired', () => { if (current === epoch) { clearTimeout(timeout); needsPassword.value = true } })
       rfb.addEventListener('securityfailure', () => { if (current === epoch) status.value = 'consoleFailed' })
+      rfb.addEventListener('clipboard', event => {
+        const value = (event as CustomEvent<{ text?: unknown }>).detail?.text
+        if (current === epoch && typeof value === 'string') incoming.value = value.slice(0, clipboardLimit)
+      })
     }
   } catch { if (current === epoch) { disconnect(); status.value = 'consoleFailed' } }
 }
 function credentials(): void { rfb?.sendCredentials({ password: password.value }); password.value = ''; needsPassword.value = false }
+function sendClipboard(): void {
+  if (!rfb || status.value !== 'running' || !outgoing.value) return
+  rfb.clipboardPasteFrom(outgoing.value.slice(0, clipboardLimit))
+  outgoing.value = ''
+  rfb.focus()
+}
 onMounted(() => void connect())
 onBeforeUnmount(disconnect)
 </script>
 <template>
   <ModalDialog open :title="`${t('console')} · ${machine.name}`" variant="workspace" size="wide" @close="emit('close')">
-    <div class="vm-console"><div class="vm-console__toolbar"><span role="status">{{ t(status as 'connecting' | 'running' | 'disconnected' | 'consoleFailed') }}</span><button class="button button--secondary" @click="connect">{{ t('reconnect') }}</button><button class="button button--secondary" :disabled="status !== 'running'" @click="rfb?.sendCtrlAltDel()">{{ t('ctrlAltDel') }}</button></div><form v-if="needsPassword" class="vm-console__password" @submit.prevent="credentials"><label>{{ t('password') }}<input v-model="password" type="password" autocomplete="off" maxlength="256" /></label><button class="button button--primary">{{ t('connect') }}</button></form><div ref="screen" class="vm-console__screen" :aria-label="`${t('console')} · ${machine.name}`" /></div>
+    <div class="vm-console">
+      <div class="vm-console__toolbar">
+        <span role="status">{{ t(status as 'connecting' | 'running' | 'disconnected' | 'consoleFailed') }}</span>
+        <button class="button button--secondary" @click="connect">{{ t('reconnect') }}</button>
+        <button class="button button--secondary" :disabled="status !== 'running'" @click="rfb?.sendCtrlAltDel()">{{ t('ctrlAltDel') }}</button>
+        <button class="button button--secondary" :aria-expanded="clipboardOpen" @click="clipboardOpen = !clipboardOpen">{{ t('clipboard') }}</button>
+      </div>
+      <form v-if="needsPassword" class="vm-console__password" @submit.prevent="credentials"><label>{{ t('password') }}<input v-model="password" type="password" autocomplete="off" maxlength="256" /></label><button class="button button--primary">{{ t('connect') }}</button></form>
+      <form v-if="clipboardOpen" class="vm-console__clipboard" @submit.prevent="sendClipboard">
+        <p>{{ t('clipboardHint') }}</p>
+        <label>{{ t('clipboardToGuest') }}<textarea v-model="outgoing" rows="2" :maxlength="clipboardLimit" spellcheck="false" /></label>
+        <label>{{ t('clipboardFromGuest') }}<textarea :value="incoming" rows="2" readonly spellcheck="false" /></label>
+        <button class="button button--secondary" :disabled="status !== 'running' || !outgoing">{{ t('clipboardSend') }}</button>
+      </form>
+      <div ref="screen" class="vm-console__screen" :aria-label="`${t('console')} · ${machine.name}`" />
+    </div>
   </ModalDialog>
 </template>
 <style scoped>
@@ -61,5 +101,10 @@ onBeforeUnmount(disconnect)
 .vm-console__toolbar>span { flex:1; }
 .vm-console__toolbar .button { font-size: .875rem; }
 .vm-console__password label { display: flex; flex-wrap: wrap; gap: .5rem; }
+.vm-console__clipboard { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,15rem),1fr)); gap: .5rem .75rem; padding: .75rem; max-height: 55%; overflow: auto; border-bottom: 1px solid var(--border); }
+.vm-console__clipboard p { grid-column: 1/-1; margin: 0; color: var(--text-soft); }
+.vm-console__clipboard label { display: grid; gap: .375rem; min-width: 0; }
+.vm-console__clipboard textarea { width: 100%; resize: vertical; padding: .5rem; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.vm-console__clipboard button { justify-self: start; }
 .vm-console__screen { flex:1; min-height: 0; overflow: auto; background: #20242a; }
 </style>

@@ -111,16 +111,9 @@ func (s *Service) create(ctx context.Context, j *jobRecord, stage func(string) e
 	}
 	iso := ""
 	if r.Source == "iso" {
-		if _, err = s.virsh(ctx, "pool-refresh", r.Pool); err != nil {
-			return err
-		}
-		isoBytes, err := s.virsh(ctx, "vol-path", "--pool", r.Pool, r.Image)
+		iso, err = s.isoPath(ctx, r.Pool, pool, r.Image)
 		if err != nil {
 			return err
-		}
-		iso = strings.TrimSpace(string(isoBytes))
-		if iso != filepath.Join(pool, r.Image) {
-			return ErrConflict
 		}
 	}
 	if names, err := s.virsh(ctx, "list", "--all", "--name"); err != nil {
@@ -154,7 +147,14 @@ func (s *Service) create(ctx context.Context, j *jobRecord, stage func(string) e
 	// Every generated artifact has a unique task/domain identity. Preserve it
 	// on failure and report needs_attention; never guess whether a disk is safe
 	// to remove after a lost libvirt acknowledgement.
-	args := []string{"--connect", "qemu:///system", "--name", r.Name, "--uuid", j.MachineID, "--memory", strconv.Itoa(r.MemoryMiB), "--vcpus", strconv.Itoa(r.CPUs), "--disk", "path=" + disk + ",format=qcow2,bus=virtio", "--network", "network=" + r.Network + ",model=virtio", "--graphics", "vnc,listen=127.0.0.1", "--osinfo", "detect=on,require=off", "--noautoconsole", "--wait", "0"}
+	bus := r.DiskBus
+	if bus == "" {
+		bus = "virtio"
+		if r.Source == "iso" && runtime.GOARCH == "amd64" {
+			bus = "sata"
+		}
+	}
+	args := []string{"--connect", "qemu:///system", "--name", r.Name, "--uuid", j.MachineID, "--memory", strconv.Itoa(r.MemoryMiB), "--vcpus", strconv.Itoa(r.CPUs), "--disk", "path=" + disk + ",format=qcow2,bus=" + bus, "--network", "network=" + r.Network + ",model=virtio", "--graphics", "vnc,listen=127.0.0.1", "--osinfo", "detect=on,require=off", "--noautoconsole", "--wait", "0"}
 	if r.Source == "cloud" {
 		if err = stage("downloading"); err != nil {
 			return err
@@ -252,7 +252,9 @@ func (s *Service) create(ctx context.Context, j *jobRecord, stage func(string) e
 		}
 		args = append(args, "--import", "--disk", "path="+seed+",device=cdrom")
 	} else {
-		args = append(args, "--cdrom", iso)
+		// A blank disk falls back to the ISO, while an installed guest can reboot with it still attached.
+		args = append(args, "--cdrom", iso, "--install", "no_install=yes",
+			"--boot", "hd,cdrom,"+bootMenuOptions)
 	}
 	if err = stage("creating"); err != nil {
 		return err
@@ -269,6 +271,20 @@ func (s *Service) create(ctx context.Context, j *jobRecord, stage func(string) e
 	}
 	if m.Name != r.Name {
 		return ErrConflict
+	}
+	if r.Source == "iso" {
+		config, err := s.inactiveDomain(ctx, j.MachineID)
+		if err != nil {
+			return err
+		}
+		var hasISO, hasDisk bool
+		for _, device := range config.Devices.Disks {
+			hasISO = hasISO || (device.Device == "cdrom" && device.Source.File == iso)
+			hasDisk = hasDisk || (device.Device == "disk" && device.Source.File == disk)
+		}
+		if !hasISO || !hasDisk {
+			return errors.New("installation media or system disk missing from persistent domain")
+		}
 	}
 	if r.Source == "cloud" {
 		if err = s.recordCloudOS(ctx, j.MachineID, r.Image, m.State); err != nil {
@@ -313,7 +329,7 @@ func (s *Service) recordCloudOS(ctx context.Context, id, image, state string) er
 
 func (s *Service) action(ctx context.Context, j *jobRecord, stage func(string) error) error {
 	r := j.Request
-	m, _, err := s.inspect(ctx, r.ID)
+	m, domain, err := s.inspect(ctx, r.ID)
 	if err != nil {
 		return err
 	}
@@ -339,20 +355,10 @@ func (s *Service) action(ctx context.Context, j *jobRecord, stage func(string) e
 		if !r.Autostart {
 			args = append(args, "--disable")
 		}
-	case "eject":
-		for _, d := range m.Disks {
-			if d.Device == "cdrom" && d.Path != "" {
-				if _, err = s.virsh(ctx, "change-media", r.ID, d.Target, "--eject", "--config"); err != nil {
-					return err
-				}
-				if m.State == "running" {
-					if _, err = s.virsh(ctx, "change-media", r.ID, d.Target, "--eject", "--live"); err != nil {
-						return err
-					}
-				}
-			}
-		}
-		return nil
+	case "mount", "eject":
+		return s.changeMedia(ctx, r, m, domain, stage)
+	case "boot", "enableClipboard":
+		return s.configureGuest(ctx, r, m, domain, stage)
 	case "delete":
 		if m.State != "shut off" {
 			if _, err = s.virsh(ctx, "destroy", r.ID); err != nil {

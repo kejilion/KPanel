@@ -27,12 +27,14 @@ type VirtualMachine struct {
 	Addresses       []string `json:"addresses"`
 	Disks           []VMDisk `json:"disks"`
 	Console         bool     `json:"console"`
+	Clipboard       bool     `json:"clipboard,omitempty"`
 }
 
 type VMDisk struct {
 	Target string `json:"target"`
 	Path   string `json:"path"`
 	Device string `json:"device"`
+	Media  bool   `json:"media,omitempty"`
 }
 
 type VMEnvironment struct {
@@ -79,6 +81,9 @@ type VMRequest struct {
 	CPUs                    int    `json:"cpus,omitempty"`
 	MemoryMiB               int    `json:"memoryMiB,omitempty"`
 	DiskGiB                 int    `json:"diskGiB,omitempty"`
+	DiskBus                 string `json:"diskBus,omitempty"`
+	Target                  string `json:"target,omitempty"`
+	FirstBoot               string `json:"firstBoot,omitempty"`
 	Username                string `json:"username,omitempty"`
 	PublicKey               string `json:"publicKey,omitempty"`
 	Password                string `json:"password,omitempty"`
@@ -119,6 +124,15 @@ func ValidateVMRequest(r *VMRequest) (string, string) {
 		if r.Action == "delete" {
 			allowed.DeleteDisks = r.DeleteDisks
 		}
+		if r.Action == "mount" || r.Action == "eject" {
+			allowed.Target = r.Target
+		}
+		if r.Action == "mount" {
+			allowed.Pool, allowed.Image = r.Pool, r.Image
+		}
+		if r.Action == "boot" {
+			allowed.FirstBoot = r.FirstBoot
+		}
 		if *r != allowed {
 			return "action", "unexpected operation parameters"
 		}
@@ -135,6 +149,9 @@ func ValidateVMRequest(r *VMRequest) (string, string) {
 		}
 		if r.Source != "cloud" && r.Source != "iso" {
 			return "source", "select cloud or iso"
+		}
+		if r.DiskBus != "" && (r.Source != "iso" || (r.DiskBus != "sata" && r.DiskBus != "virtio")) {
+			return "diskBus", "select SATA or VirtIO for ISO installation"
 		}
 		if !vmName.MatchString(r.Pool) || !vmName.MatchString(r.Network) {
 			return "pool", "select an available storage pool and network"
@@ -161,10 +178,10 @@ func ValidateVMRequest(r *VMRequest) (string, string) {
 			}
 		} else if r.Password != "" || r.PublicKey != "" || r.Username != "" {
 			return "source", "ISO installation does not accept cloud credentials"
-		} else if !vmName.MatchString(r.Image) || !strings.HasSuffix(strings.ToLower(r.Image), ".iso") {
+		} else if !ValidVMISO(r.Image) {
 			return "image", "select an ISO volume from the storage pool"
 		}
-		if r.ID != "" || r.DeleteDisks || r.ExpectedResourceVersion != "" {
+		if r.ID != "" || r.DeleteDisks || r.ExpectedResourceVersion != "" || r.Target != "" || r.FirstBoot != "" {
 			return "action", "unexpected creation parameters"
 		}
 		return "", ""
@@ -173,7 +190,18 @@ func ValidateVMRequest(r *VMRequest) (string, string) {
 		return "id", "select a current virtual machine and refresh its state"
 	}
 	switch r.Action {
-	case "start", "shutdown", "reboot", "poweroff", "delete", "autostart", "eject":
+	case "start", "shutdown", "reboot", "poweroff", "delete", "autostart", "enableClipboard":
+	case "mount", "eject":
+		if r.Target != "" && !vmName.MatchString(r.Target) {
+			return "target", "select a virtual optical drive"
+		}
+		if r.Action == "mount" && (!vmName.MatchString(r.Pool) || !ValidVMISO(r.Image)) {
+			return "image", "select an ISO volume from the storage pool"
+		}
+	case "boot":
+		if r.FirstBoot != "" && r.FirstBoot != "hd" && r.FirstBoot != "cdrom" {
+			return "firstBoot", "select the system disk or optical drive"
+		}
 	default:
 		return "action", "unsupported virtual machine action"
 	}
@@ -181,4 +209,10 @@ func ValidateVMRequest(r *VMRequest) (string, string) {
 		return "deleteDisks", "disk removal requires delete"
 	}
 	return "", ""
+}
+
+func ValidVMISO(name string) bool {
+	lower := strings.ToLower(name)
+	return vmName.MatchString(name) && strings.HasSuffix(lower, ".iso") &&
+		!(strings.HasPrefix(lower, "kpanel-") && strings.HasSuffix(lower, "-seed.iso"))
 }

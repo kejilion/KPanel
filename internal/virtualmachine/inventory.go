@@ -191,7 +191,7 @@ func (s *Service) Snapshot(ctx context.Context) (contract.VMSnapshot, error) {
 				continue
 			}
 			name := columns[0]
-			if !strings.HasSuffix(strings.ToLower(name), ".iso") {
+			if !contract.ValidVMISO(name) {
 				continue
 			}
 			if len(r.Images) >= 128 {
@@ -204,10 +204,35 @@ func (s *Service) Snapshot(ctx context.Context) (contract.VMSnapshot, error) {
 	return r, nil
 }
 
+type domainDisk struct {
+	Type   string `xml:"type,attr"`
+	Device string `xml:"device,attr"`
+	Target struct {
+		Dev string `xml:"dev,attr"`
+	} `xml:"target"`
+	Source struct {
+		File string `xml:"file,attr"`
+	} `xml:"source"`
+}
+
+func (d domainDisk) opticalMedia() bool {
+	name := strings.ToLower(filepath.Base(d.Source.File))
+	return d.Device == "cdrom" && d.Type == "file" && d.Target.Dev != "" &&
+		!(strings.HasPrefix(name, "kpanel-") && strings.HasSuffix(name, "-seed.iso"))
+}
+
 type domainXML struct {
-	XMLName  xml.Name `xml:"domain"`
-	UUID     string   `xml:"uuid"`
-	Name     string   `xml:"name"`
+	XMLName xml.Name `xml:"domain"`
+	UUID    string   `xml:"uuid"`
+	Name    string   `xml:"name"`
+	OS      struct {
+		Boot []struct {
+			Device string `xml:"dev,attr"`
+		} `xml:"boot"`
+		BootMenu struct {
+			Enable string `xml:"enable,attr"`
+		} `xml:"bootmenu"`
+	} `xml:"os"`
 	Metadata struct {
 		LibOSInfo struct {
 			OS struct {
@@ -216,21 +241,24 @@ type domainXML struct {
 		} `xml:"http://libosinfo.org/xmlns/libvirt/domain/1.0 libosinfo"`
 	} `xml:"metadata"`
 	Devices struct {
-		Disks []struct {
-			Device string `xml:"device,attr"`
-			Target struct {
-				Dev string `xml:"dev,attr"`
-			} `xml:"target"`
-			Source struct {
-				File string `xml:"file,attr"`
-			} `xml:"source"`
-		} `xml:"disk"`
+		Disks    []domainDisk `xml:"disk"`
 		Graphics []struct {
 			Type   string `xml:"type,attr"`
 			Port   int    `xml:"port,attr"`
 			Listen string `xml:"listen,attr"`
 			Socket string `xml:"socket,attr"`
 		} `xml:"graphics"`
+		Channels []struct {
+			Type   string `xml:"type,attr"`
+			Target struct {
+				Name string `xml:"name,attr"`
+			} `xml:"target"`
+			Source struct {
+				Clipboard struct {
+					Enabled string `xml:"copypaste,attr"`
+				} `xml:"clipboard"`
+			} `xml:"source"`
+		} `xml:"channel"`
 	} `xml:"devices"`
 }
 
@@ -274,14 +302,25 @@ func (s *Service) inspect(ctx context.Context, id string) (contract.VirtualMachi
 	if err != nil {
 		config = b
 	}
-	digest := sha256.Sum256(append(config, []byte("\x00"+m.State+"\x00"+p["Autostart"])...))
-	m.ResourceVersion = hex.EncodeToString(digest[:])
+	version := sha256.New()
+	_, _ = version.Write(config)
+	_, _ = fmt.Fprintf(version, "\x00%s\x00%s", m.State, p["Autostart"])
 	for _, disk := range d.Devices.Disks {
-		m.Disks = append(m.Disks, contract.VMDisk{Target: disk.Target.Dev, Device: disk.Device, Path: disk.Source.File})
+		media := disk.opticalMedia()
+		if media {
+			_, _ = fmt.Fprintf(version, "\x00%s\x00%s", disk.Target.Dev, disk.Source.File)
+		}
+		m.Disks = append(m.Disks, contract.VMDisk{Target: disk.Target.Dev, Device: disk.Device, Path: disk.Source.File, Media: media})
 	}
+	m.ResourceVersion = hex.EncodeToString(version.Sum(nil))
 	for _, g := range d.Devices.Graphics {
 		if g.Type == "vnc" {
 			m.Console = true
+		}
+	}
+	for _, channel := range d.Devices.Channels {
+		if channel.Type == "qemu-vdagent" && channel.Target.Name == "com.redhat.spice.0" && channel.Source.Clipboard.Enabled == "yes" {
+			m.Clipboard = true
 		}
 	}
 	return m, d, nil
