@@ -594,6 +594,16 @@
       "severity": "CRITICAL",
       "disposition": "superseded-by-selected-version",
       "reason": "The pinned upstream standalone torrent lock retains v3.0.3. KPanel selects and builds v3.1.13, the recorded upstream fixed version, in the actual and original production closures. The production and selected Trivy reports for candidate d9a8ad8e contain no finding for this CVE."
+    },
+    {
+      "scope": "standalone",
+      "kind": "vulnerability",
+      "id": "CVE-2026-135392",
+      "module": "github.com/pion/dtls/v3",
+      "version": "v3.0.3",
+      "severity": "HIGH",
+      "disposition": "superseded-by-selected-version",
+      "reason": "The pinned upstream standalone torrent lock retains v3.0.3. The actual and original KPanel production closures and the selected graph use v3.1.13, the fixed version in GHSA-jm57-r6vj-mwg9. Stable candidate CI 47027638648 reported this finding only in the upstream standalone scan."
     }
   ],
   "rc130Rc10IdentitySummary": "RC10 source rebind after desktop open chooser, local music metadata cache and the Windows cache-removal fix: canonical firstPartySources observed 1,314 Go/proto files; scan-inventories with Go 1.27.3 matched actual and original production closures across all six OS/architecture targets. The existing dependency graph, module manifests and build-target files are unchanged. Exact-SHA GitHub CI, security scanners and full Release L3 remain mandatory; this identity record is not a scan or release result.",
@@ -634,5 +644,11 @@
   },
   "rc131Rc6PionStandaloneRun": "46839267980",
   "rc131Rc6PionStandaloneSummary": "Pinned Trivy 0.74.0 reported unchanged production (0) and selected (10) scopes on candidate d9a8ad8e. The standalone upstream scan retained its 28 reviewed findings and added exactly one old Pion DTLS v3.0.3 finding. The actual and original KPanel module closures select verified v3.1.13. Keep the finding scoped to the standalone report, preserve fatal production matching, and retain the 2026-12-06 expiry.",
-  "stable131IdentitySummary": "Stable v1.31.0 retains RC6 product inputs, module graph, production package closures, build targets, Trivy dispositions, and the 2026-12-06 UTC expiry. The only first-party source difference is the release-version literal. Hosted candidate/main checks, L3 and stable public acceptance still apply."
+  "stable131IdentitySummary": "Stable v1.31.0 retains RC6 product inputs, module graph, production package closures, build targets, Trivy dispositions, and the 2026-12-06 UTC expiry. The only first-party source difference is the release-version literal. Hosted candidate/main checks, L3 and stable public acceptance still apply.",
+  "stable131PionStandaloneRun": "47027638648",
+  "stable131PionStandaloneReportSha256": {
+    "production": "bd1f29884ffc7f5ca2f7f984765efbd56164fcfb36f57b379cb75107cb2a9af9",
+    "selected": "217fb6cddb64b1d354cc9f1882c7336dd9bcdd45c6aeffdbf0e6de3599dc30bd",
+    "standalone": "d13f8921f291229f44bae5594961f10678af4397a793007db2abd50968523a85"
+  }
 }

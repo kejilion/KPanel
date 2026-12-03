@@ -166,11 +166,13 @@ test('bounded scan scope expires, binds source and targets, and requires exact i
     assert.throws(() => validateScanScope(changed, identity, observed));
   }
   assert.equal(policy.findings.filter(f => f.scope === 'selected').length, 10);
-  assert.equal(policy.findings.length, 39);
-  assert.equal(policy.findings.filter(f => f.scope === 'standalone').length, 29);
-  const swapped = structuredClone(policy);
-  swapped.findings.find(f => f.id === 'CVE-2026-135388').id = 'CVE-2026-999999';
-  assert.throws(() => validateScanScope(swapped, identity, observed), /reviewed standalone Pion DTLS finding/);
+  assert.equal(policy.findings.length, 40);
+  assert.equal(policy.findings.filter(f => f.scope === 'standalone').length, 30);
+  for (const id of ['CVE-2026-135388', 'CVE-2026-135392']) {
+    const swapped = structuredClone(policy);
+    swapped.findings.find(f => f.id === id).id = 'CVE-2026-999999';
+    assert.throws(() => validateScanScope(swapped, identity, observed), /reviewed standalone Pion DTLS finding/);
+  }
 });
 
 test('release inventory matrix and build-file hashes cover every supported release environment', () => {
@@ -261,12 +263,16 @@ test('selected and standalone findings remain visible and cannot allow unknown I
   xNetReport.Results.push({ Target: 'Dockerfile', Class: 'config', Type: 'dockerfile', Misconfigurations: [] });
   assert.equal(verifyScanReport(xNetReport, xNetInventory, 1, 'standalone', policy, [], [{ Path: xNet.module, Version: 'v0.62.0' }]).findingsRetained[0].id, xNet.id);
   assert.throws(() => verifyScanReport(xNetReport, xNetInventory, 1, 'standalone', policy, [], xNetInventory), /not superseded/);
-  const pion = policy.findings.find(f => f.id === 'CVE-2026-135388');
-  const pionInventory = [{ Path: pion.module, Version: pion.version }];
-  const pionReport = scanReport(pionInventory, [{ VulnerabilityID: pion.id, PkgName: pion.module, InstalledVersion: pion.version, Severity: pion.severity }]);
-  pionReport.Results.push({ Target: 'Dockerfile', Class: 'config', Type: 'dockerfile', Misconfigurations: [] });
-  assert.equal(verifyScanReport(pionReport, pionInventory, 1, 'standalone', policy, [], [{ Path: pion.module, Version: 'v3.1.13' }]).findingsRetained[0].id, pion.id);
-  assert.throws(() => verifyScanReport(pionReport, pionInventory, 1, 'standalone', policy, [], [{ Path: pion.module, Version: 'v3.1.4' }]), /reviewed fixed selected version/);
+  for (const id of ['CVE-2026-135388', 'CVE-2026-135392']) {
+    const pion = policy.findings.find(f => f.id === id);
+    const pionInventory = [{ Path: pion.module, Version: pion.version }];
+    const pionReport = scanReport(pionInventory, [{ VulnerabilityID: id, PkgName: pion.module, InstalledVersion: pion.version, Severity: pion.severity }]);
+    const fixed = [{ Path: pion.module, Version: 'v3.1.13' }];
+    assert.throws(() => verifyScanReport(pionReport, pionInventory, 1, 'production', policy, pionInventory, fixed), /Production dependency vulnerabilities block release/);
+    pionReport.Results.push({ Target: 'Dockerfile', Class: 'config', Type: 'dockerfile', Misconfigurations: [] });
+    assert.equal(verifyScanReport(pionReport, pionInventory, 1, 'standalone', policy, [], fixed).findingsRetained[0].id, id);
+    assert.throws(() => verifyScanReport(pionReport, pionInventory, 1, 'standalone', policy, [], [{ Path: pion.module, Version: 'v3.1.4' }]), /reviewed fixed selected version/);
+  }
   const selected = [{ Path: old.module, Version: 'v99.0.0' }];
   assert.throws(() => verifyScanReport({ ...report, Results: report.Results.slice(0, 1) }, oldInventory, 1, 'standalone', policy, [], selected), /incomplete/);
   const config = policy.findings.find(f => f.kind === 'misconfiguration');
