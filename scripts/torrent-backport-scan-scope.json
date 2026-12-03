@@ -13,7 +13,7 @@
     "Makefile": "f651d8ce2f10adc487118e1ccb476615347661922a8c8ef529f1b8013da5d53e"
   },
   "closureSha256": "63143fedd20bfe3a9be3efba6805359745aff3aae751e8ba5d19a74e1a116f80",
-  "firstPartySourceSha256": "3c8c12fce1bc4f6e6da5ceaadb196e1915c52b9bb85c8c19b3d86414a1126f81",
+  "firstPartySourceSha256": "01c74504712e2734d8841b3669843b281ca98babbecef5b8704bac7b1d2c7aa2",
   "buildTargetHashEncoding": "UTF-8 with LF line endings",
   "closureEncoding": "SHA256 of JSON.stringify of ordered OS/architecture rows; packages sorted by import path; path, module and selected version; stdlib go1.27.4; main-module packages additionally bind relative sourceDirectory and sorted actual GoFiles.",
   "firstPartySourceEncoding": "SHA256 of JSON.stringify of all cmd/internal Go source path and SHA256 pairs sorted by relative path; contents normalized to UTF-8 LF. All actual main-module production GoFiles must be covered. Generated .pb.go and .proto files or symlinks require a new review.",
@@ -633,5 +633,6 @@
     "standalone": "970464f2299bd0fe7d71cac028737854d7bc412f1fd5cd792a644fc89df1ede0"
   },
   "rc131Rc6PionStandaloneRun": "46839267980",
-  "rc131Rc6PionStandaloneSummary": "Pinned Trivy 0.74.0 reported unchanged production (0) and selected (10) scopes on candidate d9a8ad8e. The standalone upstream scan retained its 28 reviewed findings and added exactly one old Pion DTLS v3.0.3 finding. The actual and original KPanel module closures select verified v3.1.13. Keep the finding scoped to the standalone report, preserve fatal production matching, and retain the 2026-12-06 expiry."
+  "rc131Rc6PionStandaloneSummary": "Pinned Trivy 0.74.0 reported unchanged production (0) and selected (10) scopes on candidate d9a8ad8e. The standalone upstream scan retained its 28 reviewed findings and added exactly one old Pion DTLS v3.0.3 finding. The actual and original KPanel module closures select verified v3.1.13. Keep the finding scoped to the standalone report, preserve fatal production matching, and retain the 2026-12-06 expiry.",
+  "stable131IdentitySummary": "Stable v1.31.0 retains RC6 product inputs, module graph, production package closures, build targets, Trivy dispositions, and the 2026-12-06 UTC expiry. The only first-party source difference is the release-version literal. Hosted candidate/main checks, L3 and stable public acceptance still apply."
 }
