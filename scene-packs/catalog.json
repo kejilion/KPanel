@@ -3,6 +3,334 @@
   "packs": [
     {
       "schema": 1,
+      "id": "abyssal-garden",
+      "version": "1.0.0",
+      "runtime": "kpanel-scene-pack@1",
+      "name": {
+        "zh-CN": "深渊花园",
+        "zh-TW": "深淵花園",
+        "en-US": "Abyssal Garden"
+      },
+      "description": {
+        "zh-CN": "摇曳海藻林、沉船遗迹与穿梭其间的蝠鲼，在深海丁达尔光束下静静呼吸",
+        "zh-TW": "搖曳海藻林、沉船遺跡與穿梭其間的蝠鱝，在深海丁達爾光束下靜靜呼吸",
+        "en-US": "Swaying kelp forests, a sunken ship and gliding manta rays bathed in ocean sunbeams"
+      },
+      "author": {
+        "name": "Noniv",
+        "url": "https://github.com/Noniv/abyssal-garden"
+      },
+      "license": "MIT",
+      "tags": [
+        "underwater",
+        "ocean",
+        "kelp",
+        "nature",
+        "webgpu"
+      ],
+      "entry": "index.html",
+      "poster": "poster.webp",
+      "thumb": "thumb.webp",
+      "theme": {
+        "brand": "#168ea6",
+        "neutral": "#28434e",
+        "signature": "#4ad4c4"
+      },
+      "cameras": [
+        {
+          "id": "whale-fluke",
+          "name": {
+            "zh-CN": "鲸尾林海",
+            "zh-TW": "鯨尾林海",
+            "en-US": "Whale fluke"
+          }
+        },
+        {
+          "id": "shipwreck",
+          "name": {
+            "zh-CN": "沉船光瀑",
+            "zh-TW": "沉船光瀑",
+            "en-US": "Sunken ship"
+          }
+        },
+        {
+          "id": "kelp-canopy",
+          "name": {
+            "zh-CN": "仰望藻林",
+            "zh-TW": "仰望藻林",
+            "en-US": "Kelp canopy"
+          }
+        },
+        {
+          "id": "light-rays",
+          "name": {
+            "zh-CN": "深海光束",
+            "zh-TW": "深海光束",
+            "en-US": "Sunbeam basin"
+          }
+        },
+        {
+          "id": "purple-grotto",
+          "name": {
+            "zh-CN": "紫光岩洞",
+            "zh-TW": "紫光岩洞",
+            "en-US": "Purple grotto"
+          }
+        }
+      ],
+      "path": "abyssal-garden/dist",
+      "files": [
+        {
+          "path": "index.html",
+          "size": 452,
+          "sha256": "f9c2dc2ca615af20932577d1996a6544601f1df9082fc4d43b66a36b668bd2d9"
+        },
+        {
+          "path": "license.txt",
+          "size": 1197,
+          "sha256": "1e9189d9ff6d3de77514d9e1ae9c979e8405020434994fcfcd1623d2d0d52833"
+        },
+        {
+          "path": "manifest.json",
+          "size": 1731,
+          "sha256": "7f3624061fc34d83e45d63bd4664c2939b27359630b5ed9c122c21fd9b2b1994"
+        },
+        {
+          "path": "poster.webp",
+          "size": 183650,
+          "sha256": "7cf54d63957b4c79fb71c3677e34776058bcfe4663d1bd39e8cfe8ee01b2cdf5"
+        },
+        {
+          "path": "scene.js",
+          "size": 95483,
+          "sha256": "f33caa3ee23ac78924883c15becb18e3ebc9a42ee679f2655837b6d416bc9773"
+        },
+        {
+          "path": "thumb.webp",
+          "size": 25346,
+          "sha256": "3896d639f6036ba8761852744f7a129c373977df335fb2ed0b8101cfdacb4982"
+        }
+      ],
+      "sizeBytes": 307859
+    },
+    {
+      "schema": 1,
+      "id": "atlantis",
+      "version": "1.0.0",
+      "runtime": "kpanel-scene-pack@1",
+      "name": {
+        "zh-CN": "亚特兰蒂斯",
+        "zh-TW": "亞特蘭提斯",
+        "en-US": "Atlantis"
+      },
+      "description": {
+        "zh-CN": "黄金时刻的白大理石花园圣城，巨型水晶莲台、六座螺旋晶塔与碧波运河环绕",
+        "zh-TW": "黃金時刻的白大理石花園聖城，巨型水晶蓮台、六座螺旋晶塔與碧波運河環繞",
+        "en-US": "A golden-hour marble garden city of crystal towers, turquoise canals and limestone peaks"
+      },
+      "author": {
+        "name": "Noniv",
+        "url": "https://github.com/Noniv/atlantis"
+      },
+      "license": "MIT",
+      "tags": [
+        "city",
+        "crystal",
+        "fantasy",
+        "garden",
+        "webgpu"
+      ],
+      "entry": "index.html",
+      "poster": "poster.webp",
+      "thumb": "thumb.webp",
+      "theme": {
+        "brand": "#27999c",
+        "neutral": "#3c4854",
+        "signature": "#e3b864"
+      },
+      "cameras": [
+        {
+          "id": "crystal-podium",
+          "name": {
+            "zh-CN": "水晶神坛",
+            "zh-TW": "水晶神壇",
+            "en-US": "Crystal podium"
+          }
+        },
+        {
+          "id": "garden-sanctuary",
+          "name": {
+            "zh-CN": "圣城花园",
+            "zh-TW": "聖城花園",
+            "en-US": "Garden sanctuary"
+          }
+        },
+        {
+          "id": "hero-aerial",
+          "name": {
+            "zh-CN": "圣城全景",
+            "zh-TW": "聖城全景",
+            "en-US": "City panorama"
+          }
+        },
+        {
+          "id": "axis-approach",
+          "name": {
+            "zh-CN": "圣桥中轴",
+            "zh-TW": "聖橋中軸",
+            "en-US": "Grand causeway"
+          }
+        },
+        {
+          "id": "canal-mirror",
+          "name": {
+            "zh-CN": "碧波运河",
+            "zh-TW": "碧波運河",
+            "en-US": "Mirror canal"
+          }
+        }
+      ],
+      "path": "atlantis/dist",
+      "files": [
+        {
+          "path": "index.html",
+          "size": 446,
+          "sha256": "3e46352f66c972975e6dd42504b93c27bfebd62cb692a4e9bea0868137e1f219"
+        },
+        {
+          "path": "license.txt",
+          "size": 1185,
+          "sha256": "97831682ab81f589c1d0ff5b137a9f5349d98c286d64251436297f985c34fac7"
+        },
+        {
+          "path": "manifest.json",
+          "size": 1757,
+          "sha256": "9bbd97a35137f7e4a4942cf1cf1ed79969f5fa8743983ed4233f955c01d4a290"
+        },
+        {
+          "path": "poster.webp",
+          "size": 164642,
+          "sha256": "fb06c918149061eb52e7b8458db9684664e503603d15f284da3d1b2f2b28bdb2"
+        },
+        {
+          "path": "scene.js",
+          "size": 216368,
+          "sha256": "3b000963b6c174faf510ec68fd478a05d889b3049d3fde464e9b1c2e4389063f"
+        },
+        {
+          "path": "thumb.webp",
+          "size": 21976,
+          "sha256": "d27e0259484ba77f3d11fe28c94398949e79a3ff54631145cca580643ef3e094"
+        }
+      ],
+      "sizeBytes": 406374
+    },
+    {
+      "schema": 1,
+      "id": "blackhole",
+      "version": "1.0.0",
+      "runtime": "kpanel-scene-pack@1",
+      "name": {
+        "zh-CN": "视界奇点",
+        "zh-TW": "視界奇點",
+        "en-US": "Event Horizon"
+      },
+      "description": {
+        "zh-CN": "施瓦西测地线光线追踪黑洞，炽热相对论吸积盘与引力透镜星空缓缓旋转",
+        "zh-TW": "施瓦西測地線光線追蹤黑洞，熾熱相對論吸積盤與引力透鏡星空緩緩旋轉",
+        "en-US": "Ray-traced Schwarzschild black hole with relativistic accretion disk and lensed stars"
+      },
+      "author": {
+        "name": "s0xDk",
+        "url": "https://github.com/s0xDk/ghostty-blackhole"
+      },
+      "license": "MIT",
+      "tags": [
+        "space",
+        "blackhole",
+        "cosmos",
+        "shader",
+        "webgl"
+      ],
+      "entry": "index.html",
+      "poster": "poster.webp",
+      "thumb": "thumb.webp",
+      "theme": {
+        "brand": "#d68438",
+        "neutral": "#333844",
+        "signature": "#5fa8ff"
+      },
+      "cameras": [
+        {
+          "id": "gargantua",
+          "name": {
+            "zh-CN": "卡冈图雅",
+            "zh-TW": "卡岡圖雅",
+            "en-US": "Gargantua"
+          }
+        },
+        {
+          "id": "quasar",
+          "name": {
+            "zh-CN": "蓝移类星体",
+            "zh-TW": "藍移類星體",
+            "en-US": "Blue quasar"
+          }
+        },
+        {
+          "id": "m87-ring",
+          "name": {
+            "zh-CN": "星核光环",
+            "zh-TW": "星核光環",
+            "en-US": "Polar vortex"
+          }
+        },
+        {
+          "id": "event-horizon",
+          "name": {
+            "zh-CN": "事件视界",
+            "zh-TW": "事件視界",
+            "en-US": "Event horizon"
+          }
+        }
+      ],
+      "path": "blackhole/dist",
+      "files": [
+        {
+          "path": "index.html",
+          "size": 451,
+          "sha256": "a8020f186707122b41dcd44ad515b6d82b29c5256667e2606097ac19e8d00f29"
+        },
+        {
+          "path": "license.txt",
+          "size": 1228,
+          "sha256": "f48e428d9855a941da119d117c0b5dabaf47b1873f505cf164c2d17ef30af9c5"
+        },
+        {
+          "path": "manifest.json",
+          "size": 1565,
+          "sha256": "60950f8d2c951090adcd5779fe82476e89bb08767c74e1a54e837c950a71e564"
+        },
+        {
+          "path": "poster.webp",
+          "size": 53892,
+          "sha256": "34b5a06ab9a7dd2a4b326695d921d88f99e7334af179d798f20b9c38e8c1b702"
+        },
+        {
+          "path": "scene.js",
+          "size": 13868,
+          "sha256": "4a49cd32de5c11caac99586687d31b3f87fc48f2eb678a5b76f878bdb16c8afc"
+        },
+        {
+          "path": "thumb.webp",
+          "size": 6980,
+          "sha256": "baa78f1dd48477744cb05eb6bd887d186354ce9729bec4fdc5d6fe628591c2e9"
+        }
+      ],
+      "sizeBytes": 77984
+    },
+    {
+      "schema": 1,
       "id": "neon-city",
       "version": "1.1.3",
       "runtime": "kpanel-scene-pack@1",

@@ -1,0 +1,72 @@
+{
+  "schema": 1,
+  "id": "abyssal-garden",
+  "version": "1.0.0",
+  "runtime": "kpanel-scene-pack@1",
+  "name": {
+    "zh-CN": "深渊花园",
+    "zh-TW": "深淵花園",
+    "en-US": "Abyssal Garden"
+  },
+  "description": {
+    "zh-CN": "摇曳海藻林、沉船遗迹与穿梭其间的蝠鲼，在深海丁达尔光束下静静呼吸",
+    "zh-TW": "搖曳海藻林、沉船遺跡與穿梭其間的蝠鱝，在深海丁達爾光束下靜靜呼吸",
+    "en-US": "Swaying kelp forests, a sunken ship and gliding manta rays bathed in ocean sunbeams"
+  },
+  "author": {
+    "name": "Noniv",
+    "url": "https://github.com/Noniv/abyssal-garden"
+  },
+  "license": "MIT",
+  "tags": ["underwater", "ocean", "kelp", "nature", "webgpu"],
+  "entry": "index.html",
+  "poster": "poster.webp",
+  "thumb": "thumb.webp",
+  "theme": {
+    "brand": "#168ea6",
+    "neutral": "#28434e",
+    "signature": "#4ad4c4"
+  },
+  "cameras": [
+    {
+      "id": "whale-fluke",
+      "name": {
+        "zh-CN": "鲸尾林海",
+        "zh-TW": "鯨尾林海",
+        "en-US": "Whale fluke"
+      }
+    },
+    {
+      "id": "shipwreck",
+      "name": {
+        "zh-CN": "沉船光瀑",
+        "zh-TW": "沉船光瀑",
+        "en-US": "Sunken ship"
+      }
+    },
+    {
+      "id": "kelp-canopy",
+      "name": {
+        "zh-CN": "仰望藻林",
+        "zh-TW": "仰望藻林",
+        "en-US": "Kelp canopy"
+      }
+    },
+    {
+      "id": "light-rays",
+      "name": {
+        "zh-CN": "深海光束",
+        "zh-TW": "深海光束",
+        "en-US": "Sunbeam basin"
+      }
+    },
+    {
+      "id": "purple-grotto",
+      "name": {
+        "zh-CN": "紫光岩洞",
+        "zh-TW": "紫光岩洞",
+        "en-US": "Purple grotto"
+      }
+    }
+  ]
+}

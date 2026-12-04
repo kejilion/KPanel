@@ -1,0 +1,64 @@
+{
+  "schema": 1,
+  "id": "blackhole",
+  "version": "1.0.0",
+  "runtime": "kpanel-scene-pack@1",
+  "name": {
+    "zh-CN": "视界奇点",
+    "zh-TW": "視界奇點",
+    "en-US": "Event Horizon"
+  },
+  "description": {
+    "zh-CN": "施瓦西测地线光线追踪黑洞，炽热相对论吸积盘与引力透镜星空缓缓旋转",
+    "zh-TW": "施瓦西測地線光線追蹤黑洞，熾熱相對論吸積盤與引力透鏡星空緩緩旋轉",
+    "en-US": "Ray-traced Schwarzschild black hole with relativistic accretion disk and lensed stars"
+  },
+  "author": {
+    "name": "s0xDk",
+    "url": "https://github.com/s0xDk/ghostty-blackhole"
+  },
+  "license": "MIT",
+  "tags": ["space", "blackhole", "cosmos", "shader", "webgl"],
+  "entry": "index.html",
+  "poster": "poster.webp",
+  "thumb": "thumb.webp",
+  "theme": {
+    "brand": "#d68438",
+    "neutral": "#333844",
+    "signature": "#5fa8ff"
+  },
+  "cameras": [
+    {
+      "id": "gargantua",
+      "name": {
+        "zh-CN": "卡冈图雅",
+        "zh-TW": "卡岡圖雅",
+        "en-US": "Gargantua"
+      }
+    },
+    {
+      "id": "quasar",
+      "name": {
+        "zh-CN": "蓝移类星体",
+        "zh-TW": "藍移類星體",
+        "en-US": "Blue quasar"
+      }
+    },
+    {
+      "id": "m87-ring",
+      "name": {
+        "zh-CN": "星核光环",
+        "zh-TW": "星核光環",
+        "en-US": "Polar vortex"
+      }
+    },
+    {
+      "id": "event-horizon",
+      "name": {
+        "zh-CN": "事件视界",
+        "zh-TW": "事件視界",
+        "en-US": "Event horizon"
+      }
+    }
+  ]
+}

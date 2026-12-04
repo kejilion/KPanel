@@ -1,0 +1,72 @@
+{
+  "schema": 1,
+  "id": "atlantis",
+  "version": "1.0.0",
+  "runtime": "kpanel-scene-pack@1",
+  "name": {
+    "zh-CN": "亚特兰蒂斯",
+    "zh-TW": "亞特蘭提斯",
+    "en-US": "Atlantis"
+  },
+  "description": {
+    "zh-CN": "黄金时刻的白大理石花园圣城，巨型水晶莲台、六座螺旋晶塔与碧波运河环绕",
+    "zh-TW": "黃金時刻的白大理石花園聖城，巨型水晶蓮台、六座螺旋晶塔與碧波運河環繞",
+    "en-US": "A golden-hour marble garden city of crystal towers, turquoise canals and limestone peaks"
+  },
+  "author": {
+    "name": "Noniv",
+    "url": "https://github.com/Noniv/atlantis"
+  },
+  "license": "MIT",
+  "tags": ["city", "crystal", "fantasy", "garden", "webgpu"],
+  "entry": "index.html",
+  "poster": "poster.webp",
+  "thumb": "thumb.webp",
+  "theme": {
+    "brand": "#27999c",
+    "neutral": "#3c4854",
+    "signature": "#e3b864"
+  },
+  "cameras": [
+    {
+      "id": "crystal-podium",
+      "name": {
+        "zh-CN": "水晶神坛",
+        "zh-TW": "水晶神壇",
+        "en-US": "Crystal podium"
+      }
+    },
+    {
+      "id": "garden-sanctuary",
+      "name": {
+        "zh-CN": "圣城花园",
+        "zh-TW": "聖城花園",
+        "en-US": "Garden sanctuary"
+      }
+    },
+    {
+      "id": "hero-aerial",
+      "name": {
+        "zh-CN": "圣城全景",
+        "zh-TW": "聖城全景",
+        "en-US": "City panorama"
+      }
+    },
+    {
+      "id": "axis-approach",
+      "name": {
+        "zh-CN": "圣桥中轴",
+        "zh-TW": "聖橋中軸",
+        "en-US": "Grand causeway"
+      }
+    },
+    {
+      "id": "canal-mirror",
+      "name": {
+        "zh-CN": "碧波运河",
+        "zh-TW": "碧波運河",
+        "en-US": "Mirror canal"
+      }
+    }
+  ]
+}
