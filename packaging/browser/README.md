@@ -12,12 +12,12 @@ Agent 从 Tor 官方归档的固定 URL 流式下载 16.0.1，单文件上限 25
 用随候选保存的官方签名和公钥执行 `gpgv`，限定主密钥指纹
 `EF6E286DDA85EA2A4BA7DE684E2C6E8793298290`。2026-11-14 已核验安装包签名。
 `tor.Dockerfile` 固定 Ubuntu 24.04 官方镜像摘要，构建时从 Ubuntu 签名仓库安装 GTK、字体、TigerVNC、Openbox 与 websockify。
-镜像在宿主机构建为 `kpanel-browser-tor:16.0.1-kpanel.3`。已有 Tor 安装可在浏览器设置中执行「修复连接」换用新镜像，旧临时会话随容器替换丢弃。
+镜像在宿主机构建为 `kpanel-browser-tor:16.0.1-kpanel.4`。已有 Tor 安装可在浏览器设置中执行「修复连接」换用新镜像，旧临时会话随容器替换丢弃。
 Docker 构建上下文只允许配方、启动脚本、安装包、签名、公钥及下述助手锁定包/构建脚本，不包含 Agent 的 token/任务状态。
 
 两个网桥助手由 KPanel 重建，不再是 Tor 官方签名包内的原始助手字节：保留该版本上游使用的
 Conjure `14e660f0a64bcbb2b55f01f69c1aafdfd5a6dcfa` 与 Lyrebird
-`59ac7e400c384773f5584dbe366516ad04a33d9f` 应用源码，升级其显式安全依赖及必要传递依赖。Lyrebird 使用 Pion DTLS v3.1.13 修复 CVE-2026-135388。
+`59ac7e400c384773f5584dbe366516ad04a33d9f` 应用源码，升级其显式安全依赖及必要传递依赖。Lyrebird 使用 Pion DTLS v3.1.14，包含 CVE-2026-135388、CVE-2026-135389 和 CVE-2026-135390 的修复。
 `tor-helpers/manifest.json` 记录来源、归档摘要、固定 Go 工具链与版本；各自 `go.mod`/`go.sum`
 和随安装器嵌入的 `tor-helper-locks.tar` 由自动测试逐字核对。构建校验来源归档与锁文件，
 采用 `-mod=readonly`，并用固定版本 govulncheck 的普通文本模式检查实际二进制，检出漏洞即失败。
