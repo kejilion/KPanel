@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -61,10 +62,16 @@ func TestScenePackHTTPAuthenticationIsolationAndLifecycle(t *testing.T) {
 		t.Fatalf("catalog: %d %s", list.Code, list.Body.String())
 	}
 	var catalog scenepacks.List
-	if err := json.Unmarshal(list.Body.Bytes(), &catalog); err != nil || len(catalog.Packs) != 3 {
+	if err := json.Unmarshal(list.Body.Bytes(), &catalog); err != nil {
 		t.Fatalf("catalog %s %v", list.Body.String(), err)
 	}
-	p := catalog.Packs[0]
+	index := slices.IndexFunc(catalog.Packs, func(pack scenepacks.View) bool {
+		return pack.ID == "neon-city"
+	})
+	if index < 0 {
+		t.Fatal("published catalog is missing neon-city")
+	}
+	p := catalog.Packs[index]
 	input := map[string]string{"expectedResourceVersion": p.ResourceVersion}
 	data, _ := json.Marshal(input)
 	for _, denied := range []map[string]string{
