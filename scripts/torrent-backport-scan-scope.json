@@ -5,15 +5,15 @@
   "owner": "KPanel release maintainers",
   "sourceManifestSha256": "d71dfdf7706b65bcc97fde40b8c44081164bb525be11c12d01a30f500e9a6965",
   "sourceManifestEncoding": "SHA256 of UTF-8 MODULE@VERSION followed by a space and the Go h1 module content checksum; go mod verify checks the downloaded archive and extracted module.",
-  "selectedGraphSha256": "2c141a8ea86cd366fb3d861c974ff403871707192101f8d4729d812c35ebfd43",
+  "selectedGraphSha256": "b58d50553e94bcb1a9367adf713cffc236e12f05d315c79a1b54b699227d9f64",
   "buildTargetFilesSha256": {
     "Dockerfile": "0fb7f22b6a2c8c49f948041a2861417706e7895fb9231b430dbf189857c5f102",
     ".github/workflows/release.yml": "8496b64039e21e715ff199723485d50b84adf27b252525281eb78942e68d4ee3",
     "scripts/build-mcp-clients.sh": "29b0e82668f585aa46d10432912e1050954430cfac6a0550dd408d728979e113",
     "Makefile": "f651d8ce2f10adc487118e1ccb476615347661922a8c8ef529f1b8013da5d53e"
   },
-  "closureSha256": "63143fedd20bfe3a9be3efba6805359745aff3aae751e8ba5d19a74e1a116f80",
-  "firstPartySourceSha256": "a079ba89ac700c7b1f926dcc6706efef85b2d70dc020f7f55bd471abefc1255d",
+  "closureSha256": "d6bd734edfc4e38fccc405b3f9505a34e611c851197a98e5936fa9719541e20b",
+  "firstPartySourceSha256": "938f1a7b32d062bc150193116f0458acd9a61bcebf68ccf25ffe4ad06f340849",
   "buildTargetHashEncoding": "UTF-8 with LF line endings",
   "closureEncoding": "SHA256 of JSON.stringify of ordered OS/architecture rows; packages sorted by import path; path, module and selected version; stdlib go1.27.4; main-module packages additionally bind relative sourceDirectory and sorted actual GoFiles.",
   "firstPartySourceEncoding": "SHA256 of JSON.stringify of all cmd/internal Go source path and SHA256 pairs sorted by relative path; contents normalized to UTF-8 LF. All actual main-module production GoFiles must be covered. Generated .pb.go and .proto files or symlinks require a new review.",
@@ -604,6 +604,26 @@
       "severity": "HIGH",
       "disposition": "superseded-by-selected-version",
       "reason": "The pinned upstream standalone torrent lock retains v3.0.3. The actual and original KPanel production closures and the selected graph use v3.1.13, the fixed version in GHSA-jm57-r6vj-mwg9. Stable candidate CI 47027638648 reported this finding only in the upstream standalone scan."
+    },
+    {
+      "scope": "standalone",
+      "kind": "vulnerability",
+      "id": "CVE-2026-135389",
+      "module": "github.com/pion/dtls/v3",
+      "version": "v3.0.3",
+      "severity": "CRITICAL",
+      "disposition": "superseded-by-selected-version",
+      "reason": "The pinned upstream standalone torrent lock retains v3.0.3. Go 1.27.4 inventory qualification for KPanel v1.31.1 selects the upstream fixed v3.1.14 in all affected production closures and in the selected graph. Production findings remain fatal."
+    },
+    {
+      "scope": "standalone",
+      "kind": "vulnerability",
+      "id": "CVE-2026-135390",
+      "module": "github.com/pion/dtls/v3",
+      "version": "v3.0.3",
+      "severity": "HIGH",
+      "disposition": "superseded-by-selected-version",
+      "reason": "The pinned upstream standalone torrent lock retains v3.0.3. Go 1.27.4 inventory qualification for KPanel v1.31.1 selects the upstream fixed v3.1.14 in all affected production closures and in the selected graph. Production findings remain fatal."
     }
   ],
   "rc130Rc10IdentitySummary": "RC10 source rebind after desktop open chooser, local music metadata cache and the Windows cache-removal fix: canonical firstPartySources observed 1,314 Go/proto files; scan-inventories with Go 1.27.3 matched actual and original production closures across all six OS/architecture targets. The existing dependency graph, module manifests and build-target files are unchanged. Exact-SHA GitHub CI, security scanners and full Release L3 remain mandatory; this identity record is not a scan or release result.",
@@ -650,5 +670,10 @@
     "production": "bd1f29884ffc7f5ca2f7f984765efbd56164fcfb36f57b379cb75107cb2a9af9",
     "selected": "217fb6cddb64b1d354cc9f1882c7336dd9bcdd45c6aeffdbf0e6de3599dc30bd",
     "standalone": "d13f8921f291229f44bae5594961f10678af4397a793007db2abd50968523a85"
+  },
+  "stable1311PionIdentitySummary": "KPanel v1.31.1 upgrades only Pion DTLS from v3.1.13 to v3.1.14 in the root selected graph and affected production inventories. Go 1.27.4 actual and original production closures agree for all six targets. Native Trivy 0.74.0 observed two new Pion v3.0.3 findings in the unchanged upstream standalone torrent lock. The scope retains exact standalone findings only, requires the reviewed selected v3.1.14, preserves production blocking and expires 2026-12-06 UTC. Canonical hosted candidate, main, L3 and stable public acceptance still apply.",
+  "stable1311PionEvidenceSha256": {
+    "inventory": "aebe59f4b2b45bbd6daf907f4c8a847d5fe3873b903a05111f83427aa4bfd536",
+    "standalone": "7cf5166e2da79ac7edabe0b5b95d8645be88d2bd1ad51cda724d537dff7ee5a0"
   }
 }

@@ -20,9 +20,11 @@ const GO_VERSION = 'go1.27.4';
 const PION_DTLS_MODULE = 'github.com/pion/dtls/v3';
 const PION_DTLS_ADVISORIES = new Map([
   ['CVE-2026-135388', 'CRITICAL'],
+  ['CVE-2026-135389', 'CRITICAL'],
+  ['CVE-2026-135390', 'HIGH'],
   ['CVE-2026-135392', 'HIGH'],
 ]);
-const PION_DTLS_FIXED_VERSION = 'v3.1.13';
+const PION_DTLS_FIXED_VERSION = 'v3.1.14';
 const SOURCE_ROOTS = ['cmd', 'internal'];
 const ascii = (a, b) => {
   if (a < b) return -1;
@@ -109,7 +111,7 @@ export function validateScanScope(policy, identity, now = new Date()) {
       || JSON.stringify(policy.buildTargetFilesSha256) !== JSON.stringify(identity.buildTargetFilesSha256)) throw new Error('Scan scope source, targets or closure changed');
   if (policy.review?.state !== 'reviewed' || !policy.owner || !policy.review.reviewerRole
       || !/^[a-f0-9]{64}$/.test(policy.review.evidenceSha256 ?? '')) throw new Error('Scan scope requires independent review');
-  if (!Array.isArray(policy.findings) || policy.findings.length !== 40) throw new Error('Unexpected bounded scan scope');
+  if (!Array.isArray(policy.findings) || policy.findings.length !== 42) throw new Error('Unexpected bounded scan scope');
   const keys = new Set();
   for (const f of policy.findings) {
     const key = [f.scope, f.kind, f.id, f.module, f.version].join('|');
@@ -128,7 +130,7 @@ export function validateScanScope(policy, identity, now = new Date()) {
     }
   }
   if (policy.findings.filter(f => f.scope === 'selected' && f.kind === 'vulnerability').length !== 10
-      || policy.findings.filter(f => f.scope === 'standalone' && f.kind === 'vulnerability').length !== 28
+      || policy.findings.filter(f => f.scope === 'standalone' && f.kind === 'vulnerability').length !== 30
       || policy.findings.filter(f => f.scope === 'standalone' && f.kind === 'misconfiguration').length !== 2) throw new Error('Unexpected bounded scan finding kinds');
 }
 
