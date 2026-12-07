@@ -1278,12 +1278,20 @@ func parseFileShareResourceVersion(value string) (string, bool) {
 
 func activeContent(name, contentType string) bool {
 	lower := strings.ToLower(name)
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	if err != nil {
+		mediaType = strings.ToLower(strings.TrimSpace(strings.Split(contentType, ";")[0]))
+	}
 	return strings.HasSuffix(lower, ".html") ||
 		strings.HasSuffix(lower, ".htm") ||
 		strings.HasSuffix(lower, ".svg") ||
-		contentType == "text/html" ||
-		contentType == "image/svg+xml" ||
-		contentType == "application/xhtml+xml"
+		strings.HasSuffix(lower, ".xml") ||
+		strings.HasSuffix(lower, ".xhtml") ||
+		mediaType == "text/html" ||
+		mediaType == "image/svg+xml" ||
+		mediaType == "application/xhtml+xml" ||
+		mediaType == "text/xml" ||
+		mediaType == "application/xml"
 }
 
 func fileContentSecurityPolicy(contentType string) string {

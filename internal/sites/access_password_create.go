@@ -107,7 +107,7 @@ func validateAccessPasswordCreate(input *AccessPasswordCreateInput) error {
 			return fmt.Errorf("%w: invalid access scope", ErrInvalidInput)
 		}
 	case "location":
-		if !strings.HasPrefix(input.Path, "/") || len(input.Path) > 1024 || !utf8.ValidString(input.Path) || strings.ContainsAny(input.Path, "\x00\r\n") {
+		if !validAccessLocationPath("", input.Path) {
 			return fmt.Errorf("%w: invalid access path", ErrInvalidInput)
 		}
 	default:

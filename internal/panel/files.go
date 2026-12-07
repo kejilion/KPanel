@@ -115,7 +115,7 @@ func (s *Server) handleFileEntries(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, session, ok := s.requireSession(w, r)
-	if !ok || !s.checkCSRF(w, r, session) {
+	if !ok || !s.checkOrigin(w, r) || !s.checkCSRF(w, r, session) {
 		return
 	}
 	var input contract.FileEntryBatchRequest

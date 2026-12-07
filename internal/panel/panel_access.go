@@ -9,10 +9,13 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/kejilion/kejilion-panel/internal/netpolicy"
 )
 
 const (
@@ -280,12 +283,16 @@ func refuseInternalDial(_, address string, _ syscall.RawConn) error {
 	if err != nil {
 		return err
 	}
-	ip := net.ParseIP(host)
-	if ip == nil || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsMulticast() || ip.IsUnspecified() || ip.IsInterfaceLocalMulticast() {
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
 		return errors.New("refusing internal domain check target")
 	}
-	return nil
+	switch netpolicy.Classify(addr) {
+	case netpolicy.Public, netpolicy.Private, netpolicy.Shared:
+		return nil
+	default:
+		return errors.New("refusing internal domain check target")
+	}
 }
 
 func checkPanelDomain(ctx context.Context, domain, nonce, proof string, client *http.Client) panelDomainCheckResponse {

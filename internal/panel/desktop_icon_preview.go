@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/kejilion/kejilion-panel/internal/desktopworkspace"
+	"github.com/kejilion/kejilion-panel/internal/netpolicy"
 	"github.com/kejilion/kejilion-panel/internal/sites"
 )
 
@@ -83,61 +84,25 @@ func (b *desktopIconPreviewBudget) release() {
 // loopback lookup so the fetch flow can run against httptest servers.
 type hostLookupFunc func(ctx context.Context, host string) ([]netip.Addr, error)
 
-// desktopIconPreviewBlockedPrefixes lists the IANA special-purpose ranges the
-// preview fetcher never dials, in addition to the netip predicates in
-// isPublicIP. The list is explicit so the policy does not silently change
-// when a standard library predicate is redefined.
-var desktopIconPreviewBlockedPrefixes = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"),       // "this" network
-	netip.MustParsePrefix("10.0.0.0/8"),      // RFC 1918
-	netip.MustParsePrefix("100.64.0.0/10"),   // shared address space
-	netip.MustParsePrefix("127.0.0.0/8"),     // loopback
-	netip.MustParsePrefix("169.254.0.0/16"),  // link-local, including cloud metadata 169.254.169.254
-	netip.MustParsePrefix("172.16.0.0/12"),   // RFC 1918
-	netip.MustParsePrefix("192.0.0.0/24"),    // IETF protocol assignments
-	netip.MustParsePrefix("192.0.2.0/24"),    // TEST-NET-1
-	netip.MustParsePrefix("192.88.99.0/24"),  // deprecated 6to4 relay
-	netip.MustParsePrefix("192.168.0.0/16"),  // RFC 1918
-	netip.MustParsePrefix("198.18.0.0/15"),   // benchmarking
-	netip.MustParsePrefix("198.51.100.0/24"), // TEST-NET-2
-	netip.MustParsePrefix("203.0.113.0/24"),  // TEST-NET-3
-	netip.MustParsePrefix("224.0.0.0/4"),     // multicast
-	netip.MustParsePrefix("240.0.0.0/4"),     // reserved, including 255.255.255.255
-	netip.MustParsePrefix("::1/128"),         // loopback
-	netip.MustParsePrefix("::/128"),          // unspecified
-	netip.MustParsePrefix("64:ff9b::/96"),    // NAT64 well-known prefix
-	netip.MustParsePrefix("64:ff9b:1::/48"),  // NAT64 local-use prefix
-	netip.MustParsePrefix("100::/64"),        // discard-only
-	netip.MustParsePrefix("2001::/23"),       // special-purpose and transition protocols
-	netip.MustParsePrefix("2001:2::/48"),     // benchmarking
-	netip.MustParsePrefix("2001:db8::/32"),   // documentation
-	netip.MustParsePrefix("2001:10::/28"),    // ORCHID
-	netip.MustParsePrefix("2002::/16"),       // 6to4
-	netip.MustParsePrefix("fc00::/7"),        // unique-local
-	netip.MustParsePrefix("fe80::/10"),       // link-local
-	netip.MustParsePrefix("ff00::/8"),        // multicast
-}
+var desktopIconPreviewIPv6GlobalUnicast = netip.MustParsePrefix("2000::/3")
+var desktopIconPreviewDeprecated6to4Relay = netip.MustParsePrefix("192.88.99.0/24")
 
-// isPublicIP reports whether addr is a globally routable unicast address.
-// IPv4-mapped IPv6 addresses are judged by the IPv4 address they embed.
+// isPublicIP reports whether addr is a globally routable unicast address using
+// the shared netpolicy classifier (including cloud metadata endpoints such as
+// 168.63.129.16 and IPv6 zones). IPv4-mapped IPv6 addresses are judged by the
+// IPv4 address they embed.
 func isPublicIP(addr netip.Addr) bool {
-	if !addr.IsValid() {
+	if netpolicy.Classify(addr) != netpolicy.Public {
 		return false
 	}
-	addr = addr.Unmap()
-	if addr.Is6() && !netip.MustParsePrefix("2000::/3").Contains(addr) {
+	unmapped := addr.Unmap()
+	if unmapped.Is4() && desktopIconPreviewDeprecated6to4Relay.Contains(unmapped) {
 		return false
 	}
-	if addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast() ||
-		addr.IsLinkLocalMulticast() || addr.IsMulticast() || addr.IsUnspecified() {
+	if unmapped.Is6() && !desktopIconPreviewIPv6GlobalUnicast.Contains(unmapped) {
 		return false
 	}
-	for _, prefix := range desktopIconPreviewBlockedPrefixes {
-		if prefix.Contains(addr) {
-			return false
-		}
-	}
-	return addr.IsGlobalUnicast()
+	return true
 }
 
 // lookupPublicIPs resolves host and requires every resolved address to be

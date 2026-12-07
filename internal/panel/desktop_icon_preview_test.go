@@ -59,7 +59,12 @@ func TestIsPublicIP(t *testing.T) {
 		{"fc00::1", false},
 		{"fd00::1", false},
 		{"fe80::1", false},
+		{"fe80::1%eth0", false},
 		{"ff02::1", false},
+		{"168.63.129.16", false},
+		{"100.100.100.200", false},
+		{"fd00:ec2::254", false},
+		{"2001:20::1", false},
 	}
 	for _, tc := range cases {
 		addr := netip.MustParseAddr(tc.address)

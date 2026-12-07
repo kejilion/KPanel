@@ -61,8 +61,8 @@ func validateAccessRuleInput(input AccessPasswordRuleInput) error {
 				return fmt.Errorf("%w: invalid server scope", ErrInvalidInput)
 			}
 		} else if input.Scope == "location" {
-			if input.Path == "" || len(input.Path) > 1024 || !utf8.ValidString(input.Path) || strings.ContainsAny(input.Path, "\x00\r\n") ||
-				(input.Modifier != "" && input.Modifier != "=" && input.Modifier != "^~" && input.Modifier != "~" && input.Modifier != "~*") {
+			if (input.Modifier != "" && input.Modifier != "=" && input.Modifier != "^~" && input.Modifier != "~" && input.Modifier != "~*") ||
+				!validAccessLocationPath(input.Modifier, input.Path) {
 				return fmt.Errorf("%w: invalid path scope", ErrInvalidInput)
 			}
 		} else {
@@ -77,6 +77,30 @@ func validateAccessRuleInput(input AccessPasswordRuleInput) error {
 		return fmt.Errorf("%w: invalid access rule action", ErrInvalidInput)
 	}
 	return nil
+}
+
+func validAccessLocationPath(modifier, path string) bool {
+	if path == "" || len(path) > 1024 || !utf8.ValidString(path) {
+		return false
+	}
+	regexModifier := modifier == "~" || modifier == "~*"
+	if !regexModifier && !strings.HasPrefix(path, "/") {
+		return false
+	}
+	for _, r := range path {
+		if r <= 0x20 || r == 0x7f {
+			return false
+		}
+		switch r {
+		case ';', '{', '}', '#', '"', '\'':
+			return false
+		case '\\':
+			if !regexModifier {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // EditAccessPasswordRule resolves the target against current Nginx artifacts,

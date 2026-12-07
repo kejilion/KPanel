@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/netip"
 	"os"
 	"strings"
 	"testing"
@@ -118,5 +119,45 @@ func TestGotifyAdapterUsesBoundedClient(t *testing.T) {
 				t.Fatalf("mode=%s calls=%d err=%v", mode, calls, err)
 			}
 		})
+	}
+}
+
+func TestShoutrrrIPPolicyBlocksInternalAndMetadata(t *testing.T) {
+	blocked := []string{
+		"127.0.0.1", "::1", "0.0.0.0", "169.254.169.254", "100.100.100.200",
+		"168.63.129.16", "fd00:ec2::254", "64:ff9b::169.254.169.254", "203.0.113.10",
+	}
+	for _, raw := range blocked {
+		addr := netip.MustParseAddr(raw)
+		for _, provider := range []Provider{ProviderNtfy, ProviderGotify, ProviderBark, ProviderSMTP, ProviderSlack, ProviderDiscord} {
+			if shoutrrrAllowedIP(provider, addr) {
+				t.Fatalf("%s accepted blocked IP %s", provider, raw)
+			}
+		}
+	}
+	if shoutrrrAllowedIP(ProviderSlack, netip.MustParseAddr("192.168.1.10")) || shoutrrrAllowedIP(ProviderDiscord, netip.MustParseAddr("10.0.0.5")) {
+		t.Fatal("Slack/Discord accepted private IP")
+	}
+	if !shoutrrrAllowedIP(ProviderNtfy, netip.MustParseAddr("192.168.1.10")) || !shoutrrrAllowedIP(ProviderSMTP, netip.MustParseAddr("10.0.0.5")) {
+		t.Fatal("self-hosted notification provider rejected private LAN IP")
+	}
+	if !shoutrrrAllowedIP(ProviderSlack, netip.MustParseAddr("93.184.216.34")) {
+		t.Fatal("public IP rejected")
+	}
+	smtpReq, _ := json.Marshal(shoutrrrRequest{
+		Provider:   ProviderSMTP,
+		Credential: "smtp://user:pass@127.0.0.1:465/?from=a%40example.com&to=b%40example.com&encryption=ImplicitTLS",
+		Message:    "alert",
+	})
+	if err := runShoutrrrWorker(bytes.NewReader(smtpReq), nil); err == nil {
+		t.Fatal("SMTP worker accepted loopback target")
+	}
+	ntfyReq, _ := json.Marshal(shoutrrrRequest{
+		Provider:   ProviderNtfy,
+		Credential: "ntfy://:@169.254.169.254/ops",
+		Message:    "alert",
+	})
+	if err := runShoutrrrWorker(bytes.NewReader(ntfyReq), nil); err == nil {
+		t.Fatal("Ntfy worker accepted metadata target")
 	}
 }

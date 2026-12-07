@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	pathpkg "path"
 	"slices"
 	"strings"
 
@@ -169,16 +170,23 @@ func addManagedExtensions(result map[string]managedOperation, add func(string, s
 		if decodeStrictToolArguments(raw, &input) != nil || !slices.Contains([]string{"mkdir", "copy", "move", "rename", "chmod", "compress", "extract", "trash"}, input.Action) || len(input.Sources) > 20 || len(input.TrashIDs) > 0 {
 			return managedRequest{}, errors.New("invalid_file_action")
 		}
+		requiresTarget := slices.Contains([]string{"mkdir", "copy", "move", "rename", "compress", "extract"}, input.Action)
+		if requiresTarget && input.Target == "" {
+			return managedRequest{}, errors.New("file_root_not_authorized")
+		}
 		if input.Target != "" && (!policy.AllowsPath(input.Target) || !aiFileMutable(input.Target)) {
 			return managedRequest{}, errors.New("file_root_not_authorized")
 		}
 		for _, source := range input.Sources {
-			if !policy.AllowsPath(source) || !aiFileMutable(source) {
+			if source == "" || !policy.AllowsPath(source) || !aiFileMutable(source) || !aiFileReadable(source) {
 				return managedRequest{}, errors.New("file_root_not_authorized")
 			}
 		}
 		if len(input.Sources) == 0 && input.Target == "" {
 			return managedRequest{}, errors.New("invalid_file_action")
+		}
+		if err := validateMCPFileActionDestinations(input, policy); err != nil {
+			return managedRequest{}, err
 		}
 		if input.Action != "mkdir" {
 			if len(input.Sources) == 0 {
@@ -269,4 +277,64 @@ func addManagedExtensions(result map[string]managedOperation, add func(string, s
 			result[name] = op
 		}
 	}
+}
+
+func validMCPSingleSegmentName(name string) bool {
+	return name != "" && name != "." && name != ".." && len(name) <= 255 && !strings.ContainsAny(name, "/\\\x00")
+}
+
+func validateMCPFileActionDestinations(input contract.FileActionRequest, policy *mcpaccess.Policy) error {
+	checkDest := func(dest string) error {
+		if !policy.AllowsPath(dest) || !aiFileMutable(dest) || !aiFileReadable(dest) {
+			return errors.New("file_root_not_authorized")
+		}
+		return nil
+	}
+	switch input.Action {
+	case "mkdir":
+		if !validMCPSingleSegmentName(input.Name) {
+			return errors.New("invalid_file_action")
+		}
+		return checkDest(pathpkg.Join(input.Target, input.Name))
+	case "rename":
+		return checkDest(input.Target)
+	case "copy", "move":
+		if input.DestinationName != "" {
+			if len(input.Sources) != 1 || !validMCPSingleSegmentName(input.DestinationName) {
+				return errors.New("invalid_file_action")
+			}
+			return checkDest(pathpkg.Join(input.Target, input.DestinationName))
+		}
+		for _, source := range input.Sources {
+			base := pathpkg.Base(pathpkg.Clean(source))
+			if !validMCPSingleSegmentName(base) {
+				return errors.New("invalid_file_action")
+			}
+			if err := checkDest(pathpkg.Join(input.Target, base)); err != nil {
+				return err
+			}
+		}
+	case "compress":
+		if input.Name != "" {
+			if !validMCPSingleSegmentName(input.Name) {
+				return errors.New("invalid_file_action")
+			}
+			return checkDest(pathpkg.Join(input.Target, input.Name))
+		}
+	case "extract":
+		destDir := input.Target
+		if input.Name != "" {
+			if !validMCPSingleSegmentName(input.Name) {
+				return errors.New("invalid_file_action")
+			}
+			destDir = pathpkg.Join(input.Target, input.Name)
+		}
+		if err := checkDest(destDir); err != nil {
+			return err
+		}
+		if aiDirContainsProtectedMutableDescendant(destDir) {
+			return errors.New("file_root_not_authorized")
+		}
+	}
+	return nil
 }

@@ -48,12 +48,13 @@ type mcpService struct {
 	oauth        *mcpaccess.OAuth
 	oauthMu      sync.Mutex
 	oauthMinute  int64
-	oauthCounts  [3]int
+	oauthGlobal  [3]int
+	oauthByIP    map[string][3]int
 }
 
 func newMCPService(dataDir string) *mcpService {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &mcpService{access: mcpaccess.Open(dataDir), oauth: mcpaccess.OpenOAuth(dataDir), operations: mcpaccess.OpenOperations(dataDir), gate: make(chan struct{}, 4), servers: make(map[string]*mcp.Server), workerCtx: ctx, workerCancel: cancel, workerSlots: make(chan struct{}, 2)}
+	return &mcpService{access: mcpaccess.Open(dataDir), oauth: mcpaccess.OpenOAuth(dataDir), operations: mcpaccess.OpenOperations(dataDir), gate: make(chan struct{}, 4), servers: make(map[string]*mcp.Server), workerCtx: ctx, workerCancel: cancel, workerSlots: make(chan struct{}, 2), oauthByIP: make(map[string][3]int)}
 }
 
 func (m *mcpService) close() {

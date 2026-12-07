@@ -110,7 +110,42 @@ func (t *panelAITools) RequiresApproval(ctx context.Context, name string, argume
 			return true
 		}
 		return *policy.ComposeSource
-	case "host_file_trash", "host_nginx_reload":
+	case "host_file_trash":
+		var input struct {
+			Sources []string `json:"sources"`
+		}
+		if json.Unmarshal(arguments, &input) != nil || len(input.Sources) == 0 || len(input.Sources) > 20 {
+			return true
+		}
+		for _, source := range input.Sources {
+			if !aiFileWriteAutoApproved(source) {
+				return true
+			}
+			clean, _ := normalizedAIFilePath(source)
+			if !hasPathPrefix(clean, "/home/docker") {
+				continue
+			}
+			// Trashing a top-level app directory below /home/docker can remove
+			// its Compose definition and .env secrets; require explicit approval.
+			rel := strings.TrimPrefix(clean, "/home/docker/")
+			if !strings.Contains(rel, "/") {
+				return true
+			}
+			if t.server == nil || t.server.hostOps == nil {
+				return true
+			}
+			checkCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+			response, err := t.server.hostOps.Get(checkCtx, "/v1/files/write-policy", url.Values{"path": []string{clean}}.Encode(), newRequestID())
+			cancel()
+			var policy struct {
+				ComposeSource *bool `json:"composeSource"`
+			}
+			if err != nil || response.StatusCode != http.StatusOK || decodeStrictToolArguments(response.Body, &policy) != nil || policy.ComposeSource == nil || *policy.ComposeSource {
+				return true
+			}
+		}
+		return false
+	case "host_nginx_reload":
 		return false
 	case "host_system_action":
 		var input struct {
@@ -824,25 +859,55 @@ func aiSecretFileName(base string) bool {
 		strings.HasSuffix(base, ".pfx") || strings.HasSuffix(base, "_history")
 }
 
+var aiProtectedMutablePrefixes = []string{
+	"/proc", "/sys", "/dev", "/run", "/boot", "/usr", "/bin", "/sbin", "/lib", "/lib64",
+	"/var/lib/kejilion-panel", "/var/lib/kejilion-node", "/var/lib/docker", "/home/docker/kpanel",
+	"/etc/kejilion-panel", "/etc/kejilion-node", "/etc/systemd", "/etc/sudoers.d", "/etc/pam.d",
+	"/etc/security", "/etc/ssh", "/var/spool/cron",
+	"/etc/cron.d", "/etc/cron.daily", "/etc/cron.hourly", "/etc/cron.weekly", "/etc/cron.monthly",
+	"/etc/init.d", "/etc/profile.d", "/etc/nginx", "/etc/fail2ban", "/etc/ufw",
+	"/etc/letsencrypt", "/etc/ssl/private", "/etc/wireguard", "/root",
+}
+
+var aiProtectedMutableExact = []string{
+	"/etc/passwd", "/etc/shadow", "/etc/group", "/etc/gshadow", "/etc/sudoers",
+	"/etc/fstab", "/etc/crontab", "/etc/profile", "/etc/ld.so.preload",
+}
+
 func aiFileMutable(raw string) bool {
 	clean, ok := normalizedAIFilePath(raw)
 	if !ok || strings.Contains(clean, "/.ssh/") || strings.HasSuffix(clean, "/.ssh") {
 		return false
 	}
-	for _, prefix := range []string{
-		"/proc", "/sys", "/dev", "/run", "/boot", "/usr", "/bin", "/sbin", "/lib", "/lib64",
-		"/var/lib/kejilion-panel", "/var/lib/docker", "/home/docker/kpanel", "/etc/kejilion-panel",
-		"/etc/systemd", "/etc/sudoers.d", "/etc/pam.d", "/etc/security", "/etc/ssh", "/var/spool/cron",
-	} {
+	for _, prefix := range aiProtectedMutablePrefixes {
 		if hasPathPrefix(clean, prefix) {
 			return false
 		}
 	}
-	switch clean {
-	case "/etc/passwd", "/etc/shadow", "/etc/group", "/etc/gshadow", "/etc/sudoers", "/etc/fstab", "/etc/crontab":
-		return false
+	for _, exact := range aiProtectedMutableExact {
+		if clean == exact {
+			return false
+		}
 	}
 	return true
+}
+
+func aiDirContainsProtectedMutableDescendant(raw string) bool {
+	clean, ok := normalizedAIFilePath(raw)
+	if !ok {
+		return true
+	}
+	for _, prefix := range aiProtectedMutablePrefixes {
+		if hasPathPrefix(prefix, clean) {
+			return true
+		}
+	}
+	for _, exact := range aiProtectedMutableExact {
+		if hasPathPrefix(exact, clean) {
+			return true
+		}
+	}
+	return false
 }
 
 // aiFileWriteAutoApproved limits unattended writes in the automatic approval

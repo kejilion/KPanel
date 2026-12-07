@@ -43,7 +43,16 @@ func TestAIToolApprovalBoundary(t *testing.T) {
 		{name: "host_file_write", arguments: `{"path":"/root/.bashrc"}`, approval: true},
 		{name: "host_file_write", arguments: `{"path":"/home/web/../../etc/cron.d/example"}`, approval: true},
 		{name: "host_file_write", arguments: `{"path":"/tmp/cleanup.log"}`, approval: true},
-		{name: "host_file_trash", arguments: `{}`, approval: false},
+		{name: "host_file_trash", arguments: `{}`, approval: true},
+		{name: "host_file_trash", arguments: `{"sources":[]}`, approval: true},
+		{name: "host_file_trash", arguments: `{"sources":["/home/web/html/example/old.txt"]}`, approval: false},
+		{name: "host_file_trash", arguments: `{"sources":["/home/docker/app/config/old.yml"]}`, approval: false},
+		{name: "host_file_trash", arguments: `{"sources":["/home/web/certs/example.key"]}`, approval: true},
+		{name: "host_file_trash", arguments: `{"sources":["/home/docker/app/.env"]}`, approval: true},
+		{name: "host_file_trash", arguments: `{"sources":["/home/docker/app"]}`, approval: true},
+		{name: "host_file_trash", arguments: `{"sources":["/etc/cron.d/example"]}`, approval: true},
+		{name: "host_file_trash", arguments: `{"sources":["/tmp/cleanup.log"]}`, approval: true},
+		{name: "host_file_trash", arguments: `{"sources":["/home/web/html/old.txt","/tmp/cleanup.log"]}`, approval: true},
 		{name: "host_nginx_test", arguments: `{}`, approval: false},
 		{name: "host_nginx_reload", arguments: `{}`, approval: false},
 		{name: "host_nginx_reload", arguments: `{"reason":"configuration was validated"}`, approval: false},
@@ -299,7 +308,13 @@ func TestAIFileBoundarySeparatesOperationsFromSecretsAndCore(t *testing.T) {
 			t.Fatalf("sensitive content was readable by AI: %s", path)
 		}
 	}
-	for _, path := range []string{"/etc/passwd", "/etc/ssh/sshd_config", "/usr/bin/bash", "/var/lib/docker/config.json", "/home/docker/kpanel/docker-compose.yml"} {
+	for _, path := range []string{
+		"/etc/passwd", "/etc/ssh/sshd_config", "/usr/bin/bash", "/var/lib/docker/config.json", "/home/docker/kpanel/docker-compose.yml",
+		"/etc/cron.d/example", "/etc/cron.daily/backup", "/etc/init.d/custom", "/etc/profile.d/env.sh", "/etc/profile",
+		"/etc/ld.so.preload", "/etc/nginx/nginx.conf", "/etc/fail2ban/jail.local", "/etc/ufw/user.rules",
+		"/etc/letsencrypt/live/example/privkey.pem", "/etc/ssl/private/key.pem", "/etc/wireguard/wg0.conf",
+		"/etc/kejilion-node/node.json", "/var/lib/kejilion-node/state.json", "/root/.bashrc",
+	} {
 		if aiFileMutable(path) {
 			t.Fatalf("core path was mutable by AI: %s", path)
 		}

@@ -195,6 +195,42 @@ func (o *OAuth) save(state oauthState) error {
 	return nil
 }
 
+func oauthClientAttached(state oauthState, clientID string) bool {
+	for _, f := range state.Families {
+		if f.ClientID == clientID {
+			return true
+		}
+	}
+	for _, a := range state.Authorizations {
+		if a.ClientID == clientID {
+			return true
+		}
+	}
+	for _, code := range state.Codes {
+		if code.ClientID == clientID {
+			return true
+		}
+	}
+	return false
+}
+
+func evictOldestUnattachedClient(state *oauthState) bool {
+	victim := -1
+	for i, c := range state.Clients {
+		if oauthClientAttached(*state, c.ID) {
+			continue
+		}
+		if victim < 0 || c.CreatedAt.Before(state.Clients[victim].CreatedAt) {
+			victim = i
+		}
+	}
+	if victim < 0 {
+		return false
+	}
+	state.Clients = slices.Delete(state.Clients, victim, victim+1)
+	return true
+}
+
 func (o *OAuth) Register(name string, redirects []string, method string) (OAuthRegistration, string, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -216,8 +252,10 @@ func (o *OAuth) Register(name string, redirects []string, method string) (OAuthR
 		}
 	}
 	state := o.next()
-	if len(state.Clients) >= 128 {
-		return OAuthRegistration{}, "", ErrLimited
+	for len(state.Clients) >= 128 {
+		if !evictOldestUnattachedClient(&state) {
+			return OAuthRegistration{}, "", ErrLimited
+		}
 	}
 	c := OAuthRegistration{ID: oauthID(), Name: name, RedirectURIs: slices.Clone(redirects), Method: method, CreatedAt: o.now().UTC()}
 	secret := ""
@@ -263,12 +301,23 @@ func (o *OAuth) Authorize(clientID, redirect, challenge, resource, stateValue st
 		return OAuthAuthorization{}, ErrInvalid
 	}
 	state := o.next()
-	if len(state.Authorizations) >= 64 {
-		return OAuthAuthorization{}, ErrLimited
+	for len(state.Authorizations) >= 64 {
+		oldest := 0
+		for i := 1; i < len(state.Authorizations); i++ {
+			if state.Authorizations[i].ExpiresAt.Before(state.Authorizations[oldest].ExpiresAt) {
+				oldest = i
+			}
+		}
+		state.Authorizations = slices.Delete(state.Authorizations, oldest, oldest+1)
 	}
 	// An idle registration may have been pruned by next(). Starting an actual
 	// authorization renews it before we persist the pending request.
 	if !slices.ContainsFunc(state.Clients, func(item OAuthRegistration) bool { return item.ID == c.ID }) {
+		for len(state.Clients) >= 128 {
+			if !evictOldestUnattachedClient(&state) {
+				return OAuthAuthorization{}, ErrLimited
+			}
+		}
 		c.CreatedAt = o.now().UTC()
 		state.Clients = append(state.Clients, c)
 	}

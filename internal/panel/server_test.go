@@ -779,6 +779,43 @@ func TestRemoteIPTrustsOnlyConfiguredProxies(t *testing.T) {
 	if got := server.remoteIP(untrustedForwarded); got != "192.0.2.10" {
 		t.Fatalf("untrusted peer spoofed X-Forwarded-For: %q", got)
 	}
+
+	multiHeader := httptest.NewRequest(http.MethodGet, "/", nil)
+	multiHeader.RemoteAddr = "127.0.0.1:12345"
+	multiHeader.Header.Add("X-Forwarded-For", "203.0.113.9")
+	multiHeader.Header.Add("X-Forwarded-For", "198.51.100.42")
+	multiHeader.Header.Set("X-Real-IP", "198.51.100.1")
+	if got := server.remoteIP(multiHeader); got != "198.51.100.42" {
+		t.Fatalf("multi-header XFF with X-Real-IP returned %q, want 198.51.100.42", got)
+	}
+
+	malformedRight := httptest.NewRequest(http.MethodGet, "/", nil)
+	malformedRight.RemoteAddr = "127.0.0.1:12345"
+	malformedRight.Header.Set("X-Forwarded-For", "198.51.100.99, not-an-ip")
+	if got := server.remoteIP(malformedRight); got != "127.0.0.1" {
+		t.Fatalf("malformed rightmost XFF skipped to spoofed address: %q", got)
+	}
+}
+
+func TestFileEntriesRejectsCrossOriginPost(t *testing.T) {
+	server, tokenPath := newTestServer(t)
+	sessionCookie, csrfCookie := bootstrapCookies(t, server, tokenPath)
+	got := authenticatedRequest(
+		server,
+		http.MethodPost,
+		"/api/v1/files/entries",
+		[]byte(`{"paths":["/tmp"]}`),
+		sessionCookie,
+		csrfCookie,
+		map[string]string{
+			"Origin":       "https://attacker.test",
+			"X-CSRF-Token": csrfCookie.Value,
+			"Content-Type": "application/json",
+		},
+	)
+	if got.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin /api/v1/files/entries status=%d body=%s", got.Code, got.Body.String())
+	}
 }
 
 func TestDockerActionFailsClosedWhenIntentAuditCannotPersist(t *testing.T) {

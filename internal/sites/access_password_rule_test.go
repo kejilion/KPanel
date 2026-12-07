@@ -110,3 +110,39 @@ func TestAccessPasswordRuleCannotProtectExistingRedirect(t *testing.T) {
 		t.Fatalf("redirect accepted: err=%v calls=%d kind=%s", err, fake.calls, site.Kind)
 	}
 }
+
+func TestAccessPasswordLocationPathRejectsNginxSyntaxDelimiters(t *testing.T) {
+	version := "sha256:" + string(bytesOf('a', 64))
+	for _, badPath := range []string{
+		"/admin; return 200 ok;",
+		"/admin { return 200; }",
+		"/admin #comment",
+		"/admin path",
+		"/admin\tpath",
+		`/admin"quoted`,
+		`/admin'quoted`,
+		`/admin\backslash`,
+		"relative",
+	} {
+		if err := validateAccessPasswordCreate(&AccessPasswordCreateInput{
+			Scope: "location", Path: badPath, Username: "alice", Password: "secret",
+		}); !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("create accepted unsafe location path %q: %v", badPath, err)
+		}
+		if err := validateAccessRuleInput(AccessPasswordRuleInput{
+			Action: "add", ResourceVersion: version, Scope: "location", Path: badPath, Username: "alice", Password: "secret",
+		}); !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("rule accepted unsafe location path %q: %v", badPath, err)
+		}
+	}
+	if err := validateAccessRuleInput(AccessPasswordRuleInput{
+		Action: "add", ResourceVersion: version, Scope: "location", Modifier: "~*", Path: `\.php$`, Username: "alice", Password: "secret",
+	}); err != nil {
+		t.Fatalf("regex location path with escape rejected: %v", err)
+	}
+	if err := validateAccessRuleInput(AccessPasswordRuleInput{
+		Action: "add", ResourceVersion: version, Scope: "location", Modifier: "~*", Path: `\.php$ { return 200; }`, Username: "alice", Password: "secret",
+	}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("regex location path with block delimiter accepted: %v", err)
+	}
+}

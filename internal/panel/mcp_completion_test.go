@@ -308,3 +308,61 @@ func TestMCPArchiveVersionsMatchOwner(t *testing.T) {
 		}
 	}
 }
+
+func TestMCPFileOperationsRejectEmptyAndEscapingDestinations(t *testing.T) {
+	policy, _ := managedPolicy([]string{"files"}, true, false, []string{"/home/web"})
+	version := "sha256:" + strings.Repeat("a", 64)
+	catalog := managedCatalog()
+	for _, op := range []string{"host_file_list", "host_file_read", "host_file_tail", "host_file_write"} {
+		if _, err := catalog[op].prepare(json.RawMessage(`{"path":""}`), policy); err == nil {
+			t.Fatalf("%s accepted empty path", op)
+		}
+	}
+	if _, err := catalog["host_file_trash"].prepare(json.RawMessage(`{"sources":[""],"expectedResourceVersions":{"":"`+version+`"}}`), policy); err == nil {
+		t.Fatal("host_file_trash accepted empty source")
+	}
+	for _, action := range []string{"mkdir", "copy", "move", "rename", "compress", "extract"} {
+		body, _ := json.Marshal(contract.FileActionRequest{
+			Action:                   action,
+			Sources:                  []string{"/home/web/a"},
+			Name:                     "child",
+			ExpectedResourceVersion:  version,
+			ExpectedResourceVersions: map[string]string{"/home/web/a": version},
+		})
+		if _, err := catalog["host_file_action"].prepare(body, policy); err == nil {
+			t.Fatalf("host_file_action %s accepted empty target", action)
+		}
+	}
+	badActions := []struct {
+		name string
+		req  contract.FileActionRequest
+	}{
+		{"mkdir traversal", contract.FileActionRequest{Action: "mkdir", Target: "/home/web", Name: "../outside"}},
+		{"mkdir secret name", contract.FileActionRequest{Action: "mkdir", Target: "/home/web", Name: ".env"}},
+		{"copy secret source", contract.FileActionRequest{Action: "copy", Sources: []string{"/home/web/.env"}, Target: "/home/web/out", ExpectedResourceVersions: map[string]string{"/home/web/.env": version}}},
+		{"copy traversal destinationName", contract.FileActionRequest{Action: "copy", Sources: []string{"/home/web/a"}, Target: "/home/web/out", DestinationName: "../escape", ExpectedResourceVersions: map[string]string{"/home/web/a": version}}},
+		{"copy secret destinationName", contract.FileActionRequest{Action: "copy", Sources: []string{"/home/web/a"}, Target: "/home/web/out", DestinationName: ".env.local", ExpectedResourceVersions: map[string]string{"/home/web/a": version}}},
+		{"rename to secret", contract.FileActionRequest{Action: "rename", Sources: []string{"/home/web/a"}, Target: "/home/web/.htpasswd", ExpectedResourceVersion: version}},
+		{"compress traversal name", contract.FileActionRequest{Action: "compress", Sources: []string{"/home/web/a"}, Target: "/home/web", Name: "../escape.zip", ExpectedResourceVersion: version}},
+	}
+	for _, tc := range badActions {
+		t.Run(tc.name, func(t *testing.T) {
+			body, _ := json.Marshal(tc.req)
+			if _, err := catalog["host_file_action"].prepare(body, policy); err == nil {
+				t.Fatalf("unsafe host_file_action accepted: %s", tc.name)
+			}
+		})
+	}
+	broadPolicy, _ := managedPolicy([]string{"files"}, true, false, []string{"/home/docker", "/etc"})
+	for _, target := range []string{"/etc", "/home/docker"} {
+		body, _ := json.Marshal(contract.FileActionRequest{
+			Action:                  "extract",
+			Sources:                 []string{target + "/bundle.zip"},
+			Target:                  target,
+			ExpectedResourceVersion: version,
+		})
+		if _, err := catalog["host_file_action"].prepare(body, broadPolicy); err == nil {
+			t.Fatalf("extract into ancestor of protected paths accepted: %s", target)
+		}
+	}
+}

@@ -7,13 +7,16 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/mail"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/containrrr/shoutrrr/pkg/services/bark"
@@ -23,6 +26,7 @@ import (
 	"github.com/containrrr/shoutrrr/pkg/services/slack"
 	"github.com/containrrr/shoutrrr/pkg/services/smtp"
 	"github.com/containrrr/shoutrrr/pkg/types"
+	"github.com/kejilion/kejilion-panel/internal/netpolicy"
 )
 
 const ShoutrrrWorkerArgument = "notification-send-worker"
@@ -198,6 +202,66 @@ func (b *boundedNotificationBody) Read(p []byte) (int, error) {
 	return n, err
 }
 
+func shoutrrrAllowedIP(provider Provider, addr netip.Addr) bool {
+	switch netpolicy.Classify(addr) {
+	case netpolicy.Public:
+		return true
+	case netpolicy.Private, netpolicy.Shared:
+		return provider != ProviderSlack && provider != ProviderDiscord
+	default:
+		return false
+	}
+}
+
+func resolveShoutrrrIPs(ctx context.Context, provider Provider, host string) ([]netip.Addr, error) {
+	if addr, err := netip.ParseAddr(host); err == nil {
+		if !shoutrrrAllowedIP(provider, addr) {
+			return nil, ErrChannelUnavailable
+		}
+		return []netip.Addr{addr.Unmap()}, nil
+	}
+	lookupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	addrs, err := net.DefaultResolver.LookupNetIP(lookupCtx, "ip", host)
+	if err != nil || len(addrs) == 0 || len(addrs) > 16 {
+		return nil, ErrChannelUnavailable
+	}
+	allowed := make([]netip.Addr, 0, len(addrs))
+	for _, addr := range addrs {
+		if !shoutrrrAllowedIP(provider, addr) {
+			return nil, ErrChannelUnavailable
+		}
+		allowed = append(allowed, addr.Unmap())
+	}
+	return allowed, nil
+}
+
+func shoutrrrDialContext(provider Provider) func(context.Context, string, string) (net.Conn, error) {
+	dialer := &net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(address)
+		if err != nil {
+			return nil, ErrInvalidCredential
+		}
+		addrs, err := resolveShoutrrrIPs(ctx, provider, host)
+		if err != nil {
+			return nil, err
+		}
+		var lastErr error
+		for _, addr := range addrs {
+			conn, dialErr := dialer.DialContext(ctx, "tcp", net.JoinHostPort(addr.String(), port))
+			if dialErr == nil {
+				return conn, nil
+			}
+			lastErr = dialErr
+		}
+		if lastErr != nil {
+			return nil, lastErr
+		}
+		return nil, ErrChannelUnavailable
+	}
+}
+
 // RunShoutrrrWorker must run only in the short-lived helper process, before
 // loading Panel configuration. It cannot access the notification store.
 func RunShoutrrrWorker(input io.Reader) error {
@@ -224,7 +288,17 @@ func runShoutrrrWorker(input io.Reader, base http.RoundTripper) error {
 	if service.Initialize(u, nil) != nil {
 		return ErrInvalidCredential
 	}
-	transport := &http.Transport{Proxy: nil, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, DisableCompression: true}
+	if base == nil && request.Provider == ProviderSMTP {
+		if _, err := resolveShoutrrrIPs(context.Background(), ProviderSMTP, u.Hostname()); err != nil {
+			return errors.New("notification delivery failed")
+		}
+	}
+	transport := &http.Transport{
+		Proxy:              nil,
+		TLSClientConfig:    &tls.Config{MinVersion: tls.VersionTLS12},
+		DisableCompression: true,
+		DialContext:        shoutrrrDialContext(request.Provider),
+	}
 	defer transport.CloseIdleConnections()
 	if base == nil {
 		base = transport

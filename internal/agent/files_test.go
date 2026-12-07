@@ -1166,3 +1166,25 @@ func fileRequestWithHeaders(server *Server, method, target, body string, headers
 	server.ServeHTTP(response, request)
 	return response
 }
+
+func TestActiveContentParsesParameterizedAndXMLMediaTypes(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		contentType string
+		want        bool
+	}{
+		{"plain.txt", "text/html; charset=utf-8", true},
+		{"icon.dat", "IMAGE/SVG+XML; charset=utf-8", true},
+		{"doc.dat", "application/xhtml+xml; charset=utf-8", true},
+		{"feed.dat", "application/xml; charset=utf-8", true},
+		{"note.dat", "text/xml; charset=utf-8", true},
+		{"feed.xml", "application/octet-stream", true},
+		{"page.xhtml", "application/octet-stream", true},
+		{"notes.txt", "text/plain; charset=utf-8", false},
+		{"photo.png", "image/png", false},
+	} {
+		if got := activeContent(tc.name, tc.contentType); got != tc.want {
+			t.Errorf("activeContent(%q, %q) = %v, want %v", tc.name, tc.contentType, got, tc.want)
+		}
+	}
+}

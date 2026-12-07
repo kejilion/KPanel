@@ -2126,25 +2126,32 @@ func parseTrustedProxyCIDRs(values []string) ([]*net.IPNet, error) {
 func (s *Server) remoteIP(r *http.Request) string {
 	peer, host := requestPeerIP(r)
 	if peer != nil && ipInNetworks(peer, s.trustedProxies) {
+		if forwardedHeaders := r.Header.Values("X-Forwarded-For"); len(forwardedHeaders) > 0 {
+			var rightmost net.IP
+			values := strings.Split(strings.Join(forwardedHeaders, ","), ",")
+			for index := len(values) - 1; index >= 0; index-- {
+				token := strings.TrimSpace(values[index])
+				if token == "" {
+					continue
+				}
+				forwarded := net.ParseIP(token)
+				if forwarded == nil {
+					break
+				}
+				if rightmost == nil {
+					rightmost = forwarded
+				}
+				if !ipInNetworks(forwarded, s.trustedProxies) {
+					return forwarded.String()
+				}
+			}
+			if rightmost != nil {
+				return rightmost.String()
+			}
+			return peer.String()
+		}
 		if forwarded := net.ParseIP(strings.TrimSpace(r.Header.Get("X-Real-IP"))); forwarded != nil {
 			return forwarded.String()
-		}
-		var rightmost net.IP
-		values := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
-		for index := len(values) - 1; index >= 0; index-- {
-			forwarded := net.ParseIP(strings.TrimSpace(values[index]))
-			if forwarded == nil {
-				continue
-			}
-			if rightmost == nil {
-				rightmost = forwarded
-			}
-			if !ipInNetworks(forwarded, s.trustedProxies) {
-				return forwarded.String()
-			}
-		}
-		if rightmost != nil {
-			return rightmost.String()
 		}
 	}
 	if peer != nil {

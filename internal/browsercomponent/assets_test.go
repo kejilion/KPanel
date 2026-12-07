@@ -27,6 +27,11 @@ func TestEmbeddedDeploymentAssetsMatchCanonicalPackaging(t *testing.T) {
 	if !bytes.Contains(torComposeTemplate, []byte(componentTorImage)) {
 		t.Fatal("Tor image differs from deployment pin")
 	}
+	for _, forbidden := range []string{"io_uring_setup", "io_uring_enter", "io_uring_register"} {
+		if bytes.Contains(seccompProfile, []byte(forbidden)) {
+			t.Fatalf("browser seccomp profile unexpectedly allows %s", forbidden)
+		}
+	}
 }
 
 func TestTorAssetsKeepRootlessRuntime(t *testing.T) {

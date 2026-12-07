@@ -444,11 +444,23 @@ func TestPanelDomainCheckRequiresThisInstanceOverTrustedHTTPS(t *testing.T) {
 	if err := refuseInternalDial("tcp", "127.0.0.1:443", nil); err == nil {
 		t.Fatal("loopback targets must be refused")
 	}
-	if err := refuseInternalDial("tcp", "169.254.169.254:443", nil); err == nil {
-		t.Fatal("metadata targets must be refused")
+	for _, blocked := range []string{
+		"169.254.169.254:443",
+		"100.100.100.200:443",
+		"168.63.129.16:443",
+		"[fd00:ec2::254]:443",
+		"[64:ff9b::169.254.169.254]:443",
+		"203.0.113.9:443",
+	} {
+		if err := refuseInternalDial("tcp", blocked, nil); err == nil {
+			t.Fatalf("blocked target %s was accepted", blocked)
+		}
 	}
-	if err := refuseInternalDial("tcp", "203.0.113.9:443", nil); err != nil {
+	if err := refuseInternalDial("tcp", "93.184.216.34:443", nil); err != nil {
 		t.Fatalf("public targets must be allowed: %v", err)
+	}
+	if err := refuseInternalDial("tcp", "192.168.1.10:443", nil); err != nil {
+		t.Fatalf("private LAN targets must remain allowed for split-horizon DNS: %v", err)
 	}
 }
 

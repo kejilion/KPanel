@@ -7,6 +7,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -29,18 +30,45 @@ func (s *Server) mcpOAuthChallenge(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+origin+`/.well-known/oauth-protected-resource/mcp", scope="mcp"`)
 	}
 }
-func (m *mcpService) oauthBudget(bucket int, limit int) bool {
+const mcpOAuthMaxTrackedIPs = 2048
+
+func oauthRateKey(rawIP string) string {
+	addr, err := netip.ParseAddr(strings.TrimSpace(rawIP))
+	if err != nil {
+		return "unknown"
+	}
+	addr = addr.Unmap()
+	if addr.Is6() {
+		return netip.PrefixFrom(addr, 64).Masked().String()
+	}
+	return addr.String()
+}
+
+func (m *mcpService) oauthBudget(key string, bucket, perIPLimit, globalLimit int) bool {
 	m.oauthMu.Lock()
 	defer m.oauthMu.Unlock()
 	minute := time.Now().Unix() / 60
 	if m.oauthMinute != minute {
 		m.oauthMinute = minute
-		m.oauthCounts = [3]int{}
+		m.oauthGlobal = [3]int{}
+		clear(m.oauthByIP)
 	}
-	if m.oauthCounts[bucket] >= limit {
+	if m.oauthByIP == nil {
+		m.oauthByIP = make(map[string][3]int)
+	}
+	if m.oauthGlobal[bucket] >= globalLimit {
 		return false
 	}
-	m.oauthCounts[bucket]++
+	counts, exists := m.oauthByIP[key]
+	if !exists && len(m.oauthByIP) >= mcpOAuthMaxTrackedIPs {
+		return false
+	}
+	if counts[bucket] >= perIPLimit {
+		return false
+	}
+	counts[bucket]++
+	m.oauthByIP[key] = counts
+	m.oauthGlobal[bucket]++
 	return true
 }
 func (s *Server) oauthError(w http.ResponseWriter, err error) {
@@ -89,7 +117,7 @@ func (s *Server) handleMCPOAuth(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	if path == "/oauth/authorize" && r.Method == http.MethodGet {
-		if !s.mcp.oauthBudget(1, 60) {
+		if !s.mcp.oauthBudget(oauthRateKey(s.remoteIP(r)), 1, 60, 300) {
 			s.oauthError(w, mcpaccess.ErrLimited)
 			return true
 		}
@@ -123,7 +151,7 @@ func (s *Server) handleMCPOAuth(w http.ResponseWriter, r *http.Request) bool {
 	defer http.NewResponseController(w).SetReadDeadline(time.Time{})
 	r.Body = http.MaxBytesReader(w, r.Body, 24<<10)
 	if path == "/oauth/register" {
-		if !s.mcp.oauthBudget(0, 12) {
+		if !s.mcp.oauthBudget(oauthRateKey(s.remoteIP(r)), 0, 12, 60) {
 			s.oauthError(w, mcpaccess.ErrLimited)
 			return true
 		}
@@ -171,7 +199,7 @@ func (s *Server) handleMCPOAuth(w http.ResponseWriter, r *http.Request) bool {
 		s.writeJSON(w, 201, value)
 		return true
 	}
-	if !s.mcp.oauthBudget(2, 120) {
+	if !s.mcp.oauthBudget(oauthRateKey(s.remoteIP(r)), 2, 120, 600) {
 		s.oauthError(w, mcpaccess.ErrLimited)
 		return true
 	}

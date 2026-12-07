@@ -143,11 +143,12 @@ func (op managedOperation) prepare(raw json.RawMessage, policy *mcpaccess.Policy
 			Sources []string
 		}
 		_ = json.Unmarshal(raw, &input)
-		if input.Path != "" && !policy.AllowsPath(input.Path) {
+		requiresPath := op.Name == "host_file_list" || op.Name == "host_file_read" || op.Name == "host_file_tail" || op.Name == "host_file_write"
+		if (requiresPath || input.Path != "") && (input.Path == "" || !policy.AllowsPath(input.Path)) {
 			return managedRequest{}, errors.New("file_root_not_authorized")
 		}
 		for _, source := range input.Sources {
-			if !policy.AllowsPath(source) {
+			if source == "" || !policy.AllowsPath(source) {
 				return managedRequest{}, errors.New("file_root_not_authorized")
 			}
 		}

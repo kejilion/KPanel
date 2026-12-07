@@ -103,3 +103,22 @@ func TestMCPOAuthHTTPDiscoveryRegistrationConsentAndToken(t *testing.T) {
 		t.Fatal("revoked OAuth token still usable")
 	}
 }
+
+func TestMCPOAuthRateLimitIsolatesClientsByIP(t *testing.T) {
+	service := newMCPService(t.TempDir())
+	defer service.close()
+	for i := 0; i < 12; i++ {
+		if !service.oauthBudget(oauthRateKey("198.51.100.10"), 0, 12, 60) {
+			t.Fatalf("client A rejected early at %d", i)
+		}
+	}
+	if service.oauthBudget(oauthRateKey("198.51.100.10"), 0, 12, 60) {
+		t.Fatal("client A exceeded per-IP limit")
+	}
+	if !service.oauthBudget(oauthRateKey("198.51.100.11"), 0, 12, 60) {
+		t.Fatal("client A exhausted client B OAuth budget")
+	}
+	if oauthRateKey("2001:db8:1:2::1") != oauthRateKey("2001:db8:1:2::9999") {
+		t.Fatal("IPv6 /64 normalization failed")
+	}
+}

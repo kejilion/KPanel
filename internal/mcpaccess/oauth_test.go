@@ -164,3 +164,37 @@ func TestOAuthIdleRegistrationCanAuthorizeAfterOneDay(t *testing.T) {
 		t.Fatal("idle registration disappeared during authorization", err)
 	}
 }
+
+func TestOAuthEvictsOldestUnattachedClientAndPendingAuthorization(t *testing.T) {
+	o, base, attached, code, verifier, _ := oauthFixture(t)
+	if _, err := o.Exchange(base, attached.ID, "", "none", code, attached.RedirectURIs[0], verifier, "https://panel.test/mcp"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 135; i++ {
+		if _, _, err := o.Register("Flood", []string{"https://client.test/cb"}, "none"); err != nil {
+			t.Fatalf("registration %d failed: %v", i, err)
+		}
+	}
+	if len(o.state.Clients) != 128 {
+		t.Fatalf("clients=%d, want 128", len(o.state.Clients))
+	}
+	if _, ok := o.client(attached.ID); !ok {
+		t.Fatal("active attached client was evicted")
+	}
+	sum := sha256.Sum256([]byte(verifier))
+	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
+	var lastAuth OAuthAuthorization
+	for i := 0; i < 70; i++ {
+		a, err := o.Authorize(attached.ID, attached.RedirectURIs[0], challenge, "https://panel.test/mcp", "")
+		if err != nil {
+			t.Fatalf("authorize %d failed: %v", i, err)
+		}
+		lastAuth = a
+	}
+	if len(o.state.Authorizations) != 64 {
+		t.Fatalf("authorizations=%d, want 64", len(o.state.Authorizations))
+	}
+	if _, err := o.Authorization(lastAuth.ID); err != nil {
+		t.Fatalf("newest authorization missing: %v", err)
+	}
+}
