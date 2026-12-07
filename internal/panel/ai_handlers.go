@@ -675,9 +675,17 @@ func (s *Server) aiRunEvents(w http.ResponseWriter, r *http.Request, session aut
 		current, err := s.auth.Authenticate(cookie.Value)
 		return err == nil && current.TokenHash == session.TokenHash && current.User.ID == session.User.ID
 	}
-	write := func(event string, value any) bool {
+	writeExpired := func() {
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(5 * time.Second))
+		_, _ = fmt.Fprint(w, "event: auth.expired\ndata: {\"reason\":\"session_expired\"}\n\n")
+		flusher.Flush()
+	}
+	write := func(event string, value any, notifyExpired bool) bool {
 		data, _ := json.Marshal(value)
 		if !validSession() {
+			if notifyExpired {
+				writeExpired()
+			}
 			return false
 		}
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(20 * time.Second))
@@ -691,12 +699,13 @@ func (s *Server) aiRunEvents(w http.ResponseWriter, r *http.Request, session aut
 	if streamingMessageID != "" {
 		snapshot["streamingMessageId"] = streamingMessageID
 	}
-	if !write("run.snapshot", snapshot) {
+	if !write("run.snapshot", snapshot, false) {
 		return
 	}
 	if run.Status == ai.RunCompleted || run.Status == ai.RunFailed || run.Status == ai.RunCancelled || run.Status == ai.RunInterrupted {
 		return
 	}
+	_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
 	heartbeat := time.NewTicker(15 * time.Second)
 	defer heartbeat.Stop()
 	for {
@@ -704,11 +713,12 @@ func (s *Server) aiRunEvents(w http.ResponseWriter, r *http.Request, session aut
 		case <-r.Context().Done():
 			return
 		case event, ok := <-channel:
-			if !ok || !write(event.Type, event.Data) {
+			if !ok || !write(event.Type, event.Data, true) {
 				return
 			}
 		case <-heartbeat.C:
 			if !validSession() {
+				writeExpired()
 				return
 			}
 			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(20 * time.Second))

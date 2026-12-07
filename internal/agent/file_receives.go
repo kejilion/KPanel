@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/kejilion/kejilion-panel/internal/contract"
 	"github.com/kejilion/kejilion-panel/internal/filemanager"
@@ -73,6 +74,7 @@ func (s *Server) fileReceives(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, id, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed", "")
 		return
 	}
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(fileTransferIdleTimeout))
 	if err != nil {
 		writeFileProblem(w, id, err)
 		return

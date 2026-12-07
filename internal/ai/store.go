@@ -397,6 +397,10 @@ func ensureAIColumn(ctx context.Context, tx *sql.Tx, table, name, definition str
 		}
 		found = found || columnName == name
 	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return fmt.Errorf("inspect AI schema: %w", err)
+	}
 	if err := rows.Close(); err != nil {
 		return err
 	}

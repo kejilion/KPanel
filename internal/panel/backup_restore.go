@@ -159,19 +159,6 @@ func ApplyPanelRestore(c Config) (err error) {
 	if err := validatePanelRestoreConfig(c, value, filepath.Join(c.DataDir, "backups", j.ID, "apply-check")); err != nil {
 		return err
 	}
-	// Delegated access is not portable and must not survive identity restoration.
-	if err := mcpaccess.Open(c.DataDir).Reset(); err != nil {
-		return err
-	}
-	if err := mcpaccess.OpenOAuth(c.DataDir).Reset(); err != nil {
-		return err
-	}
-	if err := mcpaccess.OpenOperations(c.DataDir).Reset(); err != nil {
-		return err
-	}
-	if err := cluster.ResetManagedGrants(c.DataDir); err != nil {
-		return err
-	}
 	j.Previous, err = readPanelBackupFiles(c.DataDir)
 	if err != nil {
 		return err
@@ -227,6 +214,21 @@ func ApplyPanelRestore(c Config) (err error) {
 			err = errors.Join(err, recoverPanelRestore(c, j))
 		}
 	}()
+	// Delegated access is not portable and must not survive identity restoration.
+	// Reset only after the applying journal is durable so a failed preflight
+	// never wipes live MCP or managed cluster grants.
+	if err = mcpaccess.Open(c.DataDir).Reset(); err != nil {
+		return err
+	}
+	if err = mcpaccess.OpenOAuth(c.DataDir).Reset(); err != nil {
+		return err
+	}
+	if err = mcpaccess.OpenOperations(c.DataDir).Reset(); err != nil {
+		return err
+	}
+	if err = cluster.ResetManagedGrants(c.DataDir); err != nil {
+		return err
+	}
 	for _, name := range j.Names {
 		path := filepath.Join(c.DataDir, filepath.FromSlash(name))
 		if data, ok := value.Files[name]; ok {

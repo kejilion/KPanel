@@ -119,6 +119,9 @@ func (s *Server) Close() error {
 	// Cluster-owned relay connections can outlive HTTP shutdown. Close their
 	// transport before waiting for handlers, or restore restarts can deadlock.
 	var clusterErr error
+	if s.checksDistribution != nil {
+		s.checksDistribution.Close()
+	}
 	if s.clusterTraffic != nil {
 		s.clusterTraffic.Close()
 	}

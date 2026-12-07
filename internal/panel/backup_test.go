@@ -392,3 +392,60 @@ func TestBackupPendingCorruptionDoesNotBlockSubsequentStartup(t *testing.T) {
 		t.Fatal("live account was changed", err)
 	}
 }
+
+func TestPanelRestorePreflightFailurePreservesLiveDelegatedAccess(t *testing.T) {
+	s, tokenPath := newTestServer(t)
+	bootstrapCookies(t, s, tokenPath)
+	_, err := s.mcp.access.SetEnabled(true, s.mcp.access.Snapshot().ResourceVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	localHost, err := s.cluster.Host(context.Background(), "local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, _, err := s.mcp.access.Create(
+		"live-client",
+		[]mcpaccess.HostGrant{{ID: localHost.ID, Identity: s.mcpHostIdentity(localHost)}},
+		24*time.Hour,
+		s.mcp.access.Snapshot().ResourceVersion,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := s.exportPanelBackup(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := s.backups.Reserve("restore", []string{"panel"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.backups.Update(r.ID, func(r *backup.Record) { r.Status = "restarting" }); err != nil {
+		t.Fatal(err)
+	}
+	if err := stagePanelRestore(s.config, r.ID, data); err != nil {
+		t.Fatal(err)
+	}
+	// Force a failure during preflight snapshot reads AFTER validatePanelRestoreConfig
+	// succeeds and BEFORE j.Phase = "applying" is persisted.
+	s.config.TOTPKeyPath = filepath.Join(s.config.DataDir, "totp.key")
+	if err := os.WriteFile(s.config.TOTPKeyPath, make([]byte, 64), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if err := s.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := ApplyPanelRestore(s.config); err == nil {
+		t.Fatal("preflight with invalid TOTP key unexpectedly succeeded")
+	}
+	if PanelRestorePending(s.config) {
+		t.Fatal("preflight failure left pending restore journal")
+	}
+	access := mcpaccess.Open(s.config.DataDir)
+	snap := access.Snapshot()
+	if !snap.Enabled || len(snap.Clients) != 1 || snap.Clients[0].ID != client.ID {
+		t.Fatalf("preflight failure wiped live MCP access: enabled=%v clients=%+v", snap.Enabled, snap.Clients)
+	}
+}

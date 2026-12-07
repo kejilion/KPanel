@@ -1054,6 +1054,7 @@ func (s *Server) fileUpload(w http.ResponseWriter, r *http.Request) {
 		r.URL.Query().Get("expectedTargetResourceVersion"),
 		r.URL.Query().Get("expectedDirectoryIdentity"),
 	)
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(fileTransferIdleTimeout))
 	if err != nil {
 		writeFileProblem(w, requestID, err)
 		return
@@ -1184,6 +1185,7 @@ func (s *Server) fileTransferImport(w http.ResponseWriter, r *http.Request) {
 	default:
 		err = filemanager.ErrNotRegular
 	}
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(fileTransferIdleTimeout))
 	if err != nil {
 		writeFileProblem(w, requestID, err)
 		return

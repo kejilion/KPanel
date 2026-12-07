@@ -1,6 +1,7 @@
 package appmarket
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"os"
@@ -578,5 +579,27 @@ func TestKejilionInteractiveCompatibilityIsExplicit(t *testing.T) {
 	)
 	if !isKPanelInteractiveManageCompatibleScript(managed) {
 		t.Fatal("interactive application management protocol was rejected")
+	}
+}
+
+func TestReadAppJobLineHandlesOversizedLinesWithoutAbortingPipe(t *testing.T) {
+	input := strings.Repeat("x", (2<<20)+17) + "\nKPANEL_PROGRESS 80 finishing\r\ntrailing"
+	br := bufio.NewReaderSize(strings.NewReader(input), 4096)
+
+	line1, ok, err := readAppJobLine(br, 64<<10)
+	if err != nil || !ok || len(line1) != 64<<10 {
+		t.Fatalf("oversized line len=%d ok=%v err=%v", len(line1), ok, err)
+	}
+	line2, ok, err := readAppJobLine(br, 64<<10)
+	if err != nil || !ok || line2 != "KPANEL_PROGRESS 80 finishing" {
+		t.Fatalf("second line=%q ok=%v err=%v", line2, ok, err)
+	}
+	line3, ok, err := readAppJobLine(br, 64<<10)
+	if err != nil || !ok || line3 != "trailing" {
+		t.Fatalf("third line=%q ok=%v err=%v", line3, ok, err)
+	}
+	line4, ok, err := readAppJobLine(br, 64<<10)
+	if err != nil || ok || line4 != "" {
+		t.Fatalf("eof line=%q ok=%v err=%v", line4, ok, err)
 	}
 }

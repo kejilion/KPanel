@@ -1,10 +1,13 @@
 package panel
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/kejilion/kejilion-panel/internal/httpstream"
 )
 
 func (s *Server) handleWebEnvironmentAction(w http.ResponseWriter, r *http.Request) {
@@ -77,25 +80,34 @@ func (s *Server) handleWebEnvironmentBackupDownload(w http.ResponseWriter, r *ht
 		s.writeProblem(w, r, http.StatusNotFound, "route_not_found", "Route not found", "")
 		return
 	}
-	client, ok := s.agent.(*AgentClient)
+	streamer, ok := s.agent.(agentStreamAPI)
 	if !ok {
 		s.writeProblem(w, r, http.StatusServiceUnavailable, "agent_unavailable", "Agent streaming unavailable", "")
 		return
 	}
-	response, err := client.Open(r.Context(), http.MethodGet, agentPath, r.URL.RawQuery, requestID(r))
+	headers := make(http.Header)
+	for _, name := range []string{"Range", "If-Range", "If-None-Match", "If-Modified-Since"} {
+		if value := r.Header.Get(name); value != "" {
+			headers.Set(name, value)
+		}
+	}
+	transferContext, cancel := context.WithTimeout(r.Context(), panelFileTransferMaxDuration)
+	defer cancel()
+	response, err := streamer.OpenStream(transferContext, http.MethodGet, agentPath, r.URL.RawQuery, requestID(r), http.NoBody, headers, 0)
 	if err != nil {
 		s.writeProblem(w, r, http.StatusServiceUnavailable, "agent_unavailable", "Agent unavailable", "")
 		return
 	}
 	defer response.Body.Close()
-	for _, name := range []string{"Content-Type", "Content-Length", "Content-Disposition", "Last-Modified"} {
+	for _, name := range []string{"Content-Type", "Content-Length", "Content-Disposition", "Last-Modified", "Accept-Ranges", "Content-Range", "ETag"} {
 		if value := response.Header.Get(name); value != "" {
 			w.Header().Set(name, value)
 		}
 	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(response.StatusCode)
-	_, _ = io.Copy(w, response.Body)
+	output := httpstream.NewIdleResponseWriter(transferContext, w, panelFileTransferIdleTimeout)
+	output.WriteHeader(response.StatusCode)
+	_, _ = io.CopyBuffer(output, response.Body, make([]byte, 64<<10))
 }
 
 func (s *Server) handleWebEnvironmentInput(w http.ResponseWriter, r *http.Request) {

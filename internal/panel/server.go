@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"bufio"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -20,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -375,6 +377,39 @@ func NewServer(config Config, authService *auth.Service, storage *store.Store, a
 	return server, nil
 }
 
+type trackedResponseWriter struct {
+	http.ResponseWriter
+	wroteHeader bool
+}
+
+func (w *trackedResponseWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *trackedResponseWriter) WriteHeader(code int) {
+	w.wroteHeader = true
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *trackedResponseWriter) Write(p []byte) (int, error) {
+	w.wroteHeader = true
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *trackedResponseWriter) Flush() {
+	if flusher, ok := w.ResponseWriter.(http.Flusher); ok {
+		w.wroteHeader = true
+		flusher.Flush()
+	}
+}
+
+func (w *trackedResponseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	hijacker, ok := w.ResponseWriter.(http.Hijacker)
+	if !ok {
+		return nil, nil, http.ErrNotSupported
+	}
+	w.wroteHeader = true
+	return hijacker.Hijack()
+}
+
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.requestsMu.Lock()
 	if s.requestsClosed {
@@ -387,6 +422,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.requests.Add(1)
 	s.requestsMu.Unlock()
 	defer s.requests.Done()
+	tracked := &trackedResponseWriter{ResponseWriter: w}
+	w = tracked
 	s.setSecurityHeaders(w, r)
 	requestID := newRequestID()
 	w.Header().Set("X-Request-ID", requestID)
@@ -395,6 +432,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if recovered := recover(); recovered != nil {
 			if recovered == http.ErrAbortHandler {
 				panic(recovered)
+			}
+			slog.Error("panel HTTP handler panic",
+				"request_id", requestID,
+				"method", r.Method,
+				"path", r.URL.Path,
+				"panic", fmt.Sprint(recovered),
+				"stack", string(debug.Stack()),
+			)
+			if tracked.wroteHeader {
+				panic(http.ErrAbortHandler)
 			}
 			s.writeProblem(w, r, http.StatusInternalServerError, "internal_error", "Internal server error", "")
 		}
@@ -1421,6 +1468,7 @@ func (s *Server) writeAgentResponse(w http.ResponseWriter, r *http.Request, resp
 			}
 		}
 	}
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Second))
 	w.WriteHeader(response.StatusCode)
 	_, _ = w.Write(response.Body)
 }

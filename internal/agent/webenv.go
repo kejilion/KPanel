@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/kejilion/kejilion-panel/internal/contract"
+	"github.com/kejilion/kejilion-panel/internal/httpstream"
 	"github.com/kejilion/kejilion-panel/internal/webenv"
 )
 
@@ -192,5 +193,8 @@ func (s *Server) webEnvironmentBackupDownload(w http.ResponseWriter, r *http.Req
 	name := filepath.Base(file.Name())
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	w.Header().Set("Content-Type", "application/gzip")
-	http.ServeContent(w, r, name, info.ModTime(), file)
+	transferContext, cancel := context.WithTimeout(r.Context(), fileTransferMaxDuration)
+	defer cancel()
+	output := httpstream.NewIdleResponseWriter(transferContext, w, fileTransferIdleTimeout)
+	http.ServeContent(output, r, name, info.ModTime(), file)
 }

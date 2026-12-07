@@ -78,6 +78,9 @@ type checksDistribution struct {
 	desiredVersion string
 	desiredOK      bool
 	nodes          map[string]*checksNodeState
+	closed         bool
+	cancel         context.CancelFunc
+	wg             sync.WaitGroup
 }
 
 type ChecksDistributionNode struct {
@@ -154,19 +157,41 @@ func (d *checksDistribution) Kick() {
 }
 
 func (d *checksDistribution) Start(ctx context.Context) {
+	d.mu.Lock()
+	if d.closed || d.cancel != nil {
+		d.mu.Unlock()
+		return
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	d.cancel = cancel
+	d.wg.Add(1)
+	d.mu.Unlock()
 	go func() {
+		defer d.wg.Done()
 		ticker := time.NewTicker(checksDistributionTick)
 		defer ticker.Stop()
 		for {
 			select {
-			case <-ctx.Done():
+			case <-runCtx.Done():
 				return
 			case <-ticker.C:
 			case <-d.kickCh:
 			}
-			d.Reconcile(ctx)
+			d.Reconcile(runCtx)
 		}
 	}()
+}
+
+func (d *checksDistribution) Close() {
+	d.mu.Lock()
+	d.closed = true
+	cancel := d.cancel
+	d.cancel = nil
+	d.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	d.wg.Wait()
 }
 
 // Reconcile runs one pass over every light node.

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/kejilion/kejilion-panel/internal/contract"
+	"github.com/kejilion/kejilion-panel/internal/httpstream"
 )
 
 func (s *Server) handleFileReceives(w http.ResponseWriter, r *http.Request) {
@@ -40,6 +41,8 @@ func (s *Server) proxyFileReceives(w http.ResponseWriter, r *http.Request, feder
 		s.writeProblem(w, r, http.StatusServiceUnavailable, "agent_stream_unavailable", "Agent 文件流不可用", "")
 		return
 	}
+	ctx, cancel := context.WithTimeout(r.Context(), panelFileTransferMaxDuration)
+	defer cancel()
 	var body io.Reader = http.NoBody
 	length := int64(0)
 	headers := make(http.Header)
@@ -69,7 +72,10 @@ func (s *Server) proxyFileReceives(w http.ResponseWriter, r *http.Request, feder
 			s.writeProblem(w, r, http.StatusBadRequest, "file_request_invalid", "传输位置无效", "")
 			return
 		}
-		body, length = http.MaxBytesReader(w, r.Body, contract.FileTransferChunkBytes), r.ContentLength
+		body = httpstream.NewIdleReader(
+			ctx, w, http.MaxBytesReader(w, r.Body, contract.FileTransferChunkBytes), panelFileTransferIdleTimeout,
+		)
+		length = r.ContentLength
 		headers.Set("Content-Type", r.Header.Get("Content-Type"))
 	}
 	audited := !federated && r.Method == http.MethodPost
@@ -77,9 +83,8 @@ func (s *Server) proxyFileReceives(w http.ResponseWriter, r *http.Request, feder
 		s.writeProblem(w, r, http.StatusServiceUnavailable, "audit_unavailable", "Audit storage unavailable", "")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), panelFileTransferMaxDuration)
-	defer cancel()
 	response, err := streamer.OpenStream(ctx, r.Method, "/v1/files/transfer/sessions", r.URL.RawQuery, requestID(r), body, headers, length)
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(panelFileTransferIdleTimeout))
 	if err != nil {
 		if audited {
 			_ = s.audit(r, userID, "file.transfer."+command.Operation, "file-transfer-session", command.ID, "failure", nil)

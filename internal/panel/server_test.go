@@ -1100,3 +1100,57 @@ func performRequest(handler http.Handler, method, path string, body []byte, head
 	handler.ServeHTTP(response, request)
 	return response
 }
+
+func TestTrackedResponseWriterTracksHeadersAndSupportsInterfaces(t *testing.T) {
+	rec := httptest.NewRecorder()
+	tw := &trackedResponseWriter{ResponseWriter: rec}
+	if tw.wroteHeader {
+		t.Fatal("wroteHeader initialized true")
+	}
+	if tw.Unwrap() != rec {
+		t.Fatal("Unwrap did not return inner ResponseWriter")
+	}
+	tw.WriteHeader(http.StatusAccepted)
+	if !tw.wroteHeader || rec.Code != http.StatusAccepted {
+		t.Fatalf("wroteHeader=%v code=%d", tw.wroteHeader, rec.Code)
+	}
+	if _, ok := any(tw).(http.Flusher); !ok {
+		t.Fatal("trackedResponseWriter does not implement http.Flusher")
+	}
+	if _, ok := any(tw).(http.Hijacker); !ok {
+		t.Fatal("trackedResponseWriter does not implement http.Hijacker")
+	}
+}
+
+func TestWebEnvironmentBackupDownloadForwardsRangeAndHeaders(t *testing.T) {
+	server, tokenPath := newTestServer(t)
+	sessionCookie, csrfCookie := bootstrapCookies(t, server, tokenPath)
+	respHeaders := make(http.Header)
+	respHeaders.Set("Content-Type", "application/gzip")
+	respHeaders.Set("Accept-Ranges", "bytes")
+	respHeaders.Set("Content-Range", "bytes 0-3/10")
+	respHeaders.Set("ETag", `"v1"`)
+	agent := &fileStubAgent{
+		stubAgent:      &stubAgent{},
+		streamStatus:   http.StatusPartialContent,
+		streamHeaders:  respHeaders,
+		streamResponse: []byte("abcd"),
+	}
+	server.agent = agent
+	got := authenticatedRequest(
+		server,
+		http.MethodGet,
+		"/api/v1/web-environment/backups/web_20261207120000.tar.gz",
+		nil,
+		sessionCookie,
+		csrfCookie,
+		map[string]string{"Range": "bytes=0-3"},
+	)
+	if got.Code != http.StatusPartialContent || got.Body.String() != "abcd" {
+		t.Fatalf("backup download status=%d body=%q", got.Code, got.Body.String())
+	}
+	if len(agent.streamCalls) != 1 || agent.streamCalls[0].headers.Get("Range") != "bytes=0-3" ||
+		got.Header().Get("Accept-Ranges") != "bytes" || got.Header().Get("Content-Range") != "bytes 0-3/10" || got.Header().Get("ETag") != `"v1"` {
+		t.Fatalf("range/headers mismatch: calls=%+v headers=%v", agent.streamCalls, got.Header())
+	}
+}

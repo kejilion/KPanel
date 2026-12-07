@@ -974,10 +974,17 @@ func RunAppJob(ctx context.Context, stateDir, id string) error {
 	output := make([]byte, 0, maxAppJobLog)
 	persistedOutputBytes := 0
 	lastLogFlush := time.Time{}
-	scanner := bufio.NewScanner(reader)
-	scanner.Buffer(make([]byte, 64<<10), 1<<20)
-	for scanner.Scan() {
-		line := scanner.Text()
+	lineReader := bufio.NewReaderSize(reader, 64<<10)
+	var readErr error
+	for {
+		line, ok, err := readAppJobLine(lineReader, maxAppJobLog)
+		if err != nil {
+			readErr = err
+			break
+		}
+		if !ok {
+			break
+		}
 		if len(output) < maxAppJobLog {
 			payload := []byte(line + "\n")
 			remaining := maxAppJobLog - len(output)
@@ -1016,8 +1023,8 @@ func RunAppJob(ctx context.Context, stateDir, id string) error {
 	_ = logFile.Sync()
 	_ = logFile.Close()
 	commandErr := <-wait
-	if scanErr := scanner.Err(); scanErr != nil && commandErr == nil {
-		commandErr = scanErr
+	if readErr != nil && commandErr == nil {
+		commandErr = readErr
 	}
 	finished := time.Now().UTC()
 	record.Progress = 100
@@ -1344,4 +1351,47 @@ func (registry *appJobRegistry) requestCancel(id string) error {
 func (registry *appJobRegistry) cancelRequested(id string) bool {
 	info, err := os.Lstat(registry.cancelPath(id))
 	return err == nil && info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0
+}
+
+// readAppJobLine reads one line from br, bounding retained bytes to maxLineBytes
+// while draining any excess tail until the next newline so oversized child output
+// lines never close the pipe or trigger SIGPIPE.
+func readAppJobLine(br *bufio.Reader, maxLineBytes int) (string, bool, error) {
+	var buf []byte
+	anyBytes := false
+	for {
+		chunk, err := br.ReadSlice('\n')
+		if len(chunk) > 0 {
+			anyBytes = true
+			if remaining := maxLineBytes - len(buf); remaining > 0 {
+				if len(chunk) > remaining {
+					buf = append(buf, chunk[:remaining]...)
+				} else {
+					buf = append(buf, chunk...)
+				}
+			}
+		}
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue
+		}
+		if err == nil {
+			if len(buf) > 0 && buf[len(buf)-1] == '\n' {
+				buf = buf[:len(buf)-1]
+			}
+			if len(buf) > 0 && buf[len(buf)-1] == '\r' {
+				buf = buf[:len(buf)-1]
+			}
+			return string(buf), true, nil
+		}
+		if errors.Is(err, io.EOF) {
+			if !anyBytes {
+				return "", false, nil
+			}
+			if len(buf) > 0 && buf[len(buf)-1] == '\r' {
+				buf = buf[:len(buf)-1]
+			}
+			return string(buf), true, nil
+		}
+		return "", false, err
+	}
 }

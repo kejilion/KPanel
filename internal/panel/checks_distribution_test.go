@@ -216,3 +216,35 @@ func TestChecksDistributionEndpointRequiresOriginAndCSRF(t *testing.T) {
 		t.Fatalf("read status=%d body=%s", read.Code, read.Body.String())
 	}
 }
+
+func TestChecksDistributionCloseJoinsBackgroundWorker(t *testing.T) {
+	entered := make(chan struct{}, 1)
+	d := openChecksDistribution(filepath.Join(t.TempDir(), "distribution.json"), &fakeChecksCluster{}, func(ctx context.Context) (monitoring.CheckSnapshot, error) {
+		select {
+		case entered <- struct{}{}:
+		default:
+		}
+		<-ctx.Done()
+		return monitoring.CheckSnapshot{}, ctx.Err()
+	})
+	if err := d.SetEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	d.Start(context.Background())
+	d.Kick()
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("background reconcile did not start")
+	}
+	closed := make(chan struct{})
+	go func() {
+		d.Close()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Close did not cancel and join checksDistribution worker")
+	}
+}

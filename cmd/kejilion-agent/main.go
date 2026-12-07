@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -264,10 +265,31 @@ func run(arguments []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	go sharedScriptMigration.Run(ctx)
-	go browserService.RunNetworkReconciler(ctx)
+	var bgWorkers sync.WaitGroup
+	startWorker := func(fn func(context.Context)) {
+		bgWorkers.Add(1)
+		go func() {
+			defer bgWorkers.Done()
+			fn(ctx)
+		}()
+	}
+	startWorker(sharedScriptMigration.Run)
+	startWorker(browserService.RunNetworkReconciler)
 	if historyService != nil {
-		go historyService.Run(ctx)
+		startWorker(historyService.Run)
+	}
+	waitBackground := func() {
+		stop()
+		done := make(chan struct{})
+		go func() {
+			bgWorkers.Wait()
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			slog.Warn("kejilion-agent background workers did not exit before shutdown deadline")
+		}
 	}
 	serverErr := make(chan error, 1)
 	go func() {
@@ -276,14 +298,17 @@ func run(arguments []string) error {
 	slog.Info("kejilion-agent listening", "socket", *socketPath, "version", version.Version)
 	select {
 	case err := <-serverErr:
+		waitBackground()
 		if !errors.Is(err, http.ErrServerClosed) {
 			return fmt.Errorf("serve Agent API: %w", err)
 		}
 	case <-ctx.Done():
 		shutdownContext, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		if err := httpServer.Shutdown(shutdownContext); err != nil {
-			return fmt.Errorf("shutdown Agent API: %w", err)
+		shutdownErr := httpServer.Shutdown(shutdownContext)
+		waitBackground()
+		if shutdownErr != nil {
+			return fmt.Errorf("shutdown Agent API: %w", shutdownErr)
 		}
 	}
 	return nil

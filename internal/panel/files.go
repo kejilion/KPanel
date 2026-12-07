@@ -426,6 +426,7 @@ func (s *Server) handleFileUpload(w http.ResponseWriter, r *http.Request) {
 		transferContext, http.MethodPost, "/v1/files/upload", r.URL.RawQuery,
 		requestID(r), content, headers, r.ContentLength,
 	)
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(panelFileTransferIdleTimeout))
 	if err == nil && body.exceeded.Load() {
 		_ = response.Body.Close()
 		err = errPanelUploadTooLarge
