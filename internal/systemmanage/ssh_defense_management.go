@@ -385,6 +385,7 @@ func (m *Manager) ExecuteSSHDefenseAction(ctx context.Context, request contract.
 	}
 	cancelLock()
 	defer m.mu.Unlock()
+	defer m.invalidateSSHDefenseStatusCache()
 	transactionContext, cancelTransaction := context.WithTimeout(context.WithoutCancel(ctx), resourceActionTimeout)
 	defer cancelTransaction()
 	current, err := m.readSSHDefenseSnapshot(transactionContext)

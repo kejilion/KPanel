@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseSSHDefenseStatus(t *testing.T) {
@@ -141,5 +142,35 @@ func TestSSHDefenseRunsAsPersistentFixedMaintenanceTask(t *testing.T) {
 		if strings.Contains(command, forbidden) {
 			t.Fatalf("SSH defense task used a shell fragment %q:\n%s", forbidden, command)
 		}
+	}
+}
+
+func TestSSHDefenseStatusUsesShortTTLCacheAndInvalidates(t *testing.T) {
+	calls := 0
+	runner := &fakeRunner{
+		run: func(_ context.Context, _ string, _ ...string) ([]byte, error) {
+			calls++
+			return []byte("KPANEL_F2B_PROTOCOL 1\nKPANEL_F2B_STATUS {\"installed\":true,\"running\":true,\"enabled\":true,\"jail\":\"sshd\",\"banned\":1}\n"), nil
+		},
+	}
+	manager, _, _, _ := testManager(t, runner)
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	manager.now = func() time.Time { return now }
+	manager.f2bScript = func() (string, error) { return "/usr/local/bin/k", nil }
+
+	if got := manager.SSHDefenseStatus(context.Background()); !got.Available || calls != 1 {
+		t.Fatalf("first call=%+v calls=%d", got, calls)
+	}
+	now = now.Add(5 * time.Second)
+	if got := manager.SSHDefenseStatus(context.Background()); !got.Available || calls != 1 {
+		t.Fatalf("cached call=%+v calls=%d", got, calls)
+	}
+	manager.invalidateSSHDefenseStatusCache()
+	if got := manager.SSHDefenseStatus(context.Background()); !got.Available || calls != 2 {
+		t.Fatalf("invalidated call=%+v calls=%d", got, calls)
+	}
+	now = now.Add(sshDefenseCacheTTL + time.Second)
+	if got := manager.SSHDefenseStatus(context.Background()); !got.Available || calls != 3 {
+		t.Fatalf("expired call=%+v calls=%d", got, calls)
 	}
 }

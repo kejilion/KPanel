@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kejilion/kejilion-panel/internal/backup"
 	"github.com/kejilion/kejilion-panel/internal/hostbackup"
@@ -61,5 +62,28 @@ func TestBackupGateIncludesExistingShellAndAllowsClosingIt(t *testing.T) {
 	}
 	if s.terminals.Busy() {
 		t.Fatal("closed terminal retained backup gate")
+	}
+}
+
+func TestBackupMutationRWMutexAllowsConcurrentRegularMutations(t *testing.T) {
+	s := testServer(t)
+	s.backupMutationMu.RLock()
+	defer s.backupMutationMu.RUnlock()
+
+	for _, target := range []string{"/v1/files/entries", "/v1/nginx/reload"} {
+		done := make(chan int, 1)
+		go func(path string) {
+			r := httptest.NewRequest("POST", path, strings.NewReader(`{}`))
+			r.Header.Set("Authorization", "Bearer "+strings.Repeat("x", 32))
+			r.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			s.ServeHTTP(w, r)
+			done <- w.Code
+		}(target)
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("regular request %s deadlocked while another RLock was held", target)
+		}
 	}
 }

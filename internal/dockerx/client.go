@@ -132,7 +132,8 @@ func New(socketPath, webRoot, stateRoot string) *Client {
 			}
 			return dialer.DialContext(ctx, "unix", socketPath)
 		},
-		MaxIdleConns:        10,
+		MaxIdleConns:        32,
+		MaxIdleConnsPerHost: 16,
 		IdleConnTimeout:     30 * time.Second,
 		TLSHandshakeTimeout: 3 * time.Second,
 	}
@@ -278,11 +279,12 @@ func (c *Client) inspectContainers(ctx context.Context) ([]contract.ContainerSum
 			defer group.Done()
 			for index := range indexes {
 				item := raw[index]
-				summary := c.summaryFromList(item)
+				var summary contract.ContainerSummary
 				inspect, err := c.inspect(ctx, item.ID)
 				if err == nil {
 					summary = c.summaryFromInspect(inspect)
 				} else {
+					summary = c.summaryFromList(item)
 					summary.AllowedActions = []string{}
 					summary.OwnershipEvidence = append(summary.OwnershipEvidence, "容器详情读取失败，暂时无法确定可用动作")
 				}

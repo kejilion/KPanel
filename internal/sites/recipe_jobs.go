@@ -24,6 +24,7 @@ import (
 
 	"github.com/kejilion/kejilion-panel/internal/contract"
 	"github.com/kejilion/kejilion-panel/internal/hostpty"
+	"github.com/kejilion/kejilion-panel/internal/hostscript"
 	"github.com/kejilion/kejilion-panel/internal/jobcontrol"
 )
 
@@ -1461,7 +1462,7 @@ func findTrustedKejilionScript(required ...string) (string, error) {
 			info.Mode().Perm()&0o022 != 0 || !recipeScriptOwnerTrusted(info) || !recipeScriptParentsTrusted(filepath.Dir(resolved)) {
 			continue
 		}
-		content, err := os.ReadFile(resolved)
+		content, err := hostscript.ReadCached(resolved, info, 4<<20)
 		if err != nil {
 			continue
 		}

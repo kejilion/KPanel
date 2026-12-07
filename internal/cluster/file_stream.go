@@ -60,6 +60,9 @@ type fileStreamConn struct {
 	stop           context.CancelFunc
 	tx, rx         *noise.CipherState
 	writeMu        sync.Mutex
+	txPlainBuf     []byte
+	txCipherBuf    []byte
+	rxPlainBuf     []byte
 	idle           *time.Timer
 	completed      atomic.Bool
 	responseStatus atomic.Int32
@@ -87,14 +90,19 @@ func (c *fileStreamConn) write(kind byte, data []byte) error {
 	}
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
-	plain := make([]byte, len(data)+1)
+	need := len(data) + 1
+	if cap(c.txPlainBuf) < need {
+		c.txPlainBuf = make([]byte, need)
+	}
+	plain := c.txPlainBuf[:need]
 	plain[0] = kind
 	copy(plain[1:], data)
-	sealed, err := c.tx.Encrypt(nil, nil, plain)
+	sealed, err := c.tx.Encrypt(c.txCipherBuf[:0], nil, plain)
 	if err != nil {
 		c.close()
 		return ErrAuthentication
 	}
+	c.txCipherBuf = sealed[:0]
 	ctx, cancel := context.WithTimeout(c.ctx, fileStreamIdleTimeout)
 	defer cancel()
 	err = c.ws.Write(ctx, websocket.MessageBinary, sealed)
@@ -136,11 +144,12 @@ func (c *fileStreamConn) readContext(ctx context.Context) (byte, []byte, error) 
 		c.close()
 		return 0, nil, ErrAuthentication
 	}
-	plain, err := c.rx.Decrypt(nil, nil, sealed)
+	plain, err := c.rx.Decrypt(c.rxPlainBuf[:0], nil, sealed)
 	if err != nil || len(plain) < 1 || len(plain) > fileStreamChunkBytes+1 {
 		c.close()
 		return 0, nil, ErrAuthentication
 	}
+	c.rxPlainBuf = plain[:0]
 	c.idle.Reset(fileStreamIdleTimeout)
 	return plain[0], plain[1:], nil
 }

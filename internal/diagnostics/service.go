@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/kejilion/kejilion-panel/internal/hostpty"
+	"github.com/kejilion/kejilion-panel/internal/hostscript"
 	"github.com/kejilion/kejilion-panel/internal/jobcontrol"
 )
 
@@ -634,7 +635,7 @@ func findScript() (string, error) {
 		if runtime.GOOS == "linux" && (!trustedScriptOwner(info) || info.Mode().Perm()&0o022 != 0) {
 			continue
 		}
-		content, err := os.ReadFile(resolved)
+		content, err := hostscript.ReadCached(resolved, info, 4<<20)
 		if err != nil || !compatibleScript(content) {
 			continue
 		}

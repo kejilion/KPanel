@@ -1,8 +1,6 @@
 package panel
 
 import (
-	"bytes"
-	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -301,15 +299,9 @@ func (s *Server) serveScenePackBytes(w http.ResponseWriter, r *http.Request, bod
 	payload := body
 	compressed := len(body) >= 1024 && r.Header.Get("Range") == "" && acceptsGzip(r.Header.Get("Accept-Encoding")) && compressibleScenePackFile(name)
 	if compressed {
-		var buffer bytes.Buffer
-		writer, err := gzip.NewWriterLevel(&buffer, gzip.BestSpeed)
-		if err == nil {
-			_, writeErr := writer.Write(body)
-			closeErr := writer.Close()
-			if writeErr == nil && closeErr == nil && float64(buffer.Len()) < float64(len(body))*0.9 {
-				payload = buffer.Bytes()
-				w.Header().Set("Content-Encoding", "gzip")
-			}
+		if encoded, ok := gzipCompressBestSpeed(body); ok && float64(len(encoded)) < float64(len(body))*0.9 {
+			payload = encoded
+			w.Header().Set("Content-Encoding", "gzip")
 		}
 	}
 	w.Header().Set("Content-Length", strconv.Itoa(len(payload)))

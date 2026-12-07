@@ -113,7 +113,7 @@ func OpenStore(path string) (*Store, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("create AI database directory: %w", err)
 	}
-	dsn := path + "?_busy_timeout=5000&_foreign_keys=on&_journal_mode=wal&_synchronous=normal&_pragma=secure_delete(1)&_pragma=busy_timeout(5000)"
+	dsn := path + "?_busy_timeout=5000&_foreign_keys=on&_journal_mode=wal&_synchronous=normal&_pragma=secure_delete(1)&_pragma=busy_timeout(5000)&_pragma=cache_size(-2048)&_pragma=journal_size_limit(4194304)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open AI database: %w", err)
@@ -135,6 +135,8 @@ func OpenStore(path string) (*Store, error) {
 		"PRAGMA busy_timeout=5000",
 		"PRAGMA synchronous=NORMAL",
 		"PRAGMA secure_delete=ON",
+		"PRAGMA cache_size=-2048",
+		"PRAGMA journal_size_limit=4194304",
 	} {
 		if _, err := db.ExecContext(ctx, statement); err != nil {
 			return nil, fmt.Errorf("configure AI database: %w", err)
@@ -205,6 +207,8 @@ func (s *Store) migrate(ctx context.Context) error {
 			error_code TEXT NOT NULL DEFAULT '', error_message TEXT NOT NULL DEFAULT '',
 			created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, finished_at INTEGER NOT NULL DEFAULT 0)`,
 		`CREATE INDEX IF NOT EXISTS runs_session_status ON runs(session_id, status, created_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_runs_session_created ON runs(session_id, created_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_runs_provider_status ON runs(provider_id, status)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS runs_one_active_per_session ON runs(session_id)
 			WHERE status IN ('queued','running','pending_approval')`,
 		`CREATE TABLE IF NOT EXISTS tool_calls (
@@ -212,6 +216,7 @@ func (s *Store) migrate(ctx context.Context) error {
 			session_id TEXT NOT NULL, name TEXT NOT NULL, arguments BLOB NOT NULL,
 			arguments_preview TEXT NOT NULL, provider_data BLOB NOT NULL DEFAULT X'', result_preview TEXT NOT NULL DEFAULT '', status TEXT NOT NULL,
 			requires_approval INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
+		`CREATE INDEX IF NOT EXISTS idx_tool_calls_run_created ON tool_calls(run_id, created_at, id)`,
 		`CREATE TABLE IF NOT EXISTS memories (
 			id TEXT PRIMARY KEY, user_id TEXT NOT NULL, title TEXT NOT NULL, content TEXT NOT NULL,
 			enabled INTEGER NOT NULL, retired INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,

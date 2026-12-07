@@ -140,7 +140,7 @@ type Server struct {
 	releaseSources    map[selfupdate.Channel]selfupdate.ReleaseSource
 	releaseCacheMu    sync.Mutex
 	releaseCache      map[selfupdate.Channel]cachedKPanelRelease
-	backupMutationMu  sync.Mutex
+	backupMutationMu  sync.RWMutex
 
 	virtualMachineService *virtualmachine.Service
 	vmConsoleGate         chan struct{}
@@ -362,10 +362,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	isBackup := r.URL.Path == "/v1/backups" || strings.HasPrefix(r.URL.Path, "/v1/backups/")
+	isBackupStart := isBackup && r.Method == http.MethodPost && (r.URL.Path == "/v1/backups" || strings.HasSuffix(r.URL.Path, "/recover"))
 	isTerminalClose := r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/terminals/") && strings.HasSuffix(r.URL.Path, "/close")
 	isTerminalResize := r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/terminals/") && strings.HasSuffix(r.URL.Path, "/resize")
+	isReadOnlyPost := r.Method == http.MethodPost && (r.URL.Path == "/v1/files/entries" || r.URL.Path == "/v1/files/archive-contents")
 	if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions &&
-		!isTerminalClose && !isTerminalResize && !strings.HasPrefix(r.URL.Path, "/v1/self-update") &&
+		!isTerminalClose && !isTerminalResize && !isReadOnlyPost && !strings.HasPrefix(r.URL.Path, "/v1/self-update") &&
 		s.hostScriptReady != nil && !s.hostScriptReady() {
 		writeProblem(w, requestID, http.StatusServiceUnavailable, "host_script_migration_pending", "宿主脚本迁移尚未完成，请稍后重试或检查 Agent 日志", "")
 		return
@@ -373,16 +375,24 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Existing PTY controls must remain reachable while input is blocked. They
 	// cannot admit new workers during backup, whose admission check still sees
 	// Manager.Busy until the terminal closes. Resize must not hold up close.
-	if r.Method != "GET" && r.Method != "HEAD" && !isTerminalClose && !isTerminalResize {
-		s.backupMutationMu.Lock()
-		defer s.backupMutationMu.Unlock()
-		if s.backups != nil && !isBackup && !isTerminalClose && s.backups.Jobs.Busy() {
-			writeProblem(w, requestID, 409, "backup_busy", "备份恢复正在处理主机数据，请完成后再操作", "")
-			return
-		}
-		if isBackup && r.Method == "POST" && (r.URL.Path == "/v1/backups" || strings.HasSuffix(r.URL.Path, "/recover")) && s.backupHostWorkersActive() {
-			writeProblem(w, requestID, 409, "backup_host_busy", "请关闭终端并等待主机任务完成后再备份恢复", "")
-			return
+	// Regular mutations take RLock so concurrent uploads, terminal input, and
+	// actions run in parallel; backup/recover admission takes Lock to drain
+	// in-flight mutations before checking workers and reserving the backup job.
+	if r.Method != "GET" && r.Method != "HEAD" && !isTerminalClose && !isTerminalResize && !isReadOnlyPost {
+		if isBackupStart {
+			s.backupMutationMu.Lock()
+			defer s.backupMutationMu.Unlock()
+			if s.backupHostWorkersActive() {
+				writeProblem(w, requestID, 409, "backup_host_busy", "请关闭终端并等待主机任务完成后再备份恢复", "")
+				return
+			}
+		} else {
+			s.backupMutationMu.RLock()
+			defer s.backupMutationMu.RUnlock()
+			if s.backups != nil && !isBackup && s.backups.Jobs.Busy() {
+				writeProblem(w, requestID, 409, "backup_busy", "备份恢复正在处理主机数据，请完成后再操作", "")
+				return
+			}
 		}
 	}
 	switch {

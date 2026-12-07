@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/kejilion/kejilion-panel/internal/contract"
+	"github.com/kejilion/kejilion-panel/internal/hostscript"
 	"github.com/kejilion/kejilion-panel/internal/jobcontrol"
 )
 
@@ -132,6 +133,12 @@ type Manager struct {
 	sshLoginMu             sync.Mutex
 	sshLoginCache          *contract.SSHLoginEvent
 	sshLoginCheckedAt      time.Time
+	sshDefenseMu           sync.Mutex
+	sshDefenseCache        contract.SSHDefenseStatus
+	sshDefenseCheckedAt    time.Time
+	bbrv3Mu                sync.Mutex
+	bbrv3Cache             contract.BBRv3Summary
+	bbrv3CheckedAt         time.Time
 }
 
 func NewManager(config Config) *Manager {
@@ -415,12 +422,14 @@ func (m *Manager) Execute(ctx context.Context, input contract.SystemActionReques
 			break
 		}
 		result.Changed, result.BackupPath, result.Message, err = m.setBBR(ctx, *input.Enabled)
+		m.invalidateBBRv3StatusCache()
 	case "bbrv3":
 		result.Changed, result.Message, result.TaskID, err = m.startMaintenanceTask(
 			ctx,
 			input.Action,
 			input.MaintenancePolicy,
 		)
+		m.invalidateBBRv3StatusCache()
 		if err == nil {
 			result.Status = "accepted"
 			result.MaintenancePolicy = input.MaintenancePolicy
@@ -895,7 +904,7 @@ func findKejilionDNSScript() (string, error) {
 			info.Mode().Perm()&0o022 != 0 || !dnsScriptOwnerTrusted(info) {
 			continue
 		}
-		content, err := os.ReadFile(resolved)
+		content, err := hostscript.ReadCached(resolved, info, 4<<20)
 		if err != nil {
 			continue
 		}

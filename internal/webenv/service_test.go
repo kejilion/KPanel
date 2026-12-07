@@ -1,7 +1,9 @@
 package webenv
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -329,5 +331,44 @@ func TestFinishedEnvironmentJobsAreRetainedWithinABound(t *testing.T) {
 	}
 	if _, err := os.Stat(service.jobPath(running.ID)); err != nil {
 		t.Fatalf("running job was pruned: %v", err)
+	}
+}
+
+func TestVerifyBackupSidecarCachesAndRejectsInvalidSidecar(t *testing.T) {
+	dir := t.TempDir()
+	archiveName := "web_20261207120000.tar.gz"
+	archivePath := filepath.Join(dir, archiveName)
+	payload := []byte("synthetic archive bytes")
+	if err := os.WriteFile(archivePath, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(payload)
+	sidecarPath := archivePath + ".kpanel.json"
+	sidecar := fmt.Sprintf(`{"file":%q,"sha256":%q}`, archiveName, hex.EncodeToString(sum[:]))
+	if err := os.WriteFile(sidecarPath, []byte(sidecar), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	list1, err := backupsIn(dir)
+	if err != nil || len(list1) != 1 || !list1[0].Verified {
+		t.Fatalf("first listing=%+v err=%v", list1, err)
+	}
+	list2, err := backupsIn(dir)
+	if err != nil || len(list2) != 1 || !list2[0].Verified {
+		t.Fatalf("cached listing=%+v err=%v", list2, err)
+	}
+	// Mutating the archive invalidates the cache key immediately.
+	if err := os.WriteFile(archivePath, append(payload, '!'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	list3, err := backupsIn(dir)
+	if err != nil || len(list3) != 1 || list3[0].Verified {
+		t.Fatalf("tampered archive remained verified: %+v err=%v", list3, err)
+	}
+	// Oversized sidecars are rejected without reading unbounded bytes.
+	if err := os.WriteFile(sidecarPath, []byte(strings.Repeat(" ", 4097)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if verifyBackupSidecar(archivePath) {
+		t.Fatal("oversized sidecar was accepted")
 	}
 }

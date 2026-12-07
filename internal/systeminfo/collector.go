@@ -2,6 +2,7 @@ package systeminfo
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -495,15 +496,54 @@ func sectorsToBytes(sectors uint64) uint64 {
 }
 
 func (c *Collector) connectionCount(name string) int {
-	data := strings.TrimSpace(c.readOptional(name))
-	if data == "" {
+	file, err := os.Open(filepath.Join(c.ProcRoot, filepath.FromSlash(name)))
+	if err != nil {
 		return 0
 	}
-	lines := strings.Split(data, "\n")
-	if len(lines) <= 1 {
+	defer file.Close()
+	var (
+		buf           [32 << 10]byte
+		lines         int
+		lineHasNonWS  bool
+		anyNonWS      bool
+	)
+	for {
+		n, readErr := file.Read(buf[:])
+		if n > 0 {
+			chunk := buf[:n]
+			for len(chunk) > 0 {
+				nl := bytes.IndexByte(chunk, '\n')
+				var segment []byte
+				if nl < 0 {
+					segment = chunk
+					chunk = nil
+				} else {
+					segment = chunk[:nl]
+					chunk = chunk[nl+1:]
+				}
+				if !lineHasNonWS && len(bytes.TrimSpace(segment)) > 0 {
+					lineHasNonWS = true
+					anyNonWS = true
+				}
+				if nl >= 0 {
+					if lineHasNonWS {
+						lines++
+					}
+					lineHasNonWS = false
+				}
+			}
+		}
+		if readErr != nil {
+			break
+		}
+	}
+	if lineHasNonWS {
+		lines++
+	}
+	if !anyNonWS || lines <= 1 {
 		return 0
 	}
-	return len(lines) - 1
+	return lines - 1
 }
 
 func (c *Collector) readDisks() []contract.DiskSummary {

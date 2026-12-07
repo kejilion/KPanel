@@ -11,11 +11,30 @@ import (
 	"time"
 
 	"github.com/kejilion/kejilion-panel/internal/contract"
+	"github.com/kejilion/kejilion-panel/internal/hostscript"
 )
 
-const f2bStatusPrefix = "KPANEL_F2B_STATUS "
+const (
+	f2bStatusPrefix     = "KPANEL_F2B_STATUS "
+	sshDefenseCacheTTL  = 15 * time.Second
+)
+
+func (m *Manager) invalidateSSHDefenseStatusCache() {
+	m.sshDefenseMu.Lock()
+	m.sshDefenseCheckedAt = time.Time{}
+	m.sshDefenseMu.Unlock()
+}
 
 func (m *Manager) SSHDefenseStatus(ctx context.Context) contract.SSHDefenseStatus {
+	now := m.now().UTC()
+	m.sshDefenseMu.Lock()
+	if !m.sshDefenseCheckedAt.IsZero() && now.Sub(m.sshDefenseCheckedAt) >= 0 && now.Sub(m.sshDefenseCheckedAt) < sshDefenseCacheTTL {
+		cached := m.sshDefenseCache
+		m.sshDefenseMu.Unlock()
+		return cached
+	}
+	m.sshDefenseMu.Unlock()
+
 	status := contract.SSHDefenseStatus{Jail: "sshd"}
 	script, err := m.f2bScript()
 	if err != nil {
@@ -61,6 +80,10 @@ func (m *Manager) SSHDefenseStatus(ctx context.Context) contract.SSHDefenseStatu
 	default:
 		parsed.Message = "Fail2Ban 尚未安装"
 	}
+	m.sshDefenseMu.Lock()
+	m.sshDefenseCache = parsed
+	m.sshDefenseCheckedAt = m.now().UTC()
+	m.sshDefenseMu.Unlock()
 	return parsed
 }
 
@@ -108,7 +131,7 @@ func findKejilionF2BScript() (string, error) {
 			info.Mode().Perm()&0o022 != 0 || !dnsScriptOwnerTrusted(info) {
 			continue
 		}
-		content, err := os.ReadFile(resolved)
+		content, err := hostscript.ReadCached(resolved, info, 4<<20)
 		if err != nil {
 			continue
 		}

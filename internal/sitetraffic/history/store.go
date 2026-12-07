@@ -31,10 +31,11 @@ const applicationID = 0x4b505457
 const MaxDBBytes int64 = 128 << 20
 
 type Store struct {
-	mu     sync.Mutex
-	db     *sql.DB
-	path   string
-	opened os.FileInfo
+	mu              sync.Mutex
+	db              *sql.DB
+	path            string
+	opened          os.FileInfo
+	capacityChecked bool
 }
 
 func Open(dir string) (*Store, error) {
@@ -93,12 +94,13 @@ func Open(dir string) (*Store, error) {
 		return nil, ErrUnavailable
 	}
 	statements := []string{
-		"PRAGMA foreign_keys=ON", "PRAGMA trusted_schema=OFF", "PRAGMA journal_mode=WAL", "PRAGMA synchronous=FULL", "PRAGMA busy_timeout=1000", "PRAGMA mmap_size=0", "PRAGMA cache_size=-2048", "PRAGMA journal_size_limit=4194304", "PRAGMA wal_autocheckpoint=256", "PRAGMA max_page_count=32768",
+		"PRAGMA foreign_keys=ON", "PRAGMA trusted_schema=OFF", "PRAGMA journal_mode=WAL", "PRAGMA synchronous=NORMAL", "PRAGMA busy_timeout=1000", "PRAGMA mmap_size=0", "PRAGMA cache_size=-2048", "PRAGMA journal_size_limit=4194304", "PRAGMA wal_autocheckpoint=256", "PRAGMA max_page_count=32768",
 		`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID`,
 		`CREATE TABLE IF NOT EXISTS traffic (hour INTEGER,host TEXT,country TEXT,requests INTEGER,bytes INTEGER,errors INTEGER,PRIMARY KEY(hour,host,country)) WITHOUT ROWID`,
 		`CREATE TABLE IF NOT EXISTS pages (hour INTEGER,host TEXT,name TEXT,requests INTEGER,bytes INTEGER,errors INTEGER,PRIMARY KEY(hour,host,name)) WITHOUT ROWID`,
 		`CREATE TABLE IF NOT EXISTS referrers (hour INTEGER,host TEXT,name TEXT,requests INTEGER,bytes INTEGER,errors INTEGER,PRIMARY KEY(hour,host,name)) WITHOUT ROWID`,
 		`CREATE TABLE IF NOT EXISTS ips (hour INTEGER,host TEXT,hash TEXT,country TEXT,PRIMARY KEY(hour,host,hash,country)) WITHOUT ROWID`,
+		`CREATE INDEX IF NOT EXISTS ips_host_hour_hash ON ips(host,hour,hash)`,
 		`CREATE TABLE IF NOT EXISTS waf (hour INTEGER,host TEXT,country TEXT,action TEXT,requests INTEGER,PRIMARY KEY(hour,host,country,action)) WITHOUT ROWID`,
 		`CREATE TABLE IF NOT EXISTS rule_counts (hour INTEGER,host TEXT,name TEXT,requests INTEGER,PRIMARY KEY(hour,host,name)) WITHOUT ROWID`,
 		`CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY,at INTEGER NOT NULL,host TEXT,path TEXT,country TEXT,action TEXT,severity INTEGER,rules TEXT) WITHOUT ROWID`,
@@ -203,7 +205,13 @@ func (s *Store) Action(ctx context.Context, action string) error {
 	if _, err = tx.ExecContext(ctx, "UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='generation'"); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if action == "clear" {
+		s.capacityChecked = false
+	}
+	return nil
 }
 func (s *Store) Apply(ctx context.Context, batch sitetraffic.Batch) error {
 	if len(batch.Records) > sitetraffic.MaxRecords || len(batch.Cursors) > sitetraffic.MaxSources || len(batch.Warnings) > 16 {
@@ -245,6 +253,28 @@ func (s *Store) Apply(ctx context.Context, batch sitetraffic.Batch) error {
 	}
 	now := time.Now().Unix()
 	oldest := now - 30*86400
+	type aggKey struct {
+		hour int64
+		host string
+		name string
+	}
+	type aggVal struct {
+		requests int64
+		bytes    int64
+		errors   int64
+	}
+	type ipKey struct {
+		hour    int64
+		host    string
+		hash    string
+		country string
+	}
+	var (
+		trafficAgg   map[aggKey]aggVal
+		pagesAgg     map[aggKey]aggVal
+		referrersAgg map[aggKey]aggVal
+		ipsSet       map[ipKey]struct{}
+	)
 	for _, record := range batch.Records {
 		if record.At < oldest || record.At > now+300 {
 			continue
@@ -257,24 +287,38 @@ func (s *Store) Apply(ctx context.Context, batch sitetraffic.Batch) error {
 			if record.Status < 100 || record.Status > 599 {
 				return ErrUnavailable
 			}
-			errorsCount := 0
+			var errorsCount int64
 			if record.Status >= 400 {
 				errorsCount = 1
 			}
-			for _, row := range []struct{ table, name string }{{"traffic", record.Country}, {"pages", record.Path}, {"referrers", record.Referrer}} {
-				column := "name"
-				if row.table == "traffic" {
-					column = "country"
-				}
-				// Identifiers come exclusively from the fixed table list above.
-				statement := "INSERT INTO " + row.table + "(hour,host," + column + ",requests,bytes,errors) VALUES(?,?,?,1,?,?) ON CONFLICT(hour,host," + column + ") DO UPDATE SET requests=requests+1,bytes=bytes+excluded.bytes,errors=errors+excluded.errors"
-				if _, err = tx.ExecContext(ctx, statement, hour, record.Host, row.name, record.Bytes, errorsCount); err != nil {
-					return err
-				}
+			if trafficAgg == nil {
+				trafficAgg = make(map[aggKey]aggVal)
+				pagesAgg = make(map[aggKey]aggVal)
+				referrersAgg = make(map[aggKey]aggVal)
+				ipsSet = make(map[ipKey]struct{})
 			}
-			if _, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO ips VALUES(?,?,?,?)", hour, record.Host, record.IPHash, record.Country); err != nil {
-				return err
-			}
+			tk := aggKey{hour: hour, host: record.Host, name: record.Country}
+			tv := trafficAgg[tk]
+			tv.requests++
+			tv.bytes += record.Bytes
+			tv.errors += errorsCount
+			trafficAgg[tk] = tv
+
+			pk := aggKey{hour: hour, host: record.Host, name: record.Path}
+			pv := pagesAgg[pk]
+			pv.requests++
+			pv.bytes += record.Bytes
+			pv.errors += errorsCount
+			pagesAgg[pk] = pv
+
+			rk := aggKey{hour: hour, host: record.Host, name: record.Referrer}
+			rv := referrersAgg[rk]
+			rv.requests++
+			rv.bytes += record.Bytes
+			rv.errors += errorsCount
+			referrersAgg[rk] = rv
+
+			ipsSet[ipKey{hour: hour, host: record.Host, hash: record.IPHash, country: record.Country}] = struct{}{}
 		} else if record.Kind == "waf" {
 			if record.At < now-7*86400 {
 				continue
@@ -286,6 +330,45 @@ func (s *Store) Apply(ctx context.Context, batch sitetraffic.Batch) error {
 			return ErrUnavailable
 		}
 	}
+	if len(trafficAgg) > 0 {
+		flushAgg := func(table, column string, entries map[aggKey]aggVal) error {
+			// Identifiers come exclusively from the fixed table list below.
+			statement := "INSERT INTO " + table + "(hour,host," + column + ",requests,bytes,errors) VALUES(?,?,?,?,?,?) ON CONFLICT(hour,host," + column + ") DO UPDATE SET requests=requests+excluded.requests,bytes=bytes+excluded.bytes,errors=errors+excluded.errors"
+			stmt, prepErr := tx.PrepareContext(ctx, statement)
+			if prepErr != nil {
+				return prepErr
+			}
+			defer stmt.Close()
+			for key, val := range entries {
+				if _, execErr := stmt.ExecContext(ctx, key.hour, key.host, key.name, val.requests, val.bytes, val.errors); execErr != nil {
+					return execErr
+				}
+			}
+			return nil
+		}
+		if err = flushAgg("traffic", "country", trafficAgg); err != nil {
+			return err
+		}
+		if err = flushAgg("pages", "name", pagesAgg); err != nil {
+			return err
+		}
+		if err = flushAgg("referrers", "name", referrersAgg); err != nil {
+			return err
+		}
+		ipStmt, prepErr := tx.PrepareContext(ctx, "INSERT OR IGNORE INTO ips VALUES(?,?,?,?)")
+		if prepErr != nil {
+			return prepErr
+		}
+		for key := range ipsSet {
+			if _, execErr := ipStmt.ExecContext(ctx, key.hour, key.host, key.hash, key.country); execErr != nil {
+				_ = ipStmt.Close()
+				return execErr
+			}
+		}
+		if err = ipStmt.Close(); err != nil {
+			return err
+		}
+	}
 	for _, table := range []string{"traffic", "pages", "referrers", "ips", "waf", "rule_counts"} {
 		if _, err = tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE hour<?", oldest); err != nil {
 			return err
@@ -294,46 +377,47 @@ func (s *Store) Apply(ctx context.Context, batch sitetraffic.Batch) error {
 	if _, err = tx.ExecContext(ctx, "DELETE FROM events WHERE at<? OR id IN (SELECT id FROM events ORDER BY at DESC,id LIMIT -1 OFFSET 5000)", now-7*86400); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, "DELETE FROM event_rules WHERE event NOT IN (SELECT id FROM transactions)"); err != nil {
-		return err
-	}
 	if _, err = tx.ExecContext(ctx, "DELETE FROM transactions WHERE at<?", now-7*86400); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, "DELETE FROM event_rules WHERE event NOT IN (SELECT id FROM transactions)"); err != nil {
 		return err
 	}
-	var used, free int
-	if err = tx.QueryRowContext(ctx, "PRAGMA page_count").Scan(&used); err != nil {
-		return err
-	}
-	if err = tx.QueryRowContext(ctx, "PRAGMA freelist_count").Scan(&free); err != nil {
-		return err
-	}
-	var rowCount int64
-	if err = tx.QueryRowContext(ctx, "SELECT (SELECT COUNT(*) FROM traffic)+(SELECT COUNT(*) FROM pages)+(SELECT COUNT(*) FROM referrers)+(SELECT COUNT(*) FROM ips)+(SELECT COUNT(*) FROM rule_counts)+(SELECT COUNT(*) FROM transactions)+(SELECT COUNT(*) FROM event_rules)").Scan(&rowCount); err != nil {
-		return err
-	}
-	if used-free > 24576 || rowCount > 400000 {
-		var first int64
-		if err = tx.QueryRowContext(ctx, "SELECT COALESCE(MIN(hour),?) FROM traffic", now).Scan(&first); err != nil {
+	checkedCapacity := false
+	if !s.capacityChecked || len(batch.Records) > 0 {
+		checkedCapacity = true
+		var used, free int
+		if err = tx.QueryRowContext(ctx, "PRAGMA page_count").Scan(&used); err != nil {
 			return err
 		}
-		for _, table := range []string{"traffic", "pages", "referrers", "ips", "waf", "rule_counts"} {
-			if _, err = tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE hour<?", first+86400); err != nil {
+		if err = tx.QueryRowContext(ctx, "PRAGMA freelist_count").Scan(&free); err != nil {
+			return err
+		}
+		var rowCount int64
+		if err = tx.QueryRowContext(ctx, "SELECT (SELECT COUNT(*) FROM traffic)+(SELECT COUNT(*) FROM pages)+(SELECT COUNT(*) FROM referrers)+(SELECT COUNT(*) FROM ips)+(SELECT COUNT(*) FROM rule_counts)+(SELECT COUNT(*) FROM transactions)+(SELECT COUNT(*) FROM event_rules)").Scan(&rowCount); err != nil {
+			return err
+		}
+		if used-free > 24576 || rowCount > 400000 {
+			var first int64
+			if err = tx.QueryRowContext(ctx, "SELECT COALESCE(MIN(hour),?) FROM traffic", now).Scan(&first); err != nil {
 				return err
 			}
+			for _, table := range []string{"traffic", "pages", "referrers", "ips", "waf", "rule_counts"} {
+				if _, err = tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE hour<?", first+86400); err != nil {
+					return err
+				}
+			}
+			if _, err = tx.ExecContext(ctx, "DELETE FROM events WHERE at<?", first+86400); err != nil {
+				return err
+			}
+			if _, err = tx.ExecContext(ctx, "DELETE FROM transactions WHERE at<?", first+86400); err != nil {
+				return err
+			}
+			if _, err = tx.ExecContext(ctx, "DELETE FROM event_rules WHERE event NOT IN (SELECT id FROM transactions)"); err != nil {
+				return err
+			}
+			batch.Warnings = append(batch.Warnings, "history_capacity")
 		}
-		if _, err = tx.ExecContext(ctx, "DELETE FROM events WHERE at<?", first+86400); err != nil {
-			return err
-		}
-		if _, err = tx.ExecContext(ctx, "DELETE FROM transactions WHERE at<?", first+86400); err != nil {
-			return err
-		}
-		if _, err = tx.ExecContext(ctx, "DELETE FROM event_rules WHERE event NOT IN (SELECT id FROM transactions)"); err != nil {
-			return err
-		}
-		batch.Warnings = append(batch.Warnings, "history_capacity")
 	}
 	var previous string
 	if err = tx.QueryRowContext(ctx, "SELECT value FROM meta WHERE key='warnings'").Scan(&previous); err != nil {
@@ -378,7 +462,13 @@ func (s *Store) Apply(ctx context.Context, batch sitetraffic.Batch) error {
 	if _, err = tx.ExecContext(ctx, "UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='generation'"); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if checkedCapacity {
+		s.capacityChecked = true
+	}
+	return nil
 }
 func applyEvent(ctx context.Context, tx *sql.Tx, record sitetraffic.Record, hour int64) error {
 	if !hashPattern.MatchString(record.EventKey) || len(record.Rules) > 32 || record.Severity < 0 || record.Severity > 7 {

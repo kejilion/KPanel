@@ -2,7 +2,9 @@ package panel
 
 import (
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -1152,5 +1154,27 @@ func TestWebEnvironmentBackupDownloadForwardsRangeAndHeaders(t *testing.T) {
 	if len(agent.streamCalls) != 1 || agent.streamCalls[0].headers.Get("Range") != "bytes=0-3" ||
 		got.Header().Get("Accept-Ranges") != "bytes" || got.Header().Get("Content-Range") != "bytes 0-3/10" || got.Header().Get("ETag") != `"v1"` {
 		t.Fatalf("range/headers mismatch: calls=%+v headers=%v", agent.streamCalls, got.Header())
+	}
+}
+
+func TestGzipCompressBestSpeedRoundTrips(t *testing.T) {
+	payload := bytes.Repeat([]byte(`{"status":"ok","items":[1,2,3,4,5]}`), 64)
+	for i := 0; i < 4; i++ {
+		compressed, ok := gzipCompressBestSpeed(payload)
+		if !ok || len(compressed) >= len(payload) {
+			t.Fatalf("iteration %d failed compression: ok=%v len=%d", i, ok, len(compressed))
+		}
+		reader, err := gzip.NewReader(bytes.NewReader(compressed))
+		if err != nil {
+			t.Fatal(err)
+		}
+		decoded, err := io.ReadAll(reader)
+		_ = reader.Close()
+		if err != nil || !bytes.Equal(decoded, payload) {
+			t.Fatalf("iteration %d roundtrip mismatch err=%v", i, err)
+		}
+	}
+	if path, ok := allowedAgentPath("/api/v1/capabilities"); !ok || path != "/v1/capabilities" {
+		t.Fatalf("allowedAgentPath(/api/v1/capabilities) = %q, %v", path, ok)
 	}
 }

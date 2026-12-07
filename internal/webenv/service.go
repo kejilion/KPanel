@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/kejilion/kejilion-panel/internal/hostpty"
+	"github.com/kejilion/kejilion-panel/internal/hostscript"
 	"github.com/kejilion/kejilion-panel/internal/jobcontrol"
 )
 
@@ -785,12 +786,12 @@ func backupsIn(root string) ([]Backup, error) {
 			continue
 		}
 		archivePath := filepath.Join(root, entry.Name())
-		_, sidecarErr := os.Stat(archivePath + ".kpanel.json")
+		sidecarInfo, sidecarErr := os.Lstat(archivePath + ".kpanel.json")
 		format := "legacy"
 		verified := false
 		if sidecarErr == nil {
 			format = "kejilion-ldnmp-v1"
-			verified = verifyBackupSidecar(archivePath)
+			verified = verifyBackupSidecarCached(archivePath, info, sidecarInfo)
 		}
 		result = append(result, Backup{ID: entry.Name(), SizeBytes: info.Size(),
 			CreatedAt: info.ModTime().UTC(), Verified: verified, Format: format})
@@ -799,8 +800,66 @@ func backupsIn(root string) ([]Backup, error) {
 	return result, nil
 }
 
+type backupVerifyCacheKey struct {
+	archivePath    string
+	archiveSize    int64
+	archiveModTime int64
+	sidecarSize    int64
+	sidecarModTime int64
+}
+
+var (
+	backupVerifyMu    sync.Mutex
+	backupVerifyCache = map[backupVerifyCacheKey]bool{}
+)
+
+const maxBackupVerifyCacheEntries = 256
+
+func verifyBackupSidecarCached(archive string, archiveInfo, sidecarInfo os.FileInfo) bool {
+	if archiveInfo == nil || sidecarInfo == nil || !sidecarInfo.Mode().IsRegular() || sidecarInfo.Mode()&os.ModeSymlink != 0 || sidecarInfo.Size() > 4096 {
+		return false
+	}
+	key := backupVerifyCacheKey{
+		archivePath:    archive,
+		archiveSize:    archiveInfo.Size(),
+		archiveModTime: archiveInfo.ModTime().UnixNano(),
+		sidecarSize:    sidecarInfo.Size(),
+		sidecarModTime: sidecarInfo.ModTime().UnixNano(),
+	}
+	backupVerifyMu.Lock()
+	if cached, ok := backupVerifyCache[key]; ok {
+		backupVerifyMu.Unlock()
+		return cached
+	}
+	backupVerifyMu.Unlock()
+
+	verified := verifyBackupSidecar(archive)
+
+	backupVerifyMu.Lock()
+	if len(backupVerifyCache) >= maxBackupVerifyCacheEntries {
+		clear(backupVerifyCache)
+	}
+	backupVerifyCache[key] = verified
+	backupVerifyMu.Unlock()
+	return verified
+}
+
 func verifyBackupSidecar(archive string) bool {
-	data, err := os.ReadFile(archive + ".kpanel.json")
+	sidecarPath := archive + ".kpanel.json"
+	sidecarLstat, err := os.Lstat(sidecarPath)
+	if err != nil || !sidecarLstat.Mode().IsRegular() || sidecarLstat.Mode()&os.ModeSymlink != 0 || sidecarLstat.Size() > 4096 {
+		return false
+	}
+	sidecarFile, err := os.Open(sidecarPath)
+	if err != nil {
+		return false
+	}
+	defer sidecarFile.Close()
+	sidecarStat, err := sidecarFile.Stat()
+	if err != nil || !sidecarStat.Mode().IsRegular() || !os.SameFile(sidecarLstat, sidecarStat) {
+		return false
+	}
+	data, err := io.ReadAll(io.LimitReader(sidecarFile, 4097))
 	if err != nil || len(data) > 4096 {
 		return false
 	}
@@ -812,11 +871,19 @@ func verifyBackupSidecar(archive string) bool {
 		!sha256Pattern.MatchString(sidecar.SHA256) {
 		return false
 	}
+	archiveLstat, err := os.Lstat(archive)
+	if err != nil || !archiveLstat.Mode().IsRegular() || archiveLstat.Mode()&os.ModeSymlink != 0 {
+		return false
+	}
 	file, err := os.Open(archive)
 	if err != nil {
 		return false
 	}
 	defer file.Close()
+	archiveStat, err := file.Stat()
+	if err != nil || !archiveStat.Mode().IsRegular() || !os.SameFile(archiveLstat, archiveStat) {
+		return false
+	}
 	digest := sha256.New()
 	if _, err := io.Copy(digest, file); err != nil {
 		return false
@@ -1068,7 +1135,7 @@ func trustedScript() (string, error) {
 			info.Mode().Perm()&0o022 != 0 || !ownerTrusted(info) {
 			continue
 		}
-		content, err := os.ReadFile(resolved)
+		content, err := hostscript.ReadCached(resolved, info, 4<<20)
 		if err != nil {
 			continue
 		}

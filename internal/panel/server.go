@@ -1446,6 +1446,34 @@ func (s *Server) handleAgentProxy(w http.ResponseWriter, r *http.Request) {
 	s.writeAgentResponse(w, r, response)
 }
 
+var panelGzipPool = sync.Pool{
+	New: func() any {
+		writer, err := gzip.NewWriterLevel(io.Discard, gzip.BestSpeed)
+		if err != nil {
+			return nil
+		}
+		return writer
+	},
+}
+
+func gzipCompressBestSpeed(src []byte) ([]byte, bool) {
+	writer, ok := panelGzipPool.Get().(*gzip.Writer)
+	if !ok || writer == nil {
+		return nil, false
+	}
+	var compressed bytes.Buffer
+	compressed.Grow(len(src) / 2)
+	writer.Reset(&compressed)
+	_, writeErr := writer.Write(src)
+	closeErr := writer.Close()
+	writer.Reset(io.Discard)
+	panelGzipPool.Put(writer)
+	if writeErr != nil || closeErr != nil {
+		return nil, false
+	}
+	return compressed.Bytes(), true
+}
+
 func (s *Server) writeAgentResponse(w http.ResponseWriter, r *http.Request, response AgentResponse) {
 	if response.StatusCode >= 500 {
 		s.failures.record("agent", "agent_response_error", requestID(r), response.StatusCode)
@@ -1456,16 +1484,10 @@ func (s *Server) writeAgentResponse(w http.ResponseWriter, r *http.Request, resp
 		r.Header.Get("Range") == "" &&
 		acceptsGzip(r.Header.Get("Accept-Encoding")) &&
 		isCompressibleContentType(response.ContentType) {
-		var compressed bytes.Buffer
-		writer, err := gzip.NewWriterLevel(&compressed, gzip.BestSpeed)
-		if err == nil {
-			_, writeErr := writer.Write(response.Body)
-			closeErr := writer.Close()
-			if writeErr == nil && closeErr == nil && compressed.Len() < len(response.Body) {
-				addVary(w.Header(), "Accept-Encoding")
-				w.Header().Set("Content-Encoding", "gzip")
-				response.Body = compressed.Bytes()
-			}
+		if compressed, ok := gzipCompressBestSpeed(response.Body); ok && len(compressed) < len(response.Body) {
+			addVary(w.Header(), "Accept-Encoding")
+			w.Header().Set("Content-Encoding", "gzip")
+			response.Body = compressed
 		}
 	}
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Second))
@@ -1491,54 +1513,55 @@ func allowedDockerActionPath(publicPath string) (agentPath, containerID, action 
 	}
 }
 
+var exactAgentPaths = map[string]string{
+	"/api/v1/agent/health":                  "/v1/health",
+	"/api/v1/capabilities":                  "/v1/capabilities",
+	"/api/v1/system/summary":                "/v1/system/summary",
+	"/api/v1/system/runtime":                "/v1/system/runtime",
+	"/api/v1/system/management/config":      "/v1/system/management/config",
+	"/api/v1/system/management/ssh-defense": "/v1/system/management/ssh-defense",
+	"/api/v1/system/management/bbrv3":       "/v1/system/management/bbrv3",
+	"/api/v1/system/logs/summary":           "/v1/system/logs/summary",
+	"/api/v1/system/logs":                   "/v1/system/logs",
+	"/api/v1/system/public-network":         "/v1/system/public-network",
+	"/api/v1/system/processes":              "/v1/system/processes",
+	"/api/v1/system/hosts":                  "/v1/system/hosts",
+	"/api/v1/system/cron":                   "/v1/system/cron",
+	"/api/v1/system/network-interfaces":     "/v1/system/network-interfaces",
+	"/api/v1/system/firewall":               "/v1/system/firewall",
+	"/api/v1/system/port-usage":             "/v1/system/port-usage",
+	"/api/v1/system/traffic-shutdown":       "/v1/system/traffic-shutdown",
+	"/api/v1/system/accounts":               "/v1/system/accounts",
+	"/api/v1/system/ssh-defense":            "/v1/system/ssh-defense",
+	"/api/v1/system/system-tuning":          "/v1/system/system-tuning",
+	"/api/v1/system/packages":               "/v1/system/packages",
+	"/api/v1/system/disk-partitions":        "/v1/system/disk-partitions",
+	"/api/v1/system/virus-scan":             "/v1/system/virus-scan",
+	"/api/v1/monitoring/history":            "/v1/monitoring/history",
+	"/api/v1/monitoring/checks":             "/v1/monitoring/checks",
+	"/api/v1/sites":                         "/v1/sites",
+	"/api/v1/site-installations":            "/v1/site-installations",
+	"/api/v1/web-environment":               "/v1/web-environment",
+	"/api/v1/web-environment/catalog":       "/v1/web-environment/catalog",
+	"/api/v1/web-environment/backups":       "/v1/web-environment/backups",
+	"/api/v1/web-environment/jobs":          "/v1/web-environment/jobs",
+	"/api/v1/apps":                          "/v1/apps",
+	"/api/v1/app-jobs":                      "/v1/app-jobs",
+	"/api/v1/diagnostics":                   "/v1/diagnostics",
+	"/api/v1/diagnostic-jobs":               "/v1/diagnostic-jobs",
+	"/api/v1/docker/summary":                "/v1/docker/summary",
+	"/api/v1/docker/environment":            "/v1/docker/environment",
+	"/api/v1/docker/containers":             "/v1/docker/containers",
+	"/api/v1/docker/compose-projects":       "/v1/docker/compose-projects",
+	"/api/v1/docker/images":                 "/v1/docker/images",
+	"/api/v1/docker/networks":               "/v1/docker/networks",
+	"/api/v1/docker/volumes":                "/v1/docker/volumes",
+	"/api/v1/docker/backups":                "/v1/docker/backups",
+	"/api/v1/docker/jobs":                   "/v1/docker/jobs",
+}
+
 func allowedAgentPath(publicPath string) (string, bool) {
-	exact := map[string]string{
-		"/api/v1/agent/health":                  "/v1/health",
-		"/api/v1/capabilities":                  "/v1/capabilities",
-		"/api/v1/system/summary":                "/v1/system/summary",
-		"/api/v1/system/runtime":                "/v1/system/runtime",
-		"/api/v1/system/management/config":      "/v1/system/management/config",
-		"/api/v1/system/management/ssh-defense": "/v1/system/management/ssh-defense",
-		"/api/v1/system/management/bbrv3":       "/v1/system/management/bbrv3",
-		"/api/v1/system/logs/summary":           "/v1/system/logs/summary",
-		"/api/v1/system/logs":                   "/v1/system/logs",
-		"/api/v1/system/public-network":         "/v1/system/public-network",
-		"/api/v1/system/processes":              "/v1/system/processes",
-		"/api/v1/system/hosts":                  "/v1/system/hosts",
-		"/api/v1/system/cron":                   "/v1/system/cron",
-		"/api/v1/system/network-interfaces":     "/v1/system/network-interfaces",
-		"/api/v1/system/firewall":               "/v1/system/firewall",
-		"/api/v1/system/port-usage":             "/v1/system/port-usage",
-		"/api/v1/system/traffic-shutdown":       "/v1/system/traffic-shutdown",
-		"/api/v1/system/accounts":               "/v1/system/accounts",
-		"/api/v1/system/ssh-defense":            "/v1/system/ssh-defense",
-		"/api/v1/system/system-tuning":          "/v1/system/system-tuning",
-		"/api/v1/system/packages":               "/v1/system/packages",
-		"/api/v1/system/disk-partitions":        "/v1/system/disk-partitions",
-		"/api/v1/system/virus-scan":             "/v1/system/virus-scan",
-		"/api/v1/monitoring/history":            "/v1/monitoring/history",
-		"/api/v1/monitoring/checks":             "/v1/monitoring/checks",
-		"/api/v1/sites":                         "/v1/sites",
-		"/api/v1/site-installations":            "/v1/site-installations",
-		"/api/v1/web-environment":               "/v1/web-environment",
-		"/api/v1/web-environment/catalog":       "/v1/web-environment/catalog",
-		"/api/v1/web-environment/backups":       "/v1/web-environment/backups",
-		"/api/v1/web-environment/jobs":          "/v1/web-environment/jobs",
-		"/api/v1/apps":                          "/v1/apps",
-		"/api/v1/app-jobs":                      "/v1/app-jobs",
-		"/api/v1/diagnostics":                   "/v1/diagnostics",
-		"/api/v1/diagnostic-jobs":               "/v1/diagnostic-jobs",
-		"/api/v1/docker/summary":                "/v1/docker/summary",
-		"/api/v1/docker/environment":            "/v1/docker/environment",
-		"/api/v1/docker/containers":             "/v1/docker/containers",
-		"/api/v1/docker/compose-projects":       "/v1/docker/compose-projects",
-		"/api/v1/docker/images":                 "/v1/docker/images",
-		"/api/v1/docker/networks":               "/v1/docker/networks",
-		"/api/v1/docker/volumes":                "/v1/docker/volumes",
-		"/api/v1/docker/backups":                "/v1/docker/backups",
-		"/api/v1/docker/jobs":                   "/v1/docker/jobs",
-	}
-	if path, ok := exact[publicPath]; ok {
+	if path, ok := exactAgentPaths[publicPath]; ok {
 		return path, true
 	}
 	const sitePrefix = "/api/v1/sites/"

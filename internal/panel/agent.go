@@ -119,7 +119,10 @@ func (g *agentReadGroup) do(
 
 func NewAgentClient(socketPath, tokenFile string, maxBytes int64) *AgentClient {
 	transport := &http.Transport{
-		DisableCompression: true,
+		DisableCompression:  true,
+		MaxIdleConns:        32,
+		MaxIdleConnsPerHost: 16,
+		IdleConnTimeout:     60 * time.Second,
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			dialer := net.Dialer{Timeout: 3 * time.Second}
 			return dialer.DialContext(ctx, "unix", socketPath)

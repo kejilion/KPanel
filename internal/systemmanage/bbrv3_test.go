@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseBBRv3Status(t *testing.T) {
@@ -172,5 +173,35 @@ func TestBBRv3RunsAsPersistentFixedMaintenanceTask(t *testing.T) {
 		if strings.Contains(command, forbidden) {
 			t.Fatalf("BBRv3 task used a shell fragment %q:\n%s", forbidden, command)
 		}
+	}
+}
+
+func TestBBRv3StatusUsesShortTTLCacheAndInvalidates(t *testing.T) {
+	calls := 0
+	runner := &fakeRunner{
+		run: func(_ context.Context, _ string, _ ...string) ([]byte, error) {
+			calls++
+			return []byte("KPANEL_BBRV3_PROTOCOL 1\nKPANEL_BBRV3_STATUS {\"supported\":true,\"installed\":false,\"active\":false,\"architecture\":\"x86_64\",\"os\":\"debian\",\"codename\":\"bookworm\",\"runningKernel\":\"6.1.0\",\"installedKernel\":\"\",\"congestionControl\":\"cubic\",\"defaultQDisc\":\"fq_codel\",\"rebootRequired\":false,\"reason\":\"\"}\n"), nil
+		},
+	}
+	manager, _, _, _ := testManager(t, runner)
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	manager.now = func() time.Time { return now }
+	manager.bbrv3Script = func() (string, error) { return "/usr/local/bin/k", nil }
+
+	if got := manager.BBRv3Status(context.Background()); !got.Available || calls != 1 {
+		t.Fatalf("first call=%+v calls=%d", got, calls)
+	}
+	now = now.Add(5 * time.Second)
+	if got := manager.BBRv3Status(context.Background()); !got.Available || calls != 1 {
+		t.Fatalf("cached call=%+v calls=%d", got, calls)
+	}
+	manager.invalidateBBRv3StatusCache()
+	if got := manager.BBRv3Status(context.Background()); !got.Available || calls != 2 {
+		t.Fatalf("invalidated call=%+v calls=%d", got, calls)
+	}
+	now = now.Add(bbrv3CacheTTL + time.Second)
+	if got := manager.BBRv3Status(context.Background()); !got.Available || calls != 3 {
+		t.Fatalf("expired call=%+v calls=%d", got, calls)
 	}
 }

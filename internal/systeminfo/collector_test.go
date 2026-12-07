@@ -438,3 +438,33 @@ func TestReadPackageSourcesRecognizesMainstreamManagers(t *testing.T) {
 		})
 	}
 }
+
+func TestConnectionCountStreamsLines(t *testing.T) {
+	procRoot := t.TempDir()
+	netDir := filepath.Join(procRoot, "net")
+	if err := os.MkdirAll(netDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	collector := &Collector{ProcRoot: procRoot}
+	cases := []struct {
+		name    string
+		content string
+		want    int
+	}{
+		{"empty", "", 0},
+		{"header_only", "  sl  local_address\n", 0},
+		{"two_entries_trailing_nl", "header\n0: line1\n1: line2\n", 2},
+		{"two_entries_no_trailing_nl", "header\n0: line1\n1: line2", 2},
+		{"large_table", "header\n" + strings.Repeat("  0: 0100007F:0050 00000000:0000 0A\n", 1500), 1500},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(filepath.Join(netDir, tc.name), []byte(tc.content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if got := collector.connectionCount("net/" + tc.name); got != tc.want {
+				t.Fatalf("connectionCount(%s) = %d, want %d", tc.name, got, tc.want)
+			}
+		})
+	}
+}

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/kejilion/kejilion-panel/internal/contract"
+	"github.com/kejilion/kejilion-panel/internal/hostscript"
 )
 
 const (
@@ -1212,6 +1213,13 @@ func readResourceFile(path string, limit int) ([]byte, error) {
 	}
 	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
 		return nil, errors.New("resource is not a regular file")
+	}
+	if limit >= resourceScriptMaxBytes {
+		content, err := hostscript.ReadCached(path, info, int64(limit))
+		if errors.Is(err, hostscript.ErrTooLarge) {
+			return nil, errResourceOutputTooLarge
+		}
+		return content, err
 	}
 	file, err := os.Open(path)
 	if err != nil {

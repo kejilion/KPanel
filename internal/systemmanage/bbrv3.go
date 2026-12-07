@@ -11,10 +11,20 @@ import (
 	"time"
 
 	"github.com/kejilion/kejilion-panel/internal/contract"
+	"github.com/kejilion/kejilion-panel/internal/hostscript"
 )
 
-const bbrv3StatusPrefix = "KPANEL_BBRV3_STATUS "
-const bbrv3ResultPrefix = "KPANEL_BBRV3_RESULT "
+const (
+	bbrv3StatusPrefix = "KPANEL_BBRV3_STATUS "
+	bbrv3ResultPrefix = "KPANEL_BBRV3_RESULT "
+	bbrv3CacheTTL     = 15 * time.Second
+)
+
+func (m *Manager) invalidateBBRv3StatusCache() {
+	m.bbrv3Mu.Lock()
+	m.bbrv3CheckedAt = time.Time{}
+	m.bbrv3Mu.Unlock()
+}
 
 type bbrv3Result struct {
 	Action         string `json:"action"`
@@ -23,6 +33,15 @@ type bbrv3Result struct {
 }
 
 func (m *Manager) BBRv3Status(ctx context.Context) contract.BBRv3Summary {
+	now := m.now().UTC()
+	m.bbrv3Mu.Lock()
+	if !m.bbrv3CheckedAt.IsZero() && now.Sub(m.bbrv3CheckedAt) >= 0 && now.Sub(m.bbrv3CheckedAt) < bbrv3CacheTTL {
+		cached := m.bbrv3Cache
+		m.bbrv3Mu.Unlock()
+		return cached
+	}
+	m.bbrv3Mu.Unlock()
+
 	status := contract.BBRv3Summary{}
 	script, err := m.bbrv3Script()
 	if err != nil {
@@ -58,6 +77,10 @@ func (m *Manager) BBRv3Status(ctx context.Context) contract.BBRv3Summary {
 		return status
 	}
 	parsed.Available = true
+	m.bbrv3Mu.Lock()
+	m.bbrv3Cache = parsed
+	m.bbrv3CheckedAt = m.now().UTC()
+	m.bbrv3Mu.Unlock()
 	return parsed
 }
 
@@ -157,7 +180,7 @@ func findKejilionBBRv3Script() (string, error) {
 			info.Mode().Perm()&0o022 != 0 || !dnsScriptOwnerTrusted(info) {
 			continue
 		}
-		content, err := os.ReadFile(resolved)
+		content, err := hostscript.ReadCached(resolved, info, 4<<20)
 		if err != nil {
 			continue
 		}
