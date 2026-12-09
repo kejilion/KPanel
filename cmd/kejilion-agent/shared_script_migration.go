@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -63,10 +64,17 @@ func migrateSharedScript(ctx context.Context) error {
 	defer cancel()
 	command := exec.CommandContext(ctx, "/bin/bash", "-c", sharedScriptMigrationCommand)
 	command.Env = []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C.UTF-8"}
-	if err := command.Run(); err != nil {
+	if _, err := command.Output(); err != nil {
 		var exit *exec.ExitError
-		if errors.As(err, &exit) && exit.ExitCode() == 75 {
-			return errSharedScriptMigrationBusy
+		if errors.As(err, &exit) {
+			if exit.ExitCode() == 75 {
+				return errSharedScriptMigrationBusy
+			}
+			for line := range strings.Lines(string(exit.Stderr)) {
+				if detail, ok := strings.CutPrefix(line, "KPanel shared script path check: "); ok {
+					return fmt.Errorf("migrate packaged shared script: %s: %w", strings.TrimSpace(detail), err)
+				}
+			}
 		}
 		return fmt.Errorf("migrate packaged shared script: %w", err)
 	}
