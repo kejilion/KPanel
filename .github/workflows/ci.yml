@@ -108,6 +108,7 @@ jobs:
       - name: Scan source, dependencies, secrets, and configuration
         env:
           TRIVY_CACHE_DIR: ${{ runner.temp }}/trivy-cache
+          KPANEL_SCAN_OBSERVATION_MODE: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/') && 'observe' || 'strict' }}
         run: bash scripts/security-scan.sh source
 
       - name: Verify kejilion.sh application lifecycle

@@ -3,8 +3,14 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 mode="${1:-source}"
+scan_observation_mode="${KPANEL_SCAN_OBSERVATION_MODE:-strict}"
 trivy_image="${TRIVY_IMAGE:-aquasec/trivy@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969}"
 cache_dir="${TRIVY_CACHE_DIR:-${TMPDIR:-/tmp}/kpanel-trivy-cache}"
+
+[[ "$scan_observation_mode" == strict || "$scan_observation_mode" == observe ]] || {
+  echo 'KPANEL_SCAN_OBSERVATION_MODE must be strict or observe.' >&2
+  exit 2
+}
 
 command -v docker >/dev/null 2>&1 || {
   echo "Docker is required for the pinned Trivy security scan." >&2
@@ -68,7 +74,7 @@ case "$mode" in
     [[ -d "$baseline_root" ]] || mkdir -m 700 -- "$baseline_root"
     baseline_dir="$(mktemp -d "$baseline_root/torrent-baseline.XXXXXXXX")"
     trap 'rm -rf -- "$baseline_dir"' EXIT
-    node "$repo_root/scripts/torrent-backport-baseline.mjs" scan-inventories "$baseline_dir"
+    node "$repo_root/scripts/torrent-backport-baseline.mjs" scan-inventories "$baseline_dir" "$scan_observation_mode"
     for scope in production selected standalone; do
       scanners=vuln
       [[ "$scope" != standalone ]] || scanners=vuln,misconfig
@@ -101,7 +107,7 @@ case "$mode" in
       printf '\ntrivy_raw_begin scope=%s stream=stderr exit=%s\n' "$scope" "$scanner_status" >&2
       cat -- "$stderr" >&2
       printf '\ntrivy_raw_end scope=%s stream=stderr\n' "$scope" >&2
-      node "$repo_root/scripts/torrent-backport-baseline.mjs" check-report "$baseline_dir" "$scope" "$report" "$scanner_status" "$stderr"
+      node "$repo_root/scripts/torrent-backport-baseline.mjs" check-report "$baseline_dir" "$scope" "$report" "$scanner_status" "$stderr" "$scan_observation_mode"
     done
     ;;
   image)

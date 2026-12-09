@@ -33,6 +33,7 @@ const LEGACY_SCAN_RECEIPT = Object.freeze({ workflowRunId: '48223820572', candid
 const SCAN_JOB_NAME = 'verify';
 const SCAN_STEP_NAME = 'Scan source, dependencies, secrets, and configuration';
 const SCAN_SUMMARY_MARKER = 'kpanel-scan-observation:v1';
+const SCAN_ANNOTATION_PREFIX = 'kpanel-scan-observation-v1:';
 const ascii = (a, b) => {
   if (a < b) return -1;
   if (a > b) return 1;
@@ -105,8 +106,8 @@ export function scannerManifest(modules, scope) {
   return `module kpanel.local/diagnostics/${scope}\n\ngo 1.27.4\n\nrequire (\n${modules.map(m => `\t${m.Path} ${m.Version}`).join('\n')}\n)\n`;
 }
 
-export function scanScopeInputsSha256(policy) {
-  return hash(JSON.stringify({
+export function scanScopeInputsSha256(policy, receiptVersion = 2) {
+  if (receiptVersion === 1) return hash(JSON.stringify({
     schemaVersion: policy.schemaVersion,
     observedAt: policy.observedAt,
     expiresAt: policy.expiresAt,
@@ -117,6 +118,9 @@ export function scanScopeInputsSha256(policy) {
     firstPartySourceSha256: policy.firstPartySourceSha256,
     findings: policy.findings,
   }));
+  if (receiptVersion !== 2) throw new Error('Unsupported scan scope digest version');
+  return hash(JSON.stringify({ schemaVersion: policy.schemaVersion, observedAt: policy.observedAt,
+    expiresAt: policy.expiresAt, sourceManifestSha256: policy.sourceManifestSha256, findings: policy.findings }));
 }
 
 export function scanObservationReceiptSha256(receipt) {
@@ -148,7 +152,7 @@ export function scanObservationReceiptSha256(receipt) {
     jobHeadSha: receipt.job?.headSha,
     checkRunId: receipt.checkRunId,
     workflowFileSha256: receipt.workflowFileSha256,
-    scanSummarySha256: receipt.scanSummarySha256,
+    scanAnnotationsSha256: receipt.scanAnnotationsSha256,
   });
   else if ((receipt.receiptVersion ?? 1) !== 1) throw new Error('Unsupported scan receipt version');
   return hash(JSON.stringify(value));
@@ -220,7 +224,7 @@ function canonicalRepositorySlug(repo, environment) {
   return slug;
 }
 
-function trustedScanWorkflowSha256(repo, candidateSha) {
+function trustedScanWorkflowSha256(repo, candidateSha, receiptVersion) {
   const source = execFileSync('git', ['show', `${candidateSha}:${SCAN_WORKFLOW_PATH}`], { cwd: repo, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 }).replaceAll('\r\n', '\n');
   const checkoutStart = source.indexOf('      - name: Check out\n');
   const checkoutEnd = source.indexOf('\n      - ', checkoutStart + 1);
@@ -233,18 +237,27 @@ function trustedScanWorkflowSha256(repo, candidateSha) {
       || !/ref: \$\{\{ inputs\.candidate \|\| github\.sha \}\}/.test(checkout)
       || !/fetch-depth: 0/.test(checkout) || matchingSteps.length !== 1
       || !/^        run: bash scripts\/security-scan\.sh source$/m.test(step)
+      || (receiptVersion === 2 && !/^          KPANEL_SCAN_OBSERVATION_MODE: \$\{\{ github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/heads\/release\/'\) && 'observe' \|\| 'strict' \}\}$/m.test(step))
       || /\n        if:/.test(step)) throw new Error('Trusted CI workflow does not check out the exact candidate and run the unconditioned source scan');
   return hash(source.replaceAll('\r\n', '\n'));
 }
 
-export function normalizeScanSummary(summary, policy, identity) {
-  if (typeof summary !== 'string') throw new Error('Trusted CI check-run has no scan summary');
-  const encoded = [...summary.matchAll(new RegExp(`<!-- ${SCAN_SUMMARY_MARKER} ([A-Za-z0-9+/=]+) -->`, 'g'))].map(match => match[1]);
-  if (encoded.length !== 3) throw new Error('Trusted CI check-run does not contain exactly three source scan results');
-  const records = encoded.map(value => {
+export function normalizeScanAnnotations(annotations, policy, identity) {
+  if (!Array.isArray(annotations)) throw new Error('Trusted CI check-run has no scan annotations');
+  const selected = annotations.filter(item => typeof item?.title === 'string' && item.title.startsWith(SCAN_ANNOTATION_PREFIX));
+  if (selected.length !== 3) throw new Error('Trusted CI check-run does not contain exactly three source scan annotations');
+  const records = selected.map(annotation => {
+    if (annotation.annotation_level !== 'notice' || annotation.path !== 'scripts/torrent-backport-baseline.mjs'
+        || annotation.start_line !== 1 || annotation.end_line !== 1
+        || !['production', 'selected', 'standalone'].some(scope => annotation.title === SCAN_ANNOTATION_PREFIX + scope)
+        || typeof annotation.message !== 'string' || !/^[A-Za-z0-9+/=]+$/.test(annotation.message)) {
+      throw new Error('Invalid source scan annotation metadata');
+    }
+    const value = annotation.message;
     const bytes = Buffer.from(value, 'base64');
-    if (bytes.toString('base64') !== value) throw new Error('Invalid source scan summary encoding');
+    if (bytes.toString('base64') !== value) throw new Error('Invalid source scan annotation encoding');
     const record = JSON.parse(bytes.toString('utf8'));
+    if (annotation.title !== SCAN_ANNOTATION_PREFIX + record.scope) throw new Error('Source scan annotation title does not match its scope');
     if (record.schemaVersion !== 1 || record.scanScopeInputsSha256 !== scanScopeInputsSha256(policy)
         || JSON.stringify(record.identity) !== JSON.stringify(identity)) throw new Error('Source scan summary is bound to a different policy or identity');
     const scope = record.scope;
@@ -277,7 +290,45 @@ export function appendScanSummary(record) {
   const stat = lstatSync(path);
   if (stat.isSymbolicLink() || !stat.isFile()) throw new Error('Refusing an unsafe GitHub step summary path');
   const encoded = Buffer.from(JSON.stringify(record), 'utf8').toString('base64');
+  if (Buffer.byteLength(encoded) > 60 * 1024) throw new Error('Source scan annotation exceeds the safe GitHub message size');
   appendFileSync(path, `<!-- ${SCAN_SUMMARY_MARKER} ${encoded} -->\n`, 'utf8');
+  const title = SCAN_ANNOTATION_PREFIX + record.scope;
+  process.stdout.write(`::notice file=scripts/torrent-backport-baseline.mjs,line=1,title=${title}::${encoded}\n`);
+}
+
+async function githubCheckRunAnnotations(api, checkRunId, fetchJson) {
+  const annotations = [];
+  for (let page = 1; page <= 20; page++) {
+    const result = await fetchJson(`${api}/check-runs/${checkRunId}/annotations?per_page=100&page=${page}`);
+    if (!Array.isArray(result) || result.length > 100) throw new Error('Trusted CI check-run annotations response is invalid');
+    annotations.push(...result);
+    if (result.length < 100) return annotations;
+  }
+  throw new Error('Trusted CI check-run annotations exceed the bounded page limit');
+}
+
+function validateBoundedFindings(policy) {
+  if (!Array.isArray(policy.findings) || policy.findings.length !== 42) throw new Error('Unexpected bounded scan scope');
+  const keys = new Set();
+  for (const f of policy.findings) {
+    const key = [f.scope, f.kind, f.id, f.module, f.version].join('|');
+    if (!['selected', 'standalone'].includes(f.scope) || !['vulnerability', 'misconfiguration'].includes(f.kind)
+        || !/^(?:CVE-\d{4}-\d+|GHSA-[a-z0-9-]+|DS-\d{4})$/.test(f.id ?? '')
+        || !f.module || !/^v\d/.test(f.version ?? '') || !['HIGH', 'CRITICAL'].includes(f.severity)
+        || !f.reason || !['not-in-production', 'superseded-by-selected-version', 'unused-upstream-development-recipe'].includes(f.disposition)
+        || keys.has(key)) throw new Error('Invalid or duplicate bounded scan finding');
+    keys.add(key);
+  }
+  for (const [id, severity] of PION_DTLS_ADVISORIES) {
+    if (!policy.findings.some(f => f.scope === 'standalone' && f.kind === 'vulnerability'
+        && f.id === id && f.module === PION_DTLS_MODULE && f.version === 'v3.0.3'
+        && f.severity === severity && f.disposition === 'superseded-by-selected-version')) {
+      throw new Error('The reviewed standalone Pion DTLS finding is missing: ' + id);
+    }
+  }
+  if (policy.findings.filter(f => f.scope === 'selected' && f.kind === 'vulnerability').length !== 10
+      || policy.findings.filter(f => f.scope === 'standalone' && f.kind === 'vulnerability').length !== 30
+      || policy.findings.filter(f => f.scope === 'standalone' && f.kind === 'misconfiguration').length !== 2) throw new Error('Unexpected bounded scan finding kinds');
 }
 
 export async function loadTrustedScanObservationReceipt(repo, policy, { fetchJson = githubJson, environment = process.env } = {}) {
@@ -300,9 +351,9 @@ export async function loadTrustedScanObservationReceipt(repo, policy, { fetchJso
   const steps = Array.isArray(job?.steps) ? job.steps.filter(step => step.name === SCAN_STEP_NAME) : [];
   const step = steps.length === 1 ? steps[0] : undefined;
   const candidatePolicy = JSON.parse(execFileSync('git', ['show', `${observation.candidateSha}:scripts/torrent-backport-scan-scope.json`], { cwd: repo, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 }));
-  const scannedScopeSha256 = scanScopeInputsSha256(candidatePolicy);
-  if (scanScopeInputsSha256(policy) !== scannedScopeSha256) throw new Error('Trusted CI run scanned a different scan scope');
-  const workflowFileSha256 = trustedScanWorkflowSha256(repo, observation.candidateSha);
+  const scannedScopeSha256 = scanScopeInputsSha256(candidatePolicy, receiptVersion);
+  if (scanScopeInputsSha256(policy, receiptVersion) !== scannedScopeSha256) throw new Error('Trusted CI run scanned a different scan scope');
+  const workflowFileSha256 = trustedScanWorkflowSha256(repo, observation.candidateSha, receiptVersion);
   const receipt = {
     receiptVersion,
     workflowRunId: observation.workflowRunId,
@@ -335,20 +386,21 @@ export async function loadTrustedScanObservationReceipt(repo, policy, { fetchJso
     const check = await fetchJson(`${api}/check-runs/${job.id}`);
     if (String(check.id) !== String(job.id) || check.name !== SCAN_JOB_NAME || check.head_sha !== observation.candidateSha
         || check.status !== 'completed' || check.conclusion !== 'success') throw new Error('Trusted source scan check-run identity is invalid');
-    const normalized = normalizeScanSummary(check.output?.summary, policy, {
+    const annotations = await githubCheckRunAnnotations(api, check.id, fetchJson);
+    const normalized = normalizeScanAnnotations(annotations, policy, {
       sourceManifestSha256: policy.sourceManifestSha256, selectedGraphSha256: policy.selectedGraphSha256,
       buildTargetFilesSha256: policy.buildTargetFilesSha256, closureSha256: policy.closureSha256,
       firstPartySourceSha256: policy.firstPartySourceSha256,
     });
-    Object.assign(receipt, { checkRunId: String(check.id), scanSummarySha256: normalized.sha256, scanSummary: normalized.records });
+    Object.assign(receipt, { checkRunId: String(check.id), scanAnnotationsSha256: normalized.sha256, scanAnnotations: normalized.records });
     if (observation.checkRunId !== receipt.checkRunId || observation.workflowFileSha256 !== workflowFileSha256
-        || observation.scanSummarySha256 !== receipt.scanSummarySha256) throw new Error('Trusted check-run summary does not match the bound observation');
+        || observation.scanAnnotationsSha256 !== receipt.scanAnnotationsSha256) throw new Error('Trusted check-run annotations do not match the bound observation');
   } else if (receiptVersion !== 1) throw new Error('Unsupported scan observation receipt version');
   const independentReview = trustedIndependentReview(repo, observation.candidateSha, policy);
   return { ...receipt, receiptSha256: scanObservationReceiptSha256(receipt), independentReview };
 }
 
-export function validateScanScope(policy, identity, now = new Date(), receipt) {
+export function validateScanScope(policy, identity, now = new Date(), receipt, { observationOnly = false } = {}) {
   const date = value => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value ?? '')) return NaN;
     const parsed = Date.parse(value + 'T00:00:00Z');
@@ -360,10 +412,12 @@ export function validateScanScope(policy, identity, now = new Date(), receipt) {
       || expires <= observed || !Number.isFinite(nowMs) || nowMs < observed || nowMs >= expires
       || expires - observed > 14 * 86400000) throw new Error('Scan scope is not within its reviewed observation window');
   if (policy.sourceManifestSha256 !== SOURCE_MANIFEST_SHA256 || policy.sourceManifestSha256 !== identity.sourceManifestSha256
-      || policy.closureSha256 !== identity.closureSha256 || !/^[a-f0-9]{64}$/.test(policy.closureSha256 ?? '')
-      || policy.selectedGraphSha256 !== identity.selectedGraphSha256
-      || policy.firstPartySourceSha256 !== identity.firstPartySourceSha256 || !/^[a-f0-9]{64}$/.test(policy.firstPartySourceSha256 ?? '')
-      || JSON.stringify(policy.buildTargetFilesSha256) !== JSON.stringify(identity.buildTargetFilesSha256)) throw new Error('Scan scope source, targets or closure changed');
+      || (!observationOnly && (policy.closureSha256 !== identity.closureSha256 || !/^[a-f0-9]{64}$/.test(policy.closureSha256 ?? '')
+        || policy.selectedGraphSha256 !== identity.selectedGraphSha256
+        || policy.firstPartySourceSha256 !== identity.firstPartySourceSha256 || !/^[a-f0-9]{64}$/.test(policy.firstPartySourceSha256 ?? '')
+        || JSON.stringify(policy.buildTargetFilesSha256) !== JSON.stringify(identity.buildTargetFilesSha256)))) throw new Error('Scan scope source, targets or closure changed');
+  validateBoundedFindings(policy);
+  if (observationOnly) return { observationOnly: true };
   const observation = policy.review?.scanObservation;
   if (policy.review?.state !== 'reviewed' || !policy.owner || !policy.review.reviewerRole
       || !/^[a-f0-9]{64}$/.test(policy.review.evidenceSha256 ?? '')
@@ -382,14 +436,14 @@ export function validateScanScope(policy, identity, now = new Date(), receipt) {
       || receipt.scanStep?.name !== SCAN_STEP_NAME || receipt.scanStep.status !== 'completed' || receipt.scanStep.conclusion !== 'success'
       || utcDate(receipt.createdAt) !== policy.observedAt || utcDate(receipt.scanStep.startedAt) !== policy.observedAt
       || utcDate(receipt.scanStep.completedAt) !== policy.observedAt
-      || receipt.scannedScopeSha256 !== scanScopeInputsSha256(policy)
+      || receipt.scannedScopeSha256 !== scanScopeInputsSha256(policy, receiptVersion)
       || receipt.receiptVersion !== receiptVersion || receipt.workflowId !== SCAN_WORKFLOW_ID || receipt.workflowPath !== SCAN_WORKFLOW_PATH
       || receipt.event !== 'push' || !/^[a-f0-9]{64}$/.test(receipt.workflowFileSha256 ?? '')
-      || (receiptVersion === 2 && (receipt.checkRunId !== observation.checkRunId || receipt.scanSummarySha256 !== observation.scanSummarySha256
+      || (receiptVersion === 2 && (receipt.checkRunId !== observation.checkRunId || receipt.scanAnnotationsSha256 !== observation.scanAnnotationsSha256
         || receipt.workflowFileSha256 !== observation.workflowFileSha256 || String(receipt.job?.id) !== observation.checkRunId
         || String(receipt.job?.runId) !== observation.workflowRunId || receipt.job?.headSha !== observation.candidateSha
-        || !Array.isArray(receipt.scanSummary) || receipt.scanSummary.length !== 3
-        || hash(JSON.stringify(receipt.scanSummary)) !== receipt.scanSummarySha256))
+        || !Array.isArray(receipt.scanAnnotations) || receipt.scanAnnotations.length !== 3
+        || hash(JSON.stringify(receipt.scanAnnotations)) !== receipt.scanAnnotationsSha256))
       || receipt.receiptSha256 !== scanObservationReceiptSha256(receipt) || receipt.receiptSha256 !== observation.receiptSha256
       || independentReview?.result !== 'PASS' || independentReview.bindingSha256 !== observation.bindingSha256
       || independentReview.evidenceSha256 !== policy.review.evidenceSha256
@@ -398,27 +452,6 @@ export function validateScanScope(policy, identity, now = new Date(), receipt) {
       || ((independentReview.reviewer === independentReview.author) !== Boolean(independentReview.fallback))) {
     throw new Error('Scan scope requires the trusted successful CI receipt and a review commit bound to that receipt');
   }
-  if (!Array.isArray(policy.findings) || policy.findings.length !== 42) throw new Error('Unexpected bounded scan scope');
-  const keys = new Set();
-  for (const f of policy.findings) {
-    const key = [f.scope, f.kind, f.id, f.module, f.version].join('|');
-    if (!['selected', 'standalone'].includes(f.scope) || !['vulnerability', 'misconfiguration'].includes(f.kind)
-        || !/^(?:CVE-\d{4}-\d+|GHSA-[a-z0-9-]+|DS-\d{4})$/.test(f.id ?? '')
-        || !f.module || !/^v\d/.test(f.version ?? '') || !['HIGH', 'CRITICAL'].includes(f.severity)
-        || !f.reason || !['not-in-production', 'superseded-by-selected-version', 'unused-upstream-development-recipe'].includes(f.disposition)
-        || keys.has(key)) throw new Error('Invalid or duplicate bounded scan finding');
-    keys.add(key);
-  }
-  for (const [id, severity] of PION_DTLS_ADVISORIES) {
-    if (!policy.findings.some(f => f.scope === 'standalone' && f.kind === 'vulnerability'
-        && f.id === id && f.module === PION_DTLS_MODULE && f.version === 'v3.0.3'
-        && f.severity === severity && f.disposition === 'superseded-by-selected-version')) {
-      throw new Error('The reviewed standalone Pion DTLS finding is missing: ' + id);
-    }
-  }
-  if (policy.findings.filter(f => f.scope === 'selected' && f.kind === 'vulnerability').length !== 10
-      || policy.findings.filter(f => f.scope === 'standalone' && f.kind === 'vulnerability').length !== 30
-      || policy.findings.filter(f => f.scope === 'standalone' && f.kind === 'misconfiguration').length !== 2) throw new Error('Unexpected bounded scan finding kinds');
 }
 
 export function verifyScanReport(report, inventory, exitCode, scope, policy, production, selected) {
@@ -625,9 +658,11 @@ function packageOutput(repo, args, env, label) {
   return result.stdout;
 }
 
-async function scanInventories(repo, directory) {
+async function scanInventories(repo, directory, scanMode = 'strict') {
+  if (!['strict', 'observe'].includes(scanMode)) throw new Error('Invalid source scan validation mode');
+  const observationOnly = scanMode === 'observe';
   const policy = JSON.parse(readFileSync(join(repo, 'scripts/torrent-backport-scan-scope.json'), 'utf8'));
-  const trustedReceipt = await loadTrustedScanObservationReceipt(repo, policy);
+  const trustedReceipt = observationOnly ? null : await loadTrustedScanObservationReceipt(repo, policy);
   const baseline = prepare(repo, directory, 'baseline');
   evidence('selected.actual', baseline.actualGraph);
   evidence('selected.original', baseline.originalGraph);
@@ -663,7 +698,7 @@ async function scanInventories(repo, directory) {
   }
   const identity = { sourceManifestSha256: SOURCE_MANIFEST_SHA256, selectedGraphSha256: baseline.graphSha256,
     buildTargetFilesSha256: buildTargetHashes(repo), closureSha256: hash(JSON.stringify(rows)), firstPartySourceSha256: sources.sha256 };
-  validateScanScope(policy, identity, new Date(), trustedReceipt);
+  validateScanScope(policy, identity, new Date(), trustedReceipt, { observationOnly });
   const inventories = { selected, production, standalone };
   for (const scope of ['selected', 'production', 'standalone']) {
     const destination = join(directory, scope); mkdirSync(destination, { mode: 0o700 });
@@ -672,28 +707,33 @@ async function scanInventories(repo, directory) {
     } else writeFileSync(join(destination, 'go.mod'), scannerManifest(inventories[scope], scope), { flag: 'wx', mode: 0o600 });
   }
   baseline.unchanged();
-  const record = { schemaVersion: 2, identity, inventories, rows, firstPartySources: sources.files, sourceManifests: { mod: baseline.initial.sourceMod, sum: baseline.initial.sourceSum },
+  const record = { schemaVersion: 3, scanMode, identity, inventories, rows, firstPartySources: sources.files, sourceManifests: { mod: baseline.initial.sourceMod, sum: baseline.initial.sourceSum },
     policySha256: hash(readFileSync(join(repo, 'scripts/torrent-backport-scan-scope.json'))),
-    scanObservationReceiptSha256: trustedReceipt.receiptSha256,
-    trustedReceiptFingerprint: hash(JSON.stringify(trustedReceipt)), trustedReceipt,
+    scanObservationReceiptSha256: trustedReceipt?.receiptSha256 ?? '',
+    trustedReceiptFingerprint: trustedReceipt ? hash(JSON.stringify(trustedReceipt)) : '', trustedReceipt,
     manifests: Object.fromEntries(Object.keys(inventories).map(scope => [scope, hash(readFileSync(join(directory, scope, 'go.mod')))])) };
   const raw = JSON.stringify(record);
   writeFileSync(join(directory, 'inventory.json'), raw, { flag: 'wx', mode: 0o600 });
   evidence('qualified-scan-inventory', raw);
 }
 
-function checkReport(repo, directory, scope, reportPath, exitCode, stderrPath) {
+function checkReport(repo, directory, scope, reportPath, exitCode, stderrPath, scanMode = 'strict') {
+  if (!['strict', 'observe'].includes(scanMode)) throw new Error('Invalid source scan validation mode');
+  const observationOnly = scanMode === 'observe';
   const record = JSON.parse(readFileSync(join(directory, 'inventory.json'), 'utf8'));
   const policyRaw = readFileSync(join(repo, 'scripts/torrent-backport-scan-scope.json'));
   const policy = JSON.parse(policyRaw);
   const trustedReceipt = record.trustedReceipt;
   verifyUpstream(repo);
-  if (record.schemaVersion !== 2 || hash(JSON.stringify(trustedReceipt)) !== record.trustedReceiptFingerprint
-      || record.scanObservationReceiptSha256 !== trustedReceipt.receiptSha256 || hash(policyRaw) !== record.policySha256
+  if (record.schemaVersion !== 3 || record.scanMode !== scanMode
+      || (observationOnly ? (trustedReceipt !== null || record.trustedReceiptFingerprint !== '' || record.scanObservationReceiptSha256 !== '')
+        : (!trustedReceipt || hash(JSON.stringify(trustedReceipt)) !== record.trustedReceiptFingerprint
+          || record.scanObservationReceiptSha256 !== trustedReceipt.receiptSha256))
+      || hash(policyRaw) !== record.policySha256
       || hash(readFileSync(join(repo, 'go.mod'), 'utf8')) !== record.sourceManifests.mod
       || hash(readFileSync(join(repo, 'go.sum'))) !== record.sourceManifests.sum
       || !record.inventories[scope] || hash(readFileSync(join(directory, scope, 'go.mod'))) !== record.manifests[scope]) throw new Error('Scan inputs changed');
-  validateScanScope(policy, { ...record.identity, buildTargetFilesSha256: buildTargetHashes(repo), firstPartySourceSha256: firstPartySources(repo).sha256 }, new Date(), trustedReceipt);
+  validateScanScope(policy, { ...record.identity, buildTargetFilesSha256: buildTargetHashes(repo), firstPartySourceSha256: firstPartySources(repo).sha256 }, new Date(), trustedReceipt, { observationOnly });
   const stderr = readFileSync(stderrPath, 'utf8');
   if (/(?:^|\s)(?:FATAL|ERROR)(?:\s|$)|"level"\s*:\s*"(?:fatal|error)"/im.test(stderr)) throw new Error('Scanner reported an operational error');
   const result = verifyScanReport(JSON.parse(readFileSync(reportPath, 'utf8')), record.inventories[scope], Number(exitCode), scope, policy, record.inventories.production, record.inventories.selected);
@@ -709,12 +749,12 @@ function run(command, args, cwd, env) {
 }
 
 export async function main(argv) {
-  if (argv[0] === 'scan-inventories' && argv.length === 2) {
-    await scanInventories(repoRoot, resolve(argv[1]));
+  if (argv[0] === 'scan-inventories' && (argv.length === 2 || argv.length === 3)) {
+    await scanInventories(repoRoot, resolve(argv[1]), argv[2] ?? 'strict');
     return;
   }
-  if (argv[0] === 'check-report' && argv.length === 6) {
-    checkReport(repoRoot, resolve(argv[1]), argv[2], resolve(argv[3]), argv[4], resolve(argv[5]));
+  if (argv[0] === 'check-report' && (argv.length === 6 || argv.length === 7)) {
+    checkReport(repoRoot, resolve(argv[1]), argv[2], resolve(argv[3]), argv[4], resolve(argv[5]), argv[6] ?? 'strict');
     return;
   }
   if (argv[0] === 'manifest' && argv.length === 2) {
@@ -723,7 +763,7 @@ export async function main(argv) {
     prepare(repoRoot, directory, 'go');
     return;
   }
-  if (argv[0] !== 'govuln' || argv.length !== 1) throw new Error('usage: torrent-backport-baseline.mjs govuln|manifest DIRECTORY|scan-inventories DIRECTORY|check-report DIRECTORY SCOPE REPORT EXIT STDERR');
+  if (argv[0] !== 'govuln' || argv.length !== 1) throw new Error('usage: torrent-backport-baseline.mjs govuln|manifest DIRECTORY|scan-inventories DIRECTORY [strict|observe]|check-report DIRECTORY SCOPE REPORT EXIT STDERR [strict|observe]');
   const directory = mkdtempSync(join(tmpdir(), 'kpanel-torrent-baseline-'));
   try {
     const baseline = prepare(repoRoot, directory, 'baseline');
