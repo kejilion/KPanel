@@ -535,6 +535,19 @@ test('trusted scan receipt reads public run, job and check-run evidence for the 
     };
     const crossMidnight = await loadTrustedScanObservationReceipt(root, policy, { fetchJson: crossMidnightFetch, environment: {} });
     assert.equal(crossMidnight.scanStep.completedAt, date + 'T00:00:26Z');
+    const crossMidnightPolicy = structuredClone(policy);
+    crossMidnightPolicy.review.scanObservation.receiptSha256 = crossMidnight.receiptSha256;
+    crossMidnightPolicy.review.scanObservation.bindingSha256 = scanScopeObservationBindingSha256(crossMidnightPolicy, scopeIdentity(crossMidnightPolicy));
+    crossMidnight.independentReview.bindingSha256 = crossMidnightPolicy.review.scanObservation.bindingSha256;
+    assert.doesNotThrow(() => validateScope(crossMidnightPolicy, scopeIdentity(crossMidnightPolicy), new Date(date + 'T12:00:00Z'), crossMidnight));
+    const invalidOrderReceipt = structuredClone(crossMidnight);
+    invalidOrderReceipt.scanStep.completedAt = date + 'T00:00:01Z';
+    invalidOrderReceipt.receiptSha256 = scanObservationReceiptSha256(invalidOrderReceipt);
+    const invalidOrderPolicy = structuredClone(crossMidnightPolicy);
+    invalidOrderPolicy.review.scanObservation.receiptSha256 = invalidOrderReceipt.receiptSha256;
+    invalidOrderPolicy.review.scanObservation.bindingSha256 = scanScopeObservationBindingSha256(invalidOrderPolicy, scopeIdentity(invalidOrderPolicy));
+    invalidOrderReceipt.independentReview.bindingSha256 = invalidOrderPolicy.review.scanObservation.bindingSha256;
+    assert.throws(() => validateScope(invalidOrderPolicy, scopeIdentity(invalidOrderPolicy), new Date(date + 'T12:00:00Z'), invalidOrderReceipt), /trusted successful CI receipt/);
     await assert.rejects(() => loadTrustedScanObservationReceipt(root, policy, { fetchJson: async url => {
       const result = await crossMidnightFetch(url);
       return url.endsWith('/actions/runs/' + observation.workflowRunId)

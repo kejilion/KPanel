@@ -191,6 +191,12 @@ function utcDate(value) {
   return new Date(value).toISOString().slice(0, 10);
 }
 
+function trustedScanTimeOrderValid(createdAt, startedAt, completedAt, observedAt) {
+  const created = Date.parse(createdAt ?? ''), started = Date.parse(startedAt ?? ''), completed = Date.parse(completedAt ?? '');
+  return Boolean(utcDate(createdAt) && utcDate(startedAt) && utcDate(completedAt))
+    && created <= started && started <= completed && utcDate(completedAt) === observedAt;
+}
+
 export function trustedIndependentReview(repo, candidateSha, policy) {
   execFileSync('git', ['merge-base', '--is-ancestor', candidateSha, 'HEAD'], { cwd: repo, stdio: 'ignore' });
   const commits = execFileSync('git', ['rev-list', `${candidateSha}..HEAD`], { cwd: repo, encoding: 'utf8' }).trim().split(/\r?\n/).filter(Boolean);
@@ -510,18 +516,13 @@ export async function loadTrustedScanObservationReceipt(repo, policy, { fetchJso
     scannedScopeSha256,
     workflowFileSha256,
   };
-  const runCreatedAt = Date.parse(run.created_at ?? '');
-  const scanStartedAt = Date.parse(step?.started_at ?? '');
-  const scanCompletedAt = Date.parse(step?.completed_at ?? '');
   const invalidCommonRun = run.id !== Number(observation.workflowRunId)
       || !Number.isInteger(run.run_attempt) || run.run_attempt < 1
       || run.status !== 'completed' || run.conclusion !== 'success'
       || jobsPayload.total_count !== jobsPayload.jobs?.length
       || job?.run_id !== run.id || job?.status !== 'completed' || job?.conclusion !== 'success'
       || step?.status !== 'completed' || step?.conclusion !== 'success'
-      || !utcDate(run.created_at) || !utcDate(step?.started_at) || !utcDate(step?.completed_at)
-      || runCreatedAt > scanStartedAt || scanStartedAt > scanCompletedAt
-      || utcDate(step.completed_at) !== policy.observedAt;
+      || !trustedScanTimeOrderValid(run.created_at, step?.started_at, step?.completed_at, policy.observedAt);
   if (invalidCommonRun) {
     throw new Error('Trusted GitHub scan receipt does not prove a successful exact-scope scan on the reviewed completion UTC date with valid chronology');
   }
@@ -604,8 +605,7 @@ export function validateScanScope(policy, identity, now = new Date(), receipt, {
       || receipt.status !== 'completed' || receipt.conclusion !== 'success' || receipt.candidateSha !== observation.candidateSha
       || receipt.job?.name !== expectedJobName || receipt.job.status !== 'completed' || receipt.job.conclusion !== 'success'
       || receipt.scanStep?.name !== expectedStepName || receipt.scanStep.status !== 'completed' || receipt.scanStep.conclusion !== 'success'
-      || utcDate(receipt.createdAt) !== policy.observedAt || utcDate(receipt.scanStep.startedAt) !== policy.observedAt
-      || utcDate(receipt.scanStep.completedAt) !== policy.observedAt
+      || !trustedScanTimeOrderValid(receipt.createdAt, receipt.scanStep.startedAt, receipt.scanStep.completedAt, policy.observedAt)
       || receipt.scannedScopeSha256 !== scanScopeInputsSha256(policy, receiptVersion)
       || receipt.receiptVersion !== receiptVersion || receipt.workflowPath !== expectedWorkflowPath
       || (receiptVersion === 1 && (receipt.workflowId !== SCAN_WORKFLOW_ID || receipt.event !== 'push'))
