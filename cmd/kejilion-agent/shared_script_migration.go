@@ -60,10 +60,13 @@ func (m *sharedScriptMigration) Run(ctx context.Context) {
 }
 
 func migrateSharedScript(ctx context.Context) error {
+	if err := validateSharedScriptCommandPaths(); err != nil {
+		return fmt.Errorf("migrate packaged shared script: %w", err)
+	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, "/bin/bash", "-c", sharedScriptMigrationCommand)
-	command.Env = []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C.UTF-8"}
+	command.Env = []string{"PATH=/usr/local/bin:/usr/bin:/bin", "LANG=C.UTF-8"}
 	if _, err := command.Output(); err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
