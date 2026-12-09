@@ -110,6 +110,30 @@ func TestSharedScriptMigrationLegacyRootfs(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	usr, err := os.Stat("/usr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod("/usr", 0775); err != nil {
+		t.Fatal(err)
+	}
+	err = migrateSharedScript(ctx)
+	unsafeMode, statErr := os.Stat("/usr")
+	if restoreErr := os.Chmod("/usr", usr.Mode()); restoreErr != nil {
+		t.Fatal(restoreErr)
+	}
+	if err == nil || !strings.Contains(err.Error(), "/usr: mode 775 allows group or other users to write") {
+		t.Fatalf("migration did not report the blocking path and mode: %v", err)
+	}
+	if statErr != nil || unsafeMode.Mode().Perm() != 0775 {
+		t.Fatal("migration changed the host directory permissions")
+	}
+	for path, want := range map[string]string{app + "/bin/kejilion.sh": next, "/usr/local/bin/k": old} {
+		got, err := os.ReadFile(path)
+		if err != nil || string(got) != want {
+			t.Fatalf("rejected migration changed %s: %v", path, err)
+		}
+	}
 	lock := exec.CommandContext(ctx, "/bin/bash", "-c", "exec 9>/run/lock/kejilion-kpanel-lifecycle.lock; flock -x 9; printf locked; read -r release")
 	input, _ := lock.StdinPipe()
 	output, _ := lock.StdoutPipe()
