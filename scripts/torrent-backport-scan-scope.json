@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "observedAt": "2026-11-22",
-  "expiresAt": "2026-12-06",
+  "observedAt": "2026-12-09",
+  "expiresAt": "2026-12-23",
   "owner": "KPanel release maintainers",
   "sourceManifestSha256": "d71dfdf7706b65bcc97fde40b8c44081164bb525be11c12d01a30f500e9a6965",
   "sourceManifestEncoding": "SHA256 of UTF-8 MODULE@VERSION followed by a space and the Go h1 module content checksum; go mod verify checks the downloaded archive and extracted module.",
@@ -12,8 +12,8 @@
     "scripts/build-mcp-clients.sh": "29b0e82668f585aa46d10432912e1050954430cfac6a0550dd408d728979e113",
     "Makefile": "f651d8ce2f10adc487118e1ccb476615347661922a8c8ef529f1b8013da5d53e"
   },
-  "closureSha256": "d6bd734edfc4e38fccc405b3f9505a34e611c851197a98e5936fa9719541e20b",
-  "firstPartySourceSha256": "938f1a7b32d062bc150193116f0458acd9a61bcebf68ccf25ffe4ad06f340849",
+  "closureSha256": "50cb60c47516ec9992b38578d3f3ef0ba93ff736035bb94a75bcf39a0ac99486",
+  "firstPartySourceSha256": "01cb5bdac4c7c5894ac6965b245a0453a7c6bfe21d4ab9f98f48bfd801899ed6",
   "buildTargetHashEncoding": "UTF-8 with LF line endings",
   "closureEncoding": "SHA256 of JSON.stringify of ordered OS/architecture rows; packages sorted by import path; path, module and selected version; stdlib go1.27.4; main-module packages additionally bind relative sourceDirectory and sorted actual GoFiles.",
   "firstPartySourceEncoding": "SHA256 of JSON.stringify of all cmd/internal Go source path and SHA256 pairs sorted by relative path; contents normalized to UTF-8 LF. All actual main-module production GoFiles must be covered. Generated .pb.go and .proto files or symlinks require a new review.",
@@ -202,7 +202,9 @@
     "rc130Rc9IdentitySummary": "Release-owner derived source identity binding for v1.30.0-rc.9: exact candidate changes only internal/version/version.go literal from rc.8-dev to rc.9-dev; repository firstPartySources helper recomputed 1310 Go files. Source manifest, selected graph, closure and build-target fields remain at the reviewed RC8 values. Local Go 1.27.3 inventory is unavailable, so exact-candidate CI must revalidate all six production closures and scanners; this receipt proves only source-file hash binding and does not imply scanner, CI, L3 or publication success.",
     "rc130Rc9IdentityEvidenceSha256": "0b2e495c6f200b8a11387c42b31fc5623453c0fe3d71a48f26bb81e42a2c3eb5",
     "scanObservation20261122EvidenceSha256": "70b057b832ae831b0cdd7521ba089badf743a882ea13abc0cca827c3f63ec8ba",
-    "scanObservation20261122Summary": "Fresh Go 1.27.4 collection on approved main 5bd45a24 re-observed matching actual/original closures for all six production targets (683/682/239/238/342/341 packages), 1344 first-party source files and unchanged source/build/module identities. Pinned Trivy 0.74.0 with a new task-private database updated 2026-11-22 scanned complete production/selected/standalone inventories (113/473/147 modules; actual exit 0/1/1), retaining exactly the existing 38 findings and dispositions. Excluded modules remain outside production; superseded selected versions meet the fresh report fixed versions. Full-source secret and vulnerability/misconfiguration scans both exit 0. Original Nov6-Nov20 policy and expected expired-policy failure are preserved in raw evidence. This is a present-day machine observation, not independent review, CI, L3, image-scan or publication approval. Independent release review and canonical exact-candidate hosted gates remain required. The new fixed observation window is [2026-11-22,2026-12-06) UTC; no finding, scanner pin, threshold, scope or identity is relaxed."
+    "scanObservation20261122Summary": "Fresh Go 1.27.4 collection on approved main 5bd45a24 re-observed matching actual/original closures for all six production targets (683/682/239/238/342/341 packages), 1344 first-party source files and unchanged source/build/module identities. Pinned Trivy 0.74.0 with a new task-private database updated 2026-11-22 scanned complete production/selected/standalone inventories (113/473/147 modules; actual exit 0/1/1), retaining exactly the existing 38 findings and dispositions. Excluded modules remain outside production; superseded selected versions meet the fresh report fixed versions. Full-source secret and vulnerability/misconfiguration scans both exit 0. Original Nov6-Nov20 policy and expected expired-policy failure are preserved in raw evidence. This is a present-day machine observation, not independent review, CI, L3, image-scan or publication approval. Independent release review and canonical exact-candidate hosted gates remain required. The new fixed observation window is [2026-11-22,2026-12-06) UTC; no finding, scanner pin, threshold, scope or identity is relaxed.",
+    "rc1312IdentityRebindEvidenceSha256": "7acd31aaa6b616f7f3641968a8a8345e31aa52ad6ac6ff05769d0e596e248a15",
+    "rc1312IdentityRebindSummary": "Candidate-source identity qualification for v1.31.2-rc.1: the repository’s canonical scan-inventories helper completed successfully on Go 1.27.4 after rebinding the expired policy. It reproduced all six actual/original production closures and the exact source/closure hashes below: 1,357 first-party Go files; closure package counts 684/683/239/238/343/342; inventories of 114 production, 474 selected and 147 standalone modules. Module manifests, selected graph and build-target hashes remain unchanged; only first-party source and production closure identities were rebound. Candidate commits carry independent security-review trailers. The prior 42 finding IDs/dispositions remain provisional until fresh pinned Trivy reports run in exact-candidate CI; no scanner, L2, L3, image-scan or publication result is implied."
   },
   "findings": [
     {
