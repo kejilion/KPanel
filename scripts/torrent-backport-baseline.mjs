@@ -7,6 +7,7 @@ import { appendFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdi
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
 
 const MODULE = 'github.com/anacrolix/torrent';
 const VERSION = 'v1.61.1-0.20260911233437-76452a2c8a2f';
@@ -362,7 +363,13 @@ export function normalizeScanAnnotations(annotations, policy, identity, expected
     const value = annotation.message;
     const bytes = Buffer.from(value, 'base64');
     if (bytes.toString('base64') !== value) throw new Error('Invalid source scan annotation encoding');
-    const record = JSON.parse(bytes.toString('utf8'));
+    let decoded = bytes;
+    if (bytes[0] === 0) {
+      try { decoded = inflateRawSync(bytes.subarray(1), { maxOutputLength: 60 * 1024 }); }
+      catch { throw new Error('Invalid compressed source scan annotation encoding'); }
+    }
+    if (decoded.length > 60 * 1024) throw new Error('Source scan annotation payload exceeds the safe size limit');
+    const record = JSON.parse(decoded.toString('utf8'));
     if (annotation.title !== SCAN_ANNOTATION_PREFIX + record.scope) throw new Error('Source scan annotation title does not match its scope');
     if (record.schemaVersion !== 1 || record.scanScopeInputsSha256 !== scanScopeInputsSha256(policy)
         || JSON.stringify(record.identity) !== JSON.stringify(identity)) throw new Error('Source scan summary is bound to a different policy or identity');
@@ -404,7 +411,8 @@ export function appendScanSummary(record) {
   if (!relativePath || relativePath.startsWith('..')) throw new Error('Refusing an unsafe GitHub step summary path');
   const stat = lstatSync(path);
   if (stat.isSymbolicLink() || !stat.isFile()) throw new Error('Refusing an unsafe GitHub step summary path');
-  const encoded = Buffer.from(JSON.stringify(record), 'utf8').toString('base64');
+  const summary = Buffer.from(JSON.stringify(record), 'utf8');
+  const encoded = summary.toString('base64');
   if (Buffer.byteLength(encoded) > 60 * 1024) throw new Error('Source scan annotation exceeds the safe GitHub message size');
   appendFileSync(path, `<!-- ${SCAN_SUMMARY_MARKER} ${encoded} -->\n`, 'utf8');
   if (process.env.KPANEL_SCAN_TRUSTED_CONTROL_SHA !== record.controlSha) return;
@@ -421,7 +429,12 @@ export function appendScanSummary(record) {
     outputStat = lstatSync(outputPath);
   }
   if (outputStat.isSymbolicLink() || !outputStat.isFile()) throw new Error('Refusing an unsafe trusted scan annotation output file');
-  appendFileSync(outputPath, `::notice file=scripts/torrent-backport-baseline.mjs,line=1,title=${title}::${encoded}\n`, 'utf8');
+  const annotationBytes = Buffer.concat([Buffer.from([0]), deflateRawSync(summary)]);
+  if (!inflateRawSync(annotationBytes.subarray(1), { maxOutputLength: 60 * 1024 }).equals(summary)) throw new Error('Source scan annotation compression did not round-trip');
+  // shortcut: GitHub truncates check-run messages at 4096 bytes; move larger summaries to a workflow artifact.
+  const annotation = annotationBytes.toString('base64');
+  if (Buffer.byteLength(annotation) > 4096) throw new Error('Compressed source scan annotation exceeds GitHub\'s 4096-byte message limit');
+  appendFileSync(outputPath, `::notice file=scripts/torrent-backport-baseline.mjs,line=1,title=${title}::${annotation}\n`, 'utf8');
 }
 
 async function githubCheckRunAnnotations(api, checkRunId, fetchJson) {
