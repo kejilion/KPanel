@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { runPlan } from '../run-source-checks.mjs';
 import { resolveBash } from '../run-repo-bash.mjs';
-import { appendScanSummary, baselineMod, firstPartySources, loadTrustedScanObservationReceipt, moduleEnvironment, normalizeScanAnnotations, parseModuleJSON, productionClosure, productionTargets, scanObservationReceiptSha256, scanScopeInputsSha256, scanScopeObservationBindingSha256, scannerManifest, trustedIndependentReview, validateBackport, validateScanScope, verifyModuleDeclarations, verifyModuleGraphs, verifyScanReport } from '../torrent-backport-baseline.mjs';
+import { appendScanSummary, assertScanCheckoutClean, baselineMod, firstPartySources, loadTrustedScanObservationReceipt, moduleEnvironment, normalizeScanAnnotations, parseModuleJSON, productionClosure, productionTargets, scanObservationReceiptSha256, scanScopeInputsSha256, scanScopeObservationBindingSha256, scannerManifest, trustedIndependentReview, validateBackport, validateScanScope, verifyModuleDeclarations, verifyModuleGraphs, verifyScanReport } from '../torrent-backport-baseline.mjs';
 
 const repo = resolve(import.meta.dirname, '../..');
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -348,10 +348,50 @@ test('independent review must point to the committed report whose bytes match th
     mkdirSync(join(root, '.governance', 'review-evidence'), { recursive: true });
     writeFileSync(evidencePath, report);
     git(['add', '.']);
-    git(['commit', '-m', 'Record independent review', '-m', 'Independent-Review: reviewer=codex author=codex result=PASS fallback=provider-unavailable detail=Claude CLI unauthenticated', '-m', `Scan-Scope-Review-Binding: sha256=${bindingSha256} evidence=${evidenceSha256}`]);
+    git(['commit', '-m', 'Record independent review', '-m', `Independent-Review: reviewer=codex author=codex result=PASS fallback=provider-unavailable detail=Claude CLI unauthenticated\nScan-Scope-Review-Binding: sha256=${bindingSha256} evidence=${evidenceSha256}`]);
     const policy = { review: { evidenceSha256, scanObservation: { bindingSha256 } } };
     assert.equal(trustedIndependentReview(root, candidateSha, policy).evidenceSha256, evidenceSha256);
     assert.throws(() => trustedIndependentReview(root, candidateSha, { review: { evidenceSha256: '0'.repeat(64), scanObservation: { bindingSha256 } } }));
+  } finally { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
+});
+
+test('independent review trailers must be unique and present in the report commit', () => {
+  const root = mkdtempSync(join(tmpdir(), 'kpanel-review-trailer-'));
+  try {
+    const git = (args, options = {}) => execFileSync('git', args, { cwd: root, encoding: 'utf8', ...options }).trim();
+    git(['init', '-b', 'main']);
+    git(['config', 'user.name', 'Review Fixture']); git(['config', 'user.email', 'review-fixture@example.invalid']);
+    writeFileSync(join(root, 'candidate.txt'), 'candidate\n');
+    git(['add', '.']); git(['commit', '-m', 'candidate']);
+    const candidateSha = git(['rev-parse', 'HEAD']);
+    const report = Buffer.from('Independent read-only review report\n');
+    const evidenceSha256 = createHash('sha256').update(report).digest('hex');
+    const bindingSha256 = 'd'.repeat(64);
+    const reviewTrailer = 'Independent-Review: reviewer=codex author=codex result=PASS fallback=provider-unavailable detail=Claude CLI unauthenticated';
+    const bindingTrailer = `Scan-Scope-Review-Binding: sha256=${bindingSha256} evidence=${evidenceSha256}`;
+    git(['commit', '--allow-empty', '-m', `Claim review before report\n${reviewTrailer}\n${bindingTrailer}`]);
+    const evidencePath = join(root, '.governance', 'review-evidence', evidenceSha256 + '.md');
+    mkdirSync(join(root, '.governance', 'review-evidence'), { recursive: true });
+    writeFileSync(evidencePath, report);
+    git(['add', '.']); git(['commit', '-m', 'Add report after review claim']);
+    const policy = { review: { evidenceSha256, scanObservation: { bindingSha256 } } };
+    assert.throws(() => trustedIndependentReview(root, candidateSha, policy), /no independent review commit/);
+    git(['commit', '--allow-empty', '-m', `Duplicate review\n${reviewTrailer}\n${reviewTrailer}\n${bindingTrailer}`]);
+    assert.throws(() => trustedIndependentReview(root, candidateSha, policy), /no independent review commit/);
+  } finally { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
+});
+
+test('trusted scan checkout rejects go mod download changes', () => {
+  const root = mkdtempSync(join(tmpdir(), 'kpanel-trusted-checkout-'));
+  try {
+    const git = (args, options = {}) => execFileSync('git', args, { cwd: root, encoding: 'utf8', ...options }).trim();
+    git(['init', '-b', 'main']);
+    git(['config', 'user.name', 'Scan Fixture']); git(['config', 'user.email', 'scan-fixture@example.invalid']);
+    writeFileSync(join(root, 'go.mod'), 'module example.invalid/panel\n');
+    git(['add', '.']); git(['commit', '-m', 'candidate']);
+    assert.doesNotThrow(() => assertScanCheckoutClean(root));
+    writeFileSync(join(root, 'go.sum'), 'example.invalid/module v1.0.0 h1:fixture\n');
+    assert.throws(() => assertScanCheckoutClean(root), /uncommitted changes/);
   } finally { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
 });
 
@@ -394,7 +434,7 @@ test('trusted scan receipt reads public run, job and check-run evidence for the 
     mkdirSync(join(root, '.governance', 'review-evidence'), { recursive: true });
     writeFileSync(evidencePath, report);
     git(['add', '.']);
-    git(['commit', '-m', 'Record independent review', '-m', 'Independent-Review: reviewer=codex author=codex result=PASS fallback=provider-unavailable detail=Claude CLI unauthenticated', '-m', `Scan-Scope-Review-Binding: sha256=${observation.bindingSha256} evidence=${policy.review.evidenceSha256}`]);
+    git(['commit', '-m', 'Record independent review', '-m', `Independent-Review: reviewer=codex author=codex result=PASS fallback=provider-unavailable detail=Claude CLI unauthenticated\nScan-Scope-Review-Binding: sha256=${observation.bindingSha256} evidence=${policy.review.evidenceSha256}`]);
     const runId = Number(observation.workflowRunId), date = policy.observedAt;
     const responses = {
       run: { id: runId, workflow_id: 987654321, name: 'Trusted source scan', path: '.github/workflows/scan-observation.yml', event: 'workflow_run', head_branch: 'main', status: 'completed', conclusion: 'success', head_sha: observation.controlSha, created_at: `${date}T03:49:45Z`, run_attempt: 1 },

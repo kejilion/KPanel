@@ -193,23 +193,33 @@ function utcDate(value) {
 
 export function trustedIndependentReview(repo, candidateSha, policy) {
   execFileSync('git', ['merge-base', '--is-ancestor', candidateSha, 'HEAD'], { cwd: repo, stdio: 'ignore' });
-  const log = execFileSync('git', ['log', '--format=%H%x1f%B%x1e', `${candidateSha}..HEAD`], { cwd: repo, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 });
+  const commits = execFileSync('git', ['rev-list', `${candidateSha}..HEAD`], { cwd: repo, encoding: 'utf8' }).trim().split(/\r?\n/).filter(Boolean);
   const expectedBinding = policy.review?.scanObservation?.bindingSha256;
   const expectedEvidence = policy.review?.evidenceSha256;
-  for (const entry of log.split('\x1e').filter(Boolean)) {
-    const separator = entry.indexOf('\x1f');
-    if (separator < 0) continue;
-    const [commitSha, message] = [entry.slice(0, separator).trim(), entry.slice(separator + 1)];
-    const review = message.match(/^Independent-Review: reviewer=(claude|codex|gemini|qwen|deepseek|copilot) author=(claude|codex|gemini|qwen|deepseek|copilot) result=PASS(?: fallback=(provider-unavailable|provider-failed))?(?: detail=[^\r\n]+)?$/m);
-    const binding = message.match(/^Scan-Scope-Review-Binding: sha256=([a-f0-9]{64}) evidence=([a-f0-9]{64})$/m);
+  for (const commitSha of commits) {
+    const message = execFileSync('git', ['show', '-s', '--format=%B', commitSha], { cwd: repo, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 });
+    const trailers = execFileSync('git', ['interpret-trailers', '--parse'], { cwd: repo, encoding: 'utf8', input: message })
+      .split(/\r?\n/).filter(Boolean);
+    const reviewTrailers = trailers.filter(line => line.startsWith('Independent-Review:'));
+    const bindingTrailers = trailers.filter(line => line.startsWith('Scan-Scope-Review-Binding:'));
+    if (reviewTrailers.length !== 1 || bindingTrailers.length !== 1) continue;
+    const review = reviewTrailers[0].match(/^Independent-Review: reviewer=(claude|codex|gemini|qwen|deepseek|copilot) author=(claude|codex|gemini|qwen|deepseek|copilot) result=PASS(?: fallback=(provider-unavailable|provider-failed))?(?: detail=[^\r\n]+)?$/);
+    const binding = bindingTrailers[0].match(/^Scan-Scope-Review-Binding: sha256=([a-f0-9]{64}) evidence=([a-f0-9]{64})$/);
     if (!review || !binding || binding[1] !== expectedBinding || binding[2] !== expectedEvidence) continue;
     if ((review[1] === review[2]) !== Boolean(review[3])) continue;
     const evidencePath = `.governance/review-evidence/${expectedEvidence}.md`;
-    const evidence = execFileSync('git', ['show', `HEAD:${evidencePath}`], { cwd: repo, maxBuffer: 4 * 1024 * 1024 });
-    if (hash(evidence) !== expectedEvidence || !evidence.length) throw new Error('Independent review evidence does not match its committed SHA-256 file');
+    let evidence;
+    try { evidence = execFileSync('git', ['cat-file', 'blob', `${commitSha}:${evidencePath}`], { cwd: repo, maxBuffer: 4 * 1024 * 1024 }); }
+    catch { continue; }
+    if (hash(evidence) !== expectedEvidence || !evidence.length) continue;
     return { commitSha, reviewer: review[1], author: review[2], result: 'PASS', fallback: review[3] ?? '', bindingSha256: binding[1], evidenceSha256: binding[2] };
   }
   throw new Error('Scan scope has no independent review commit bound to the exact CI observation');
+}
+
+export function assertScanCheckoutClean(repo) {
+  const changes = execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: repo, encoding: 'utf8' });
+  if (changes) throw new Error('Trusted source scan candidate checkout has uncommitted changes');
 }
 
 async function githubJson(url) {
@@ -239,6 +249,9 @@ function trustedScanWorkflowSha256(repo, candidateSha, receiptVersion, controlSh
   if (receiptVersion === 2) {
     const candidateCheckout = source.slice(source.indexOf('      - name: Check out candidate\n'), source.indexOf('\n      - ', source.indexOf('      - name: Check out candidate\n') + 1));
     const controlCheckout = source.slice(source.indexOf('      - name: Check out trusted control\n'), source.indexOf('\n      - ', source.indexOf('      - name: Check out trusted control\n') + 1));
+    const graphStart = source.indexOf('      - name: Fetch the candidate Go module graph\n');
+    const graphEnd = source.indexOf('\n      - ', graphStart + 1);
+    const graphStep = graphStart < 0 ? '' : source.slice(graphStart, graphEnd < 0 ? undefined : graphEnd);
     const scanStart = source.indexOf(`      - name: ${TRUSTED_SCAN_STEP_NAME}\n`);
     const scanEnd = source.indexOf('\n      - ', scanStart + 1);
     const scanStep = scanStart < 0 ? '' : source.slice(scanStart, scanEnd < 0 ? undefined : scanEnd);
@@ -254,6 +267,12 @@ function trustedScanWorkflowSha256(repo, candidateSha, receiptVersion, controlSh
         || !candidateCheckout.includes('path: candidate')
         || !controlCheckout.includes('ref: ${{ github.sha }}')
         || !controlCheckout.includes('path: control')
+        || !graphStep.includes('working-directory: candidate')
+        || !graphStep.includes('KPANEL_SCAN_CANDIDATE_SHA: ${{ github.event.workflow_run.head_sha }}')
+        || !/^        run: \|$/m.test(graphStep)
+        || graphStep.indexOf('go mod download') < 0
+        || graphStep.indexOf('git rev-parse --verify HEAD') < graphStep.indexOf('go mod download')
+        || graphStep.indexOf('git status --porcelain --untracked-files=all') < graphStep.indexOf('git rev-parse --verify HEAD')
         || !scanStep.includes('working-directory: control')
         || !scanStep.includes('KPANEL_SCAN_TARGET_ROOT: ${{ github.workspace }}/candidate')
         || !scanStep.includes('KPANEL_SCAN_CANDIDATE_SHA: ${{ github.event.workflow_run.head_sha }}')
@@ -774,6 +793,7 @@ function assertTrustedScanCheckout(candidateRepo) {
   if (checkedOutControl !== controlSha || checkedOutCandidate !== candidateSha) {
     throw new Error('Trusted source scan checkouts do not match the main control and exact candidate SHAs');
   }
+  assertScanCheckoutClean(candidateRepo);
 }
 
 function packageOutput(repo, args, env, label) {

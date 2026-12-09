@@ -45,7 +45,12 @@ jobs:
           node-version: "26.13.1"
       - name: Fetch the candidate Go module graph
         working-directory: candidate
-        run: go mod download
+        env:
+          KPANEL_SCAN_CANDIDATE_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          go mod download
+          test "$(git rev-parse --verify HEAD)" = "$KPANEL_SCAN_CANDIDATE_SHA"
+          test -z "$(git status --porcelain --untracked-files=all)"
       - name: Run trusted source scan
         working-directory: control
         env:
