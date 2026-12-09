@@ -153,7 +153,7 @@ releaseTrain：1.31.2
 <!-- kpanel-release-metrics:end -->
 
 <!-- kpanel-release-process-metrics:start -->
-- 已记录发布流程异常或无效证据拦截次数：1
+- 已记录发布流程异常或无效证据拦截次数：2
 - 其中生产写操作开始后异常次数：0
 <!-- kpanel-release-process-metrics:end -->
 
@@ -168,6 +168,15 @@ releaseTrain：1.31.2
     "impact": "主线 CI 首次 attempt 被仓库门禁拦截，要求同 SHA release 分支 CI 先成功；没有影响公开产物、稳定通道或生产。",
     "recoveryEvidence": "release 分支 CI run 48277030015 成功后，main CI run 48276379144 attempt 2 对同一 SHA 成功；完整 Publish preview run 48294332581 成功。",
     "permanentAction": "后续按候选 CI、主线 CI、Release 的顺序执行，并在触发主线 CI 前核对同 SHA 候选通过记录；责任人为 KPanel 发布负责人，下次 RC 发布前复核。",
+    "historicalReleases": []
+  },
+  {
+    "fingerprint": "candidate-ci/change-aware-verification/stale-business-context",
+    "position": "before-production-write",
+    "count": 1,
+    "impact": "验收记录专用候选 CI run 48311507039 在 change-aware verification 阶段被业务上下文新鲜度门禁拦截；Windows 检查通过，已公开 Release 与生产未受影响。",
+    "recoveryEvidence": "失败日志报告 commits=50>=50；canonical review 在 commit 2bde51c539fa2fdd6a5002371281ae11a3a3c70d 刷新，随后 freshness checker 通过，baseline=f8639c6、commits=2、releases=0；产品 Release run 48294332581 保持 success。",
+    "permanentAction": "每次推送治理/验收候选前运行 node scripts/check-business-context-freshness.mjs；达到阈值时先刷新 canonical review 再推送。责任人为 KPanel 发布负责人，下次 RC 候选推送前复核。",
     "historicalReleases": []
   }
 ]
