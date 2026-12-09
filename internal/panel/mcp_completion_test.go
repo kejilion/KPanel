@@ -353,16 +353,66 @@ func TestMCPFileOperationsRejectEmptyAndEscapingDestinations(t *testing.T) {
 			}
 		})
 	}
-	broadPolicy, _ := managedPolicy([]string{"files"}, true, false, []string{"/home/docker", "/etc"})
-	for _, target := range []string{"/etc", "/home/docker"} {
+	broadPolicy, _ := managedPolicy([]string{"files"}, true, false, []string{"/home", "/etc", "/var"})
+	for _, target := range []string{"/etc", "/home/docker", "/home/alice"} {
 		body, _ := json.Marshal(contract.FileActionRequest{
 			Action:                  "extract",
-			Sources:                 []string{target + "/bundle.zip"},
+			Sources:                 []string{"/home/web/bundle.zip"},
 			Target:                  target,
 			ExpectedResourceVersion: version,
 		})
 		if _, err := catalog["host_file_action"].prepare(body, broadPolicy); err == nil {
 			t.Fatalf("extract into ancestor of protected paths accepted: %s", target)
 		}
+	}
+	multiExtractCases := []contract.FileActionRequest{
+		{
+			Action:                   "extract",
+			Sources:                  []string{"/home/web/.ssh.zip", "/home/web/b.zip"},
+			Target:                   "/home/web",
+			Name:                     "safe",
+			ExpectedResourceVersions: map[string]string{"/home/web/.ssh.zip": version, "/home/web/b.zip": version},
+		},
+		{
+			Action:                   "extract",
+			Sources:                  []string{"/home/web/.ssh.zip", "/home/web/b.zip"},
+			Target:                   "/home/web",
+			ExpectedResourceVersions: map[string]string{"/home/web/.ssh.zip": version, "/home/web/b.zip": version},
+		},
+		{
+			Action:                   "extract",
+			Sources:                  []string{"/etc/cron.d.zip", "/etc/b.zip"},
+			Target:                   "/etc",
+			ExpectedResourceVersions: map[string]string{"/etc/cron.d.zip": version, "/etc/b.zip": version},
+		},
+	}
+	for i, req := range multiExtractCases {
+		body, _ := json.Marshal(req)
+		if _, err := catalog["host_file_action"].prepare(body, broadPolicy); err == nil {
+			t.Fatalf("unsafe multi-source extract case %d accepted", i)
+		}
+	}
+	for _, action := range []string{"copy", "move", "rename", "trash", "chmod", "compress"} {
+		for _, source := range []string{"/etc", "/var/spool", "/home/docker", "/home/alice"} {
+			body, _ := json.Marshal(contract.FileActionRequest{
+				Action:                   action,
+				Sources:                  []string{source},
+				Target:                   "/home/web/out",
+				ExpectedResourceVersion:  version,
+				ExpectedResourceVersions: map[string]string{source: version},
+			})
+			if _, err := catalog["host_file_action"].prepare(body, broadPolicy); err == nil {
+				t.Fatalf("host_file_action %s on protected ancestor %s accepted", action, source)
+			}
+		}
+	}
+	mergeDestBody, _ := json.Marshal(contract.FileActionRequest{
+		Action:                   "copy",
+		Sources:                  []string{"/home/web/docker"},
+		Target:                   "/home",
+		ExpectedResourceVersions: map[string]string{"/home/web/docker": version},
+	})
+	if _, err := catalog["host_file_action"].prepare(mergeDestBody, broadPolicy); err == nil {
+		t.Fatal("copy onto protected ancestor /home/docker accepted")
 	}
 }

@@ -384,6 +384,7 @@ func (s *Store) Apply(ctx context.Context, batch sitetraffic.Batch) error {
 		return err
 	}
 	checkedCapacity := false
+	overCapacity := false
 	if !s.capacityChecked || len(batch.Records) > 0 {
 		checkedCapacity = true
 		var used, free int
@@ -398,6 +399,7 @@ func (s *Store) Apply(ctx context.Context, batch sitetraffic.Batch) error {
 			return err
 		}
 		if used-free > 24576 || rowCount > 400000 {
+			overCapacity = true
 			var first int64
 			if err = tx.QueryRowContext(ctx, "SELECT COALESCE(MIN(hour),?) FROM traffic", now).Scan(&first); err != nil {
 				return err
@@ -466,7 +468,7 @@ func (s *Store) Apply(ctx context.Context, batch sitetraffic.Batch) error {
 		return err
 	}
 	if checkedCapacity {
-		s.capacityChecked = true
+		s.capacityChecked = !overCapacity
 	}
 	return nil
 }

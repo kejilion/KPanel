@@ -502,10 +502,10 @@ func (c *Collector) connectionCount(name string) int {
 	}
 	defer file.Close()
 	var (
-		buf           [32 << 10]byte
-		lines         int
-		lineHasNonWS  bool
-		anyNonWS      bool
+		buf          [32 << 10]byte
+		lines        int
+		lineHasNonWS bool
+		anyNonWS     bool
 	)
 	for {
 		n, readErr := file.Read(buf[:])

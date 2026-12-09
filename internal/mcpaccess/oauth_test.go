@@ -104,9 +104,17 @@ func TestOAuthCodeReplayExpiryMissingKeyAndClientAuthentication(t *testing.T) {
 	}
 	if _, err := o.Exchange(base, c.ID, "", "none", code, c.RedirectURIs[0], verifier, "https://panel.test/mcp"); !errors.Is(err, ErrOAuth) {
 		t.Fatal("authorization code replay accepted")
+	} else {
+		var replay *OAuthReplayError
+		if !errors.As(err, &replay) || replay.GrantID == "" {
+			t.Fatalf("authorization code replay did not report revoked grant: %v", err)
+		}
 	}
 	if _, _, err := o.Begin(base, tokens.AccessToken, "https://panel.test/mcp"); err == nil {
 		t.Fatal("replay did not revoke issued grant")
+	}
+	if len(o.state.Families) > 0 && !o.state.Families[0].Revoked {
+		t.Fatal("replay did not mark OAuth family revoked")
 	}
 	if err := os.Remove(o.path + ".key"); err != nil {
 		t.Fatal(err)
@@ -165,13 +173,21 @@ func TestOAuthIdleRegistrationCanAuthorizeAfterOneDay(t *testing.T) {
 	}
 }
 
-func TestOAuthEvictsOldestUnattachedClientAndPendingAuthorization(t *testing.T) {
+func TestOAuthEvictsOldestUnattachedClientAndIsolatesPendingAuthorizations(t *testing.T) {
 	o, base, attached, code, verifier, _ := oauthFixture(t)
 	if _, err := o.Exchange(base, attached.ID, "", "none", code, attached.RedirectURIs[0], verifier, "https://panel.test/mcp"); err != nil {
 		t.Fatal(err)
 	}
+	// Excessive total redirect bytes must be rejected to bound private state size.
+	oversized := []string{
+		"https://client.test/cb?" + strings.Repeat("a=1&", 300),
+		"https://client.test/cb2?" + strings.Repeat("b=2&", 300),
+	}
+	if _, _, err := o.Register("Oversized", oversized, "none"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("oversized redirects accepted: %v", err)
+	}
 	for i := 0; i < 135; i++ {
-		if _, _, err := o.Register("Flood", []string{"https://client.test/cb"}, "none"); err != nil {
+		if _, _, err := o.Register("Flood", []string{"https://client.test/cb?x=1&y=2"}, "none"); err != nil {
 			t.Fatalf("registration %d failed: %v", i, err)
 		}
 	}
@@ -181,20 +197,28 @@ func TestOAuthEvictsOldestUnattachedClientAndPendingAuthorization(t *testing.T) 
 	if _, ok := o.client(attached.ID); !ok {
 		t.Fatal("active attached client was evicted")
 	}
+	// Legitimate client starts an authorization; another client spamming
+	// Authorize must only evict its own pending entries (capped at 4), never
+	// the legitimate client's pending authorization.
+	other, _, err := o.Register("Spammer", []string{"https://spam.test/cb"}, "none")
+	if err != nil {
+		t.Fatal(err)
+	}
 	sum := sha256.Sum256([]byte(verifier))
 	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
-	var lastAuth OAuthAuthorization
-	for i := 0; i < 70; i++ {
-		a, err := o.Authorize(attached.ID, attached.RedirectURIs[0], challenge, "https://panel.test/mcp", "")
-		if err != nil {
+	legitAuth, err := o.Authorize(attached.ID, attached.RedirectURIs[0], challenge, "https://panel.test/mcp", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 10; i++ {
+		if _, err := o.Authorize(other.ID, other.RedirectURIs[0], challenge, "https://panel.test/mcp", ""); err != nil {
 			t.Fatalf("authorize %d failed: %v", i, err)
 		}
-		lastAuth = a
 	}
-	if len(o.state.Authorizations) != 64 {
-		t.Fatalf("authorizations=%d, want 64", len(o.state.Authorizations))
+	if _, err := o.Authorization(legitAuth.ID); err != nil {
+		t.Fatalf("other client evicted legitimate pending authorization: %v", err)
 	}
-	if _, err := o.Authorization(lastAuth.ID); err != nil {
-		t.Fatalf("newest authorization missing: %v", err)
+	if len(o.state.Authorizations) != 1+maxOAuthAuthorizationsPerClient {
+		t.Fatalf("authorizations=%d, want %d", len(o.state.Authorizations), 1+maxOAuthAuthorizationsPerClient)
 	}
 }

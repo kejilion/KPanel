@@ -31,6 +31,12 @@ var (
 	}
 )
 
+// FileIdentity returns the Unix device and inode numbers for info, or (0, 0)
+// on platforms without stat_t metadata.
+func FileIdentity(info os.FileInfo) (uint64, uint64) {
+	return fileIdentity(info)
+}
+
 // ReadCached returns the contents of a regular file at path up to maxBytes,
 // reusing an in-memory copy while its path, size, mtime, mode, and Unix
 // device/inode match info. Callers must treat the returned slice as read-only.

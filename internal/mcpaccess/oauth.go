@@ -20,6 +20,20 @@ import (
 
 var ErrOAuth = errors.New("invalid_grant")
 
+const (
+	maxOAuthClientRedirectBytes     = 2048
+	maxOAuthAuthorizationsPerClient = 4
+)
+
+// OAuthReplayError wraps ErrOAuth and carries the grant ID revoked on token or
+// code replay so callers can also invalidate pending delegated operations.
+type OAuthReplayError struct {
+	GrantID string
+}
+
+func (e *OAuthReplayError) Error() string { return ErrOAuth.Error() }
+func (e *OAuthReplayError) Unwrap() error { return ErrOAuth }
+
 type OAuthRegistration struct {
 	ID           string    `json:"client_id"`
 	Name         string    `json:"client_name"`
@@ -86,10 +100,15 @@ func OpenOAuth(dataDir string) *OAuth {
 		if !validHex(c.ID, 32) || !validName(c.Name) || len(c.RedirectURIs) == 0 || len(c.RedirectURIs) > 8 || !slices.Contains([]string{"none", "client_secret_post", "client_secret_basic"}, c.Method) {
 			o.available = false
 		}
+		totalRedirectBytes := 0
 		for _, uri := range c.RedirectURIs {
+			totalRedirectBytes += len(uri)
 			if !ValidOAuthRedirect(uri) {
 				o.available = false
 			}
+		}
+		if totalRedirectBytes > maxOAuthClientRedirectBytes {
+			o.available = false
 		}
 	}
 	for _, f := range o.state.Families {
@@ -155,10 +174,27 @@ func ValidOAuthRedirect(raw string) bool {
 	return true
 }
 
+func cloneOAuthState(src oauthState) oauthState {
+	dst := oauthState{
+		Version:        src.Version,
+		Clients:        make([]OAuthRegistration, len(src.Clients)),
+		Authorizations: slices.Clone(src.Authorizations),
+		Codes:          slices.Clone(src.Codes),
+		Families:       make([]oauthFamily, len(src.Families)),
+	}
+	for i, c := range src.Clients {
+		c.RedirectURIs = slices.Clone(c.RedirectURIs)
+		dst.Clients[i] = c
+	}
+	for i, f := range src.Families {
+		f.UsedRefresh = slices.Clone(f.UsedRefresh)
+		dst.Families[i] = f
+	}
+	return dst
+}
+
 func (o *OAuth) next() oauthState {
-	data, _ := json.Marshal(o.state)
-	var state oauthState
-	_ = json.Unmarshal(data, &state)
+	state := cloneOAuthState(o.state)
 	now := o.now()
 	state.Authorizations = slices.DeleteFunc(state.Authorizations, func(a OAuthAuthorization) bool { return !now.Before(a.ExpiresAt) })
 	state.Codes = slices.DeleteFunc(state.Codes, func(c oauthCode) bool { return !now.Before(c.ExpiresAt) })
@@ -246,8 +282,10 @@ func (o *OAuth) Register(name string, redirects []string, method string) (OAuthR
 	if !validName(name) || len(redirects) == 0 || len(redirects) > 8 || !slices.Contains([]string{"none", "client_secret_post", "client_secret_basic"}, method) {
 		return OAuthRegistration{}, "", ErrInvalid
 	}
+	totalRedirectBytes := 0
 	for _, uri := range redirects {
-		if !ValidOAuthRedirect(uri) {
+		totalRedirectBytes += len(uri)
+		if !ValidOAuthRedirect(uri) || totalRedirectBytes > maxOAuthClientRedirectBytes {
 			return OAuthRegistration{}, "", ErrInvalid
 		}
 	}
@@ -297,18 +335,29 @@ func (o *OAuth) Authorize(clientID, redirect, challenge, resource, stateValue st
 		return OAuthAuthorization{}, ErrUnavailable
 	}
 	c, ok := o.client(clientID)
-	if !ok || !slices.Contains(c.RedirectURIs, redirect) || !oauthOpaque(challenge, "") || len(stateValue) > 1024 || strings.ContainsAny(stateValue, "\r\n") || resource == "" || len(resource) > 2048 {
+	if !ok || !slices.Contains(c.RedirectURIs, redirect) || !oauthOpaque(challenge, "") || len(stateValue) > 512 || strings.ContainsAny(stateValue, "\r\n") || resource == "" || len(resource) > 512 {
 		return OAuthAuthorization{}, ErrInvalid
 	}
 	state := o.next()
-	for len(state.Authorizations) >= 64 {
-		oldest := 0
-		for i := 1; i < len(state.Authorizations); i++ {
-			if state.Authorizations[i].ExpiresAt.Before(state.Authorizations[oldest].ExpiresAt) {
+	for {
+		count := 0
+		oldest := -1
+		for i, item := range state.Authorizations {
+			if item.ClientID != c.ID {
+				continue
+			}
+			count++
+			if oldest < 0 || item.ExpiresAt.Before(state.Authorizations[oldest].ExpiresAt) {
 				oldest = i
 			}
 		}
+		if count < maxOAuthAuthorizationsPerClient {
+			break
+		}
 		state.Authorizations = slices.Delete(state.Authorizations, oldest, oldest+1)
+	}
+	if len(state.Authorizations) >= 64 {
+		return OAuthAuthorization{}, ErrLimited
 	}
 	// An idle registration may have been pruned by next(). Starting an actual
 	// authorization renews it before we persist the pending request.
@@ -410,7 +459,15 @@ func (o *OAuth) Exchange(base *Store, clientID, secret, method, code, redirect, 
 	}
 	if c.Used {
 		_ = base.revokeOAuthGrant(c.GrantID)
-		return OAuthTokens{}, ErrOAuth
+		for i := range state.Families {
+			if state.Families[i].GrantID == c.GrantID || (c.FamilyID != "" && state.Families[i].ID == c.FamilyID) {
+				state.Families[i].Revoked = true
+			}
+		}
+		if err := o.save(state); err != nil {
+			return OAuthTokens{}, err
+		}
+		return OAuthTokens{}, &OAuthReplayError{GrantID: c.GrantID}
 	}
 	grant, err := base.LookupClient(c.GrantID)
 	if err != nil {
@@ -462,7 +519,7 @@ func (o *OAuth) Refresh(base *Store, clientID, secret, method, token, resource s
 			if err := o.save(state); err != nil {
 				return OAuthTokens{}, err
 			}
-			return OAuthTokens{}, ErrOAuth
+			return OAuthTokens{}, &OAuthReplayError{GrantID: f.GrantID}
 		}
 		if !oauthEqual(f.RefreshDigest, digest) || f.Revoked {
 			continue

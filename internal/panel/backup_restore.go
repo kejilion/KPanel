@@ -134,6 +134,10 @@ func ApplyPanelRestore(c Config) (err error) {
 			err = errors.Join(err, cleanupErr)
 			return
 		}
+		if cleanupErr := os.Remove(filepath.Join(c.DataDir, "backups", j.ID, "panel-restore.payload")); cleanupErr != nil && !errors.Is(cleanupErr, os.ErrNotExist) {
+			err = errors.Join(err, cleanupErr)
+			return
+		}
 		if cleanupErr := os.Remove(panelRestorePath(c)); cleanupErr != nil {
 			err = errors.Join(err, cleanupErr)
 			return
@@ -450,7 +454,13 @@ func recoverPanelRestore(c Config, j panelRestoreJournal) error {
 	if err := setPanelRestoreResult(c, j.ID, "failed", "rolled_back"); err != nil {
 		return err
 	}
-	return os.Remove(panelRestorePath(c))
+	if err := os.Remove(filepath.Join(c.DataDir, "backups", j.ID, "panel-restore.payload")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := os.Remove(panelRestorePath(c)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return backup.SyncDir(filepath.Join(c.DataDir, "backups"))
 }
 
 // RecoverPanelRestore is called before startup. An interrupted switch is rolled

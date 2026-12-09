@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/mail"
 	"net/netip"
+	netsmtp "net/smtp"
 	"net/url"
 	"os"
 	"os/exec"
@@ -262,6 +263,105 @@ func shoutrrrDialContext(provider Provider) func(context.Context, string, string
 	}
 }
 
+func sendSMTPDirect(ctx context.Context, u *url.URL, message string, dial func(context.Context, string, string) (net.Conn, error), tlsConfig *tls.Config) error {
+	host := u.Hostname()
+	port := u.Port()
+	if port == "" {
+		port = "25"
+	}
+	q, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return ErrInvalidCredential
+	}
+	fromAddr, err := mail.ParseAddress(q.Get("from"))
+	if err != nil {
+		return ErrInvalidCredential
+	}
+	rawTo := strings.Split(q.Get("to"), ",")
+	recipients := make([]string, 0, len(rawTo))
+	for _, entry := range rawTo {
+		addr, parseErr := mail.ParseAddress(entry)
+		if parseErr != nil {
+			return ErrInvalidCredential
+		}
+		recipients = append(recipients, addr.Address)
+	}
+	if len(recipients) == 0 || len(recipients) > 10 {
+		return ErrInvalidCredential
+	}
+	if dial == nil {
+		dial = shoutrrrDialContext(ProviderSMTP)
+	}
+	sendCtx, cancel := context.WithTimeout(ctx, channelSendTimeout)
+	defer cancel()
+	rawConn, err := dial(sendCtx, "tcp", net.JoinHostPort(host, port))
+	if err != nil {
+		return err
+	}
+	if deadline, ok := sendCtx.Deadline(); ok {
+		_ = rawConn.SetDeadline(deadline)
+	}
+	cfg := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
+	if tlsConfig != nil {
+		cfg = tlsConfig.Clone()
+		if cfg.ServerName == "" {
+			cfg.ServerName = host
+		}
+		if cfg.MinVersion == 0 {
+			cfg.MinVersion = tls.VersionTLS12
+		}
+	}
+	tlsConn := tls.Client(rawConn, cfg)
+	if err := tlsConn.HandshakeContext(sendCtx); err != nil {
+		_ = rawConn.Close()
+		return err
+	}
+	client, err := netsmtp.NewClient(tlsConn, host)
+	if err != nil {
+		_ = tlsConn.Close()
+		return err
+	}
+	defer client.Close()
+	if err := client.Hello("localhost"); err != nil {
+		return err
+	}
+	if u.User != nil {
+		if username := u.User.Username(); username != "" {
+			password, _ := u.User.Password()
+			if err := client.Auth(netsmtp.PlainAuth("", username, password, host)); err != nil {
+				return err
+			}
+		}
+	}
+	body := strings.ReplaceAll(strings.ReplaceAll(message, "\r\n", "\n"), "\n", "\r\n")
+	for _, rcpt := range recipients {
+		if err := client.Mail(fromAddr.Address); err != nil {
+			return err
+		}
+		if err := client.Rcpt(rcpt); err != nil {
+			return err
+		}
+		writer, err := client.Data()
+		if err != nil {
+			return err
+		}
+		payload := "From: " + fromAddr.String() + "\r\n" +
+			"To: " + rcpt + "\r\n" +
+			"Subject: KPanel\r\n" +
+			"MIME-Version: 1.0\r\n" +
+			"Content-Type: text/plain; charset=\"UTF-8\"\r\n" +
+			"\r\n" + body + "\r\n"
+		if _, err := io.WriteString(writer, payload); err != nil {
+			_ = writer.Close()
+			return err
+		}
+		if err := writer.Close(); err != nil {
+			return err
+		}
+	}
+	return client.Quit()
+}
+
 // RunShoutrrrWorker must run only in the short-lived helper process, before
 // loading Panel configuration. It cannot access the notification store.
 func RunShoutrrrWorker(input io.Reader) error {
@@ -289,9 +389,10 @@ func runShoutrrrWorker(input io.Reader, base http.RoundTripper) error {
 		return ErrInvalidCredential
 	}
 	if base == nil && request.Provider == ProviderSMTP {
-		if _, err := resolveShoutrrrIPs(context.Background(), ProviderSMTP, u.Hostname()); err != nil {
+		if err := sendSMTPDirect(context.Background(), u, request.Message, nil, nil); err != nil {
 			return errors.New("notification delivery failed")
 		}
+		return nil
 	}
 	transport := &http.Transport{
 		Proxy:              nil,

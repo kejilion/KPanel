@@ -122,3 +122,66 @@ func TestMCPOAuthRateLimitIsolatesClientsByIP(t *testing.T) {
 		t.Fatal("IPv6 /64 normalization failed")
 	}
 }
+
+func TestMCPOAuthCodeReplayInvalidatesPendingOperations(t *testing.T) {
+	s, path := newTestServerWithPublicURL(t, "https://panel.test")
+	session, csrf := bootstrapCookiesForOrigin(t, s, path, "https://panel.test")
+	_, _ = s.mcp.access.SetEnabled(true, s.mcp.access.Snapshot().ResourceVersion)
+	req := func(method, target, body, ct string, auth, withCSRF bool) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "https://panel.test"+target, strings.NewReader(body))
+		r.Header.Set("Content-Type", ct)
+		if auth {
+			r.AddCookie(session)
+			r.Header.Set("Origin", "https://panel.test")
+		}
+		if withCSRF {
+			r.AddCookie(csrf)
+			r.Header.Set("X-CSRF-Token", csrf.Value)
+		}
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		return w
+	}
+	w := req("POST", "/oauth/register", `{"client_name":"ReplayTest","redirect_uris":["https://client.test/cb"],"token_endpoint_auth_method":"none"}`, "application/json", false, false)
+	if w.Code != 201 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	var c struct {
+		ID string `json:"client_id"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &c)
+	verifier := strings.Repeat("v", 64)
+	sum := sha256.Sum256([]byte(verifier))
+	params := url.Values{"response_type": {"code"}, "client_id": {c.ID}, "redirect_uri": {"https://client.test/cb"}, "code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"}, "resource": {"https://panel.test/mcp"}}
+	w = req("GET", "/oauth/authorize?"+params.Encode(), "", "", false, false)
+	matched := regexp.MustCompile(`mcpAuthorize=([A-Za-z0-9_-]{43})`).FindStringSubmatch(w.Body.String())
+	if len(matched) != 2 {
+		t.Fatal("missing consent link")
+	}
+	input, _ := json.Marshal(map[string]any{"approve": true, "hostIds": []string{"local"}, "expiresInDays": 7, "expectedResourceVersion": s.mcp.access.Snapshot().ResourceVersion})
+	w = req("POST", mcpSettingsPath+"/oauth/"+matched[1], string(input), "application/json", true, true)
+	if w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	var callback struct {
+		URL string `json:"redirectUrl"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &callback)
+	redirect, _ := url.Parse(callback.URL)
+	form := url.Values{"grant_type": {"authorization_code"}, "client_id": {c.ID}, "code": {redirect.Query().Get("code")}, "redirect_uri": {"https://client.test/cb"}, "code_verifier": {verifier}, "resource": {"https://panel.test/mcp"}}
+	if w = req("POST", "/oauth/token", form.Encode(), "application/x-www-form-urlencoded", false, false); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	grantID := s.mcp.access.Snapshot().Clients[0].ID
+	op, err := s.mcp.operations.Plan(grantID, "replay-op-1", "local", strings.Repeat("a", 64), "host_nginx_reload", json.RawMessage(`{}`), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w = req("POST", "/oauth/token", form.Encode(), "application/x-www-form-urlencoded", false, false); w.Code != 400 {
+		t.Fatalf("replayed code status=%d, want 400", w.Code)
+	}
+	gotOp, err := s.mcp.operations.Get(op.ID)
+	if err != nil || gotOp.State == "pending" {
+		t.Fatalf("pending operation survived code replay: op=%+v err=%v", gotOp, err)
+	}
+}

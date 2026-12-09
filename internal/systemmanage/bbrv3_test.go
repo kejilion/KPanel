@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kejilion/kejilion-panel/internal/contract"
 )
 
 func TestParseBBRv3Status(t *testing.T) {
@@ -203,5 +205,18 @@ func TestBBRv3StatusUsesShortTTLCacheAndInvalidates(t *testing.T) {
 	now = now.Add(bbrv3CacheTTL + time.Second)
 	if got := manager.BBRv3Status(context.Background()); !got.Available || calls != 3 {
 		t.Fatalf("expired call=%+v calls=%d", got, calls)
+	}
+	// Completing an async bbrv3 maintenance job must bypass the in-memory TTL cache.
+	finishedAt := now.Add(time.Second)
+	if err := manager.writeMaintenance(contract.SystemMaintenanceSummary{
+		Action:     "bbrv3",
+		State:      "succeeded",
+		FinishedAt: &finishedAt,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(2 * time.Second)
+	if got := manager.BBRv3Status(context.Background()); !got.Available || calls != 4 {
+		t.Fatalf("post-maintenance call=%+v calls=%d", got, calls)
 	}
 }

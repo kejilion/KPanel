@@ -804,8 +804,12 @@ type backupVerifyCacheKey struct {
 	archivePath    string
 	archiveSize    int64
 	archiveModTime int64
+	archiveDev     uint64
+	archiveIno     uint64
 	sidecarSize    int64
 	sidecarModTime int64
+	sidecarDev     uint64
+	sidecarIno     uint64
 }
 
 var (
@@ -815,17 +819,27 @@ var (
 
 const maxBackupVerifyCacheEntries = 256
 
+func makeBackupVerifyCacheKey(archive string, archiveInfo, sidecarInfo os.FileInfo) backupVerifyCacheKey {
+	aDev, aIno := hostscript.FileIdentity(archiveInfo)
+	sDev, sIno := hostscript.FileIdentity(sidecarInfo)
+	return backupVerifyCacheKey{
+		archivePath:    archive,
+		archiveSize:    archiveInfo.Size(),
+		archiveModTime: archiveInfo.ModTime().UnixNano(),
+		archiveDev:     aDev,
+		archiveIno:     aIno,
+		sidecarSize:    sidecarInfo.Size(),
+		sidecarModTime: sidecarInfo.ModTime().UnixNano(),
+		sidecarDev:     sDev,
+		sidecarIno:     sIno,
+	}
+}
+
 func verifyBackupSidecarCached(archive string, archiveInfo, sidecarInfo os.FileInfo) bool {
 	if archiveInfo == nil || sidecarInfo == nil || !sidecarInfo.Mode().IsRegular() || sidecarInfo.Mode()&os.ModeSymlink != 0 || sidecarInfo.Size() > 4096 {
 		return false
 	}
-	key := backupVerifyCacheKey{
-		archivePath:    archive,
-		archiveSize:    archiveInfo.Size(),
-		archiveModTime: archiveInfo.ModTime().UnixNano(),
-		sidecarSize:    sidecarInfo.Size(),
-		sidecarModTime: sidecarInfo.ModTime().UnixNano(),
-	}
+	key := makeBackupVerifyCacheKey(archive, archiveInfo, sidecarInfo)
 	backupVerifyMu.Lock()
 	if cached, ok := backupVerifyCache[key]; ok {
 		backupVerifyMu.Unlock()
@@ -833,35 +847,42 @@ func verifyBackupSidecarCached(archive string, archiveInfo, sidecarInfo os.FileI
 	}
 	backupVerifyMu.Unlock()
 
-	verified := verifyBackupSidecar(archive)
-
-	backupVerifyMu.Lock()
-	if len(backupVerifyCache) >= maxBackupVerifyCacheEntries {
-		clear(backupVerifyCache)
+	verified, openedArchive, openedSidecar := verifyBackupSidecarWithStats(archive)
+	if openedArchive != nil && openedSidecar != nil {
+		openedKey := makeBackupVerifyCacheKey(archive, openedArchive, openedSidecar)
+		backupVerifyMu.Lock()
+		if len(backupVerifyCache) >= maxBackupVerifyCacheEntries {
+			clear(backupVerifyCache)
+		}
+		backupVerifyCache[openedKey] = verified
+		backupVerifyMu.Unlock()
 	}
-	backupVerifyCache[key] = verified
-	backupVerifyMu.Unlock()
 	return verified
 }
 
 func verifyBackupSidecar(archive string) bool {
+	verified, _, _ := verifyBackupSidecarWithStats(archive)
+	return verified
+}
+
+func verifyBackupSidecarWithStats(archive string) (bool, os.FileInfo, os.FileInfo) {
 	sidecarPath := archive + ".kpanel.json"
 	sidecarLstat, err := os.Lstat(sidecarPath)
 	if err != nil || !sidecarLstat.Mode().IsRegular() || sidecarLstat.Mode()&os.ModeSymlink != 0 || sidecarLstat.Size() > 4096 {
-		return false
+		return false, nil, nil
 	}
 	sidecarFile, err := os.Open(sidecarPath)
 	if err != nil {
-		return false
+		return false, nil, nil
 	}
 	defer sidecarFile.Close()
 	sidecarStat, err := sidecarFile.Stat()
 	if err != nil || !sidecarStat.Mode().IsRegular() || !os.SameFile(sidecarLstat, sidecarStat) {
-		return false
+		return false, nil, nil
 	}
 	data, err := io.ReadAll(io.LimitReader(sidecarFile, 4097))
 	if err != nil || len(data) > 4096 {
-		return false
+		return false, nil, nil
 	}
 	var sidecar struct {
 		File   string `json:"file"`
@@ -869,26 +890,26 @@ func verifyBackupSidecar(archive string) bool {
 	}
 	if json.Unmarshal(data, &sidecar) != nil || filepath.Base(archive) != sidecar.File ||
 		!sha256Pattern.MatchString(sidecar.SHA256) {
-		return false
+		return false, nil, sidecarStat
 	}
 	archiveLstat, err := os.Lstat(archive)
 	if err != nil || !archiveLstat.Mode().IsRegular() || archiveLstat.Mode()&os.ModeSymlink != 0 {
-		return false
+		return false, nil, sidecarStat
 	}
 	file, err := os.Open(archive)
 	if err != nil {
-		return false
+		return false, nil, sidecarStat
 	}
 	defer file.Close()
 	archiveStat, err := file.Stat()
 	if err != nil || !archiveStat.Mode().IsRegular() || !os.SameFile(archiveLstat, archiveStat) {
-		return false
+		return false, nil, sidecarStat
 	}
 	digest := sha256.New()
 	if _, err := io.Copy(digest, file); err != nil {
-		return false
+		return false, archiveStat, sidecarStat
 	}
-	return hex.EncodeToString(digest.Sum(nil)) == sidecar.SHA256
+	return hex.EncodeToString(digest.Sum(nil)) == sidecar.SHA256, archiveStat, sidecarStat
 }
 
 // OpenBackup opens a backup archive and confirms the opened file is the

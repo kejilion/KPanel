@@ -136,9 +136,11 @@ type Manager struct {
 	sshDefenseMu           sync.Mutex
 	sshDefenseCache        contract.SSHDefenseStatus
 	sshDefenseCheckedAt    time.Time
+	sshDefenseGen          uint64
 	bbrv3Mu                sync.Mutex
 	bbrv3Cache             contract.BBRv3Summary
 	bbrv3CheckedAt         time.Time
+	bbrv3Gen               uint64
 }
 
 func NewManager(config Config) *Manager {
@@ -398,6 +400,7 @@ func (m *Manager) Execute(ctx context.Context, input contract.SystemActionReques
 			policy = "enable"
 		}
 		result.Changed, result.Message, result.TaskID, err = m.startMaintenanceTask(ctx, input.Action, policy)
+		m.invalidateSSHDefenseStatusCache()
 		if err == nil {
 			result.Status = "accepted"
 			result.MaintenancePolicy = policy
@@ -416,6 +419,7 @@ func (m *Manager) Execute(ctx context.Context, input contract.SystemActionReques
 		result.Changed, result.BackupPath, result.Message, err = m.setIPPreference(input.Preference)
 	case "kernel-tuning":
 		result.Changed, result.BackupPath, result.Message, err = m.setKernelTuning(ctx, input.Profile)
+		m.invalidateBBRv3StatusCache()
 	case "bbr":
 		if input.Enabled == nil {
 			err = fmt.Errorf("%w: enabled is required", ErrInvalidInput)

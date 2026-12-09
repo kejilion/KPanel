@@ -477,7 +477,7 @@ func (t *panelAITools) prepareWrite(name string, raw json.RawMessage) (method, p
 			return
 		}
 		for _, source := range input.Sources {
-			if source == "" || len(source) > 4096 || !resourceVersionPattern.MatchString(input.ExpectedResourceVersions[source]) || !aiFileMutable(source) {
+			if source == "" || len(source) > 4096 || !resourceVersionPattern.MatchString(input.ExpectedResourceVersions[source]) || !aiFileMutable(source) || aiDirContainsProtectedMutableDescendant(source) {
 				err = errors.New("invalid file trash source or resourceVersion")
 				return
 			}
@@ -817,7 +817,8 @@ func aiFileReadable(raw string) bool {
 		hasPathPrefix(clean, "/etc/ssl/private") || hasPathPrefix(clean, "/etc/letsencrypt") ||
 		hasPathPrefix(clean, "/etc/wireguard") || hasPathPrefix(clean, "/var/lib/docker/swarm") ||
 		hasPathPrefix(clean, "/home/docker/kpanel") || hasPathPrefix(clean, "/var/lib/kejilion-panel") ||
-		hasPathPrefix(clean, "/etc/kejilion-panel") || strings.Contains(clean, "/.ssh/") || strings.HasSuffix(clean, "/.ssh") {
+		hasPathPrefix(clean, "/var/lib/kejilion-node") || hasPathPrefix(clean, "/etc/kejilion-panel") ||
+		hasPathPrefix(clean, "/etc/kejilion-node") || strings.Contains(clean, "/.ssh/") || strings.HasSuffix(clean, "/.ssh") {
 		return false
 	}
 	// Backup copies such as privkey.pem.bak, id_rsa.old~ or the shadow- file
@@ -895,6 +896,16 @@ func aiFileMutable(raw string) bool {
 func aiDirContainsProtectedMutableDescendant(raw string) bool {
 	clean, ok := normalizedAIFilePath(raw)
 	if !ok {
+		return true
+	}
+	// Protect user home directories so archives or directory mutations cannot
+	// overwrite or archive ~/.ssh (authorized_keys, private keys). KPanel's
+	// /home/web root is excluded; /home/docker is already matched below via
+	// /home/docker/kpanel.
+	if clean == "/home" {
+		return true
+	}
+	if rest, ok := strings.CutPrefix(clean, "/home/"); ok && rest != "" && !strings.Contains(rest, "/") && rest != "web" {
 		return true
 	}
 	for _, prefix := range aiProtectedMutablePrefixes {

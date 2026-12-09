@@ -443,6 +443,9 @@ func TestPanelRestorePreflightFailurePreservesLiveDelegatedAccess(t *testing.T) 
 	if PanelRestorePending(s.config) {
 		t.Fatal("preflight failure left pending restore journal")
 	}
+	if _, err := os.Stat(filepath.Join(s.config.DataDir, "backups", r.ID, "panel-restore.payload")); !os.IsNotExist(err) {
+		t.Fatalf("preflight failure left unencrypted restore payload on disk: err=%v", err)
+	}
 	access := mcpaccess.Open(s.config.DataDir)
 	snap := access.Snapshot()
 	if !snap.Enabled || len(snap.Clients) != 1 || snap.Clients[0].ID != client.ID {

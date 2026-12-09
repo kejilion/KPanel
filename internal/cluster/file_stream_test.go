@@ -375,3 +375,31 @@ func TestFileStreamLightCallbacksBindIdentityGenerationAndSingleUse(t *testing.T
 		t.Fatal("authenticated legacy rollback did not restore compatibility")
 	}
 }
+
+func TestFileStreamReadReturnsIndependentSliceAcrossFrames(t *testing.T) {
+	f := newStreamFixture(t, http.NotFoundHandler())
+	f.service.terminal = managerTerminalBackend{manager: newEchoManager(t)}
+	conn, err := f.dial(context.Background(), f.key, fileStreamHello{Role: streamRolePanelTerminal})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.close()
+	if err := conn.writeJSON(termOpen, terminalStreamOpen{Rows: 24, Columns: 80}); err != nil {
+		t.Fatal(err)
+	}
+	k1, d1, err := conn.readControl()
+	if err != nil || k1 != termReady || len(d1) == 0 {
+		t.Fatalf("first readControl: kind=%d len=%d err=%v", k1, len(d1), err)
+	}
+	snap1 := append([]byte(nil), d1...)
+	if err := conn.write(termInput, append(streamSize(1), []byte("hello")...)); err != nil {
+		t.Fatal(err)
+	}
+	_, d2, err := conn.readControl()
+	if err != nil || len(d2) == 0 {
+		t.Fatalf("second readControl: len=%d err=%v", len(d2), err)
+	}
+	if !bytes.Equal(d1, snap1) || &d1[0] == &d2[0] {
+		t.Fatalf("readControl aliased backing buffer across frames: d1=%q snap1=%q d2=%q", d1, snap1, d2)
+	}
+}

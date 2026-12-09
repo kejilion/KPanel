@@ -782,13 +782,25 @@ func TestRemoteIPTrustsOnlyConfiguredProxies(t *testing.T) {
 		t.Fatalf("untrusted peer spoofed X-Forwarded-For: %q", got)
 	}
 
+	// Per docs/deployment.md, a single X-Real-IP set by a trusted proxy takes
+	// precedence over any client-supplied X-Forwarded-For header.
+	realIPWins := httptest.NewRequest(http.MethodGet, "/", nil)
+	realIPWins.RemoteAddr = "127.0.0.1:12345"
+	realIPWins.Header.Add("X-Forwarded-For", "203.0.113.9")
+	realIPWins.Header.Set("X-Real-IP", "198.51.100.1")
+	if got := server.remoteIP(realIPWins); got != "198.51.100.1" {
+		t.Fatalf("single X-Real-IP with spoofed XFF returned %q, want 198.51.100.1", got)
+	}
+
+	// Duplicate X-Real-IP headers are ambiguous and fall back to right-to-left XFF.
 	multiHeader := httptest.NewRequest(http.MethodGet, "/", nil)
 	multiHeader.RemoteAddr = "127.0.0.1:12345"
 	multiHeader.Header.Add("X-Forwarded-For", "203.0.113.9")
 	multiHeader.Header.Add("X-Forwarded-For", "198.51.100.42")
-	multiHeader.Header.Set("X-Real-IP", "198.51.100.1")
+	multiHeader.Header.Add("X-Real-IP", "198.51.100.1")
+	multiHeader.Header.Add("X-Real-IP", "198.51.100.2")
 	if got := server.remoteIP(multiHeader); got != "198.51.100.42" {
-		t.Fatalf("multi-header XFF with X-Real-IP returned %q, want 198.51.100.42", got)
+		t.Fatalf("multi-header XFF with duplicate X-Real-IP returned %q, want 198.51.100.42", got)
 	}
 
 	malformedRight := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -796,6 +808,15 @@ func TestRemoteIPTrustsOnlyConfiguredProxies(t *testing.T) {
 	malformedRight.Header.Set("X-Forwarded-For", "198.51.100.99, not-an-ip")
 	if got := server.remoteIP(malformedRight); got != "127.0.0.1" {
 		t.Fatalf("malformed rightmost XFF skipped to spoofed address: %q", got)
+	}
+
+	dupProto := httptest.NewRequest(http.MethodGet, "http://panel.test/", nil)
+	dupProto.RemoteAddr = "127.0.0.1:12345"
+	dupProto.Host = "panel.test"
+	dupProto.Header.Add("X-Forwarded-Proto", "https")
+	dupProto.Header.Add("X-Forwarded-Proto", "http")
+	if origin, ok := server.trustedProxyHTTPSOrigin(dupProto); ok {
+		t.Fatalf("duplicate X-Forwarded-Proto accepted as HTTPS origin: %q", origin)
 	}
 }
 

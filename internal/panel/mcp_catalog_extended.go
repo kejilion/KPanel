@@ -178,7 +178,7 @@ func addManagedExtensions(result map[string]managedOperation, add func(string, s
 			return managedRequest{}, errors.New("file_root_not_authorized")
 		}
 		for _, source := range input.Sources {
-			if source == "" || !policy.AllowsPath(source) || !aiFileMutable(source) || !aiFileReadable(source) {
+			if source == "" || !policy.AllowsPath(source) || !aiFileMutable(source) || !aiFileReadable(source) || aiDirContainsProtectedMutableDescendant(source) {
 				return managedRequest{}, errors.New("file_root_not_authorized")
 			}
 		}
@@ -283,9 +283,19 @@ func validMCPSingleSegmentName(name string) bool {
 	return name != "" && name != "." && name != ".." && len(name) <= 255 && !strings.ContainsAny(name, "/\\\x00")
 }
 
+func mcpArchiveBaseName(name string) string {
+	lower := strings.ToLower(name)
+	for _, suffix := range []string{".tar.gz", ".tgz", ".zip", ".tar"} {
+		if strings.HasSuffix(lower, suffix) {
+			return name[:len(name)-len(suffix)]
+		}
+	}
+	return name
+}
+
 func validateMCPFileActionDestinations(input contract.FileActionRequest, policy *mcpaccess.Policy) error {
 	checkDest := func(dest string) error {
-		if !policy.AllowsPath(dest) || !aiFileMutable(dest) || !aiFileReadable(dest) {
+		if !policy.AllowsPath(dest) || !aiFileMutable(dest) || !aiFileReadable(dest) || aiDirContainsProtectedMutableDescendant(dest) {
 			return errors.New("file_root_not_authorized")
 		}
 		return nil
@@ -322,6 +332,21 @@ func validateMCPFileActionDestinations(input contract.FileActionRequest, policy 
 			return checkDest(pathpkg.Join(input.Target, input.Name))
 		}
 	case "extract":
+		if len(input.Sources) > 1 {
+			if input.Name != "" {
+				return errors.New("invalid_file_action")
+			}
+			for _, source := range input.Sources {
+				derived := mcpArchiveBaseName(pathpkg.Base(pathpkg.Clean(source)))
+				if !validMCPSingleSegmentName(derived) {
+					return errors.New("invalid_file_action")
+				}
+				if err := checkDest(pathpkg.Join(input.Target, derived)); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
 		destDir := input.Target
 		if input.Name != "" {
 			if !validMCPSingleSegmentName(input.Name) {
@@ -329,12 +354,7 @@ func validateMCPFileActionDestinations(input contract.FileActionRequest, policy 
 			}
 			destDir = pathpkg.Join(input.Target, input.Name)
 		}
-		if err := checkDest(destDir); err != nil {
-			return err
-		}
-		if aiDirContainsProtectedMutableDescendant(destDir) {
-			return errors.New("file_root_not_authorized")
-		}
+		return checkDest(destDir)
 	}
 	return nil
 }

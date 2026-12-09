@@ -30,6 +30,7 @@ func (s *Server) mcpOAuthChallenge(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+origin+`/.well-known/oauth-protected-resource/mcp", scope="mcp"`)
 	}
 }
+
 const mcpOAuthMaxTrackedIPs = 2048
 
 func oauthRateKey(rawIP string) string {
@@ -117,7 +118,7 @@ func (s *Server) handleMCPOAuth(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	if path == "/oauth/authorize" && r.Method == http.MethodGet {
-		if !s.mcp.oauthBudget(oauthRateKey(s.remoteIP(r)), 1, 60, 300) {
+		if !s.mcp.oauthBudget(oauthRateKey(s.remoteIP(r)), 1, 20, 120) {
 			s.oauthError(w, mcpaccess.ErrLimited)
 			return true
 		}
@@ -151,7 +152,7 @@ func (s *Server) handleMCPOAuth(w http.ResponseWriter, r *http.Request) bool {
 	defer http.NewResponseController(w).SetReadDeadline(time.Time{})
 	r.Body = http.MaxBytesReader(w, r.Body, 24<<10)
 	if path == "/oauth/register" {
-		if !s.mcp.oauthBudget(oauthRateKey(s.remoteIP(r)), 0, 12, 60) {
+		if !s.mcp.oauthBudget(oauthRateKey(s.remoteIP(r)), 0, 6, 30) {
 			s.oauthError(w, mcpaccess.ErrLimited)
 			return true
 		}
@@ -253,6 +254,10 @@ func (s *Server) handleMCPOAuth(w http.ResponseWriter, r *http.Request) bool {
 		err = mcpaccess.ErrInvalid
 	}
 	if err != nil {
+		var replay *mcpaccess.OAuthReplayError
+		if errors.As(err, &replay) && replay.GrantID != "" {
+			_ = s.mcp.operations.Invalidate(replay.GrantID)
+		}
 		s.oauthError(w, err)
 	} else {
 		s.writeJSON(w, 200, tokens)

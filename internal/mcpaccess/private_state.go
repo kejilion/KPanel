@@ -1,6 +1,7 @@
 package mcpaccess
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 
@@ -12,10 +13,13 @@ import (
 // key. Operation arguments can contain a certificate, file text or a backup
 // password; they must not be written as plaintext audit/history records.
 func writePrivateJSON(path string, value any) error {
-	plain, err := json.Marshal(value)
-	if err != nil {
+	var encoded bytes.Buffer
+	encoder := json.NewEncoder(&encoded)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(value); err != nil {
 		return err
 	}
+	plain := bytes.TrimSuffix(encoded.Bytes(), []byte{'\n'})
 	if len(plain) > 16<<20 {
 		return errors.New("mcp_private_state_limit")
 	}

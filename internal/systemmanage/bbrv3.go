@@ -23,7 +23,19 @@ const (
 func (m *Manager) invalidateBBRv3StatusCache() {
 	m.bbrv3Mu.Lock()
 	m.bbrv3CheckedAt = time.Time{}
+	m.bbrv3Gen++
 	m.bbrv3Mu.Unlock()
+}
+
+func (m *Manager) maintenanceBypassesStatusCache(action string, checkedAt time.Time) bool {
+	maint := m.readMaintenance()
+	if maint.Action != action {
+		return false
+	}
+	if maint.State == "running" || maint.State == "queued" || maint.State == "pending" {
+		return true
+	}
+	return maint.FinishedAt != nil && !maint.FinishedAt.Before(checkedAt)
 }
 
 type bbrv3Result struct {
@@ -35,12 +47,14 @@ type bbrv3Result struct {
 func (m *Manager) BBRv3Status(ctx context.Context) contract.BBRv3Summary {
 	now := m.now().UTC()
 	m.bbrv3Mu.Lock()
-	if !m.bbrv3CheckedAt.IsZero() && now.Sub(m.bbrv3CheckedAt) >= 0 && now.Sub(m.bbrv3CheckedAt) < bbrv3CacheTTL {
-		cached := m.bbrv3Cache
-		m.bbrv3Mu.Unlock()
+	gen := m.bbrv3Gen
+	checkedAt := m.bbrv3CheckedAt
+	cached := m.bbrv3Cache
+	m.bbrv3Mu.Unlock()
+	if !checkedAt.IsZero() && now.Sub(checkedAt) >= 0 && now.Sub(checkedAt) < bbrv3CacheTTL &&
+		!m.maintenanceBypassesStatusCache("bbrv3", checkedAt) {
 		return cached
 	}
-	m.bbrv3Mu.Unlock()
 
 	status := contract.BBRv3Summary{}
 	script, err := m.bbrv3Script()
@@ -78,8 +92,10 @@ func (m *Manager) BBRv3Status(ctx context.Context) contract.BBRv3Summary {
 	}
 	parsed.Available = true
 	m.bbrv3Mu.Lock()
-	m.bbrv3Cache = parsed
-	m.bbrv3CheckedAt = m.now().UTC()
+	if m.bbrv3Gen == gen {
+		m.bbrv3Cache = parsed
+		m.bbrv3CheckedAt = m.now().UTC()
+	}
 	m.bbrv3Mu.Unlock()
 	return parsed
 }

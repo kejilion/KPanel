@@ -1819,8 +1819,9 @@ func directIPOrigin(r *http.Request) (string, bool) {
 // scheme. This lets kejilion.sh's k fd proxy a direct-port installation
 // without allowing public clients to spoof Host or X-Forwarded-Proto.
 func (s *Server) trustedProxyHTTPSOrigin(r *http.Request) (string, bool) {
-	if !s.isTrustedProxyPeer(r) ||
-		!secureStringEqual(strings.ToLower(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))), "https") {
+	protos := r.Header.Values("X-Forwarded-Proto")
+	if !s.isTrustedProxyPeer(r) || len(protos) != 1 ||
+		!secureStringEqual(strings.ToLower(strings.TrimSpace(protos[0])), "https") {
 		return "", false
 	}
 	host := strings.TrimSpace(r.Host)
@@ -2197,6 +2198,13 @@ func parseTrustedProxyCIDRs(values []string) ([]*net.IPNet, error) {
 func (s *Server) remoteIP(r *http.Request) string {
 	peer, host := requestPeerIP(r)
 	if peer != nil && ipInNetworks(peer, s.trustedProxies) {
+		// Deployment contract (docs/deployment.md) requires trusted proxies
+		// that set X-Real-IP to overwrite it with a single client IP.
+		if realIPs := r.Header.Values("X-Real-IP"); len(realIPs) == 1 {
+			if forwarded := net.ParseIP(strings.TrimSpace(realIPs[0])); forwarded != nil {
+				return forwarded.String()
+			}
+		}
 		if forwardedHeaders := r.Header.Values("X-Forwarded-For"); len(forwardedHeaders) > 0 {
 			var rightmost net.IP
 			values := strings.Split(strings.Join(forwardedHeaders, ","), ",")
@@ -2219,10 +2227,6 @@ func (s *Server) remoteIP(r *http.Request) string {
 			if rightmost != nil {
 				return rightmost.String()
 			}
-			return peer.String()
-		}
-		if forwarded := net.ParseIP(strings.TrimSpace(r.Header.Get("X-Real-IP"))); forwarded != nil {
-			return forwarded.String()
 		}
 	}
 	if peer != nil {

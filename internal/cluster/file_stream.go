@@ -4,6 +4,7 @@ package cluster
 // Noise IK handshake authenticates each socket; ordered AEAD records then carry
 // bytes directly, without JSON/base64 data chunks or per-chunk acknowledgements.
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -128,6 +129,10 @@ func (c *fileStreamConn) read() (byte, []byte, error) {
 	return c.readContext(c.ctx)
 }
 
+func (c *fileStreamConn) readBorrowed() (byte, []byte, error) {
+	return c.readContextBorrowed(c.ctx)
+}
+
 func (c *fileStreamConn) readControl() (byte, []byte, error) {
 	ctx, cancel := context.WithTimeout(c.ctx, fileStreamIdleTimeout)
 	defer cancel()
@@ -135,6 +140,17 @@ func (c *fileStreamConn) readControl() (byte, []byte, error) {
 }
 
 func (c *fileStreamConn) readContext(ctx context.Context) (byte, []byte, error) {
+	kind, borrowed, err := c.readContextBorrowed(ctx)
+	if err != nil {
+		return 0, nil, err
+	}
+	return kind, bytes.Clone(borrowed), nil
+}
+
+// readContextBorrowed returns a slice backed by c.rxPlainBuf that is valid only
+// until the next read on c. Only synchronous consumers (bulk file stream loops)
+// may call this helper; all other callers must use read/readControl/readContext.
+func (c *fileStreamConn) readContextBorrowed(ctx context.Context) (byte, []byte, error) {
 	kind, sealed, err := c.ws.Read(ctx)
 	if err != nil {
 		c.close()
@@ -301,7 +317,7 @@ func (b *fileStreamBody) Read(p []byte) (int, error) {
 		return 0, io.EOF
 	}
 	if len(b.buffer) == 0 {
-		kind, data, err := b.conn.read()
+		kind, data, err := b.conn.readBorrowed()
 		if err != nil {
 			return 0, err
 		}
@@ -423,7 +439,7 @@ func serveStreamExchange(c *fileStreamConn, handler http.Handler, limits *fileSt
 		defer close(peerDone)
 		var total int64
 		for {
-			kind, data, readErr := c.read()
+			kind, data, readErr := c.readBorrowed()
 			if readErr != nil {
 				_ = writer.CloseWithError(readErr)
 				c.close()

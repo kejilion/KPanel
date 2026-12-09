@@ -15,25 +15,28 @@ import (
 )
 
 const (
-	f2bStatusPrefix     = "KPANEL_F2B_STATUS "
-	sshDefenseCacheTTL  = 15 * time.Second
+	f2bStatusPrefix    = "KPANEL_F2B_STATUS "
+	sshDefenseCacheTTL = 15 * time.Second
 )
 
 func (m *Manager) invalidateSSHDefenseStatusCache() {
 	m.sshDefenseMu.Lock()
 	m.sshDefenseCheckedAt = time.Time{}
+	m.sshDefenseGen++
 	m.sshDefenseMu.Unlock()
 }
 
 func (m *Manager) SSHDefenseStatus(ctx context.Context) contract.SSHDefenseStatus {
 	now := m.now().UTC()
 	m.sshDefenseMu.Lock()
-	if !m.sshDefenseCheckedAt.IsZero() && now.Sub(m.sshDefenseCheckedAt) >= 0 && now.Sub(m.sshDefenseCheckedAt) < sshDefenseCacheTTL {
-		cached := m.sshDefenseCache
-		m.sshDefenseMu.Unlock()
+	gen := m.sshDefenseGen
+	checkedAt := m.sshDefenseCheckedAt
+	cached := m.sshDefenseCache
+	m.sshDefenseMu.Unlock()
+	if !checkedAt.IsZero() && now.Sub(checkedAt) >= 0 && now.Sub(checkedAt) < sshDefenseCacheTTL &&
+		!m.maintenanceBypassesStatusCache("ssh-defense", checkedAt) {
 		return cached
 	}
-	m.sshDefenseMu.Unlock()
 
 	status := contract.SSHDefenseStatus{Jail: "sshd"}
 	script, err := m.f2bScript()
@@ -81,8 +84,10 @@ func (m *Manager) SSHDefenseStatus(ctx context.Context) contract.SSHDefenseStatu
 		parsed.Message = "Fail2Ban 尚未安装"
 	}
 	m.sshDefenseMu.Lock()
-	m.sshDefenseCache = parsed
-	m.sshDefenseCheckedAt = m.now().UTC()
+	if m.sshDefenseGen == gen {
+		m.sshDefenseCache = parsed
+		m.sshDefenseCheckedAt = m.now().UTC()
+	}
 	m.sshDefenseMu.Unlock()
 	return parsed
 }
