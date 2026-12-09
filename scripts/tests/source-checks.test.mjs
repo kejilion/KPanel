@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { runPlan } from '../run-source-checks.mjs';
 import { resolveBash } from '../run-repo-bash.mjs';
-import { baselineMod, firstPartySources, moduleEnvironment, parseModuleJSON, productionClosure, productionTargets, scanObservationReceiptSha256, scanScopeInputsSha256, scanScopeObservationBindingSha256, scannerManifest, validateBackport, validateScanScope, verifyModuleDeclarations, verifyModuleGraphs, verifyScanReport } from '../torrent-backport-baseline.mjs';
+import { appendScanSummary, baselineMod, firstPartySources, loadTrustedScanObservationReceipt, moduleEnvironment, normalizeScanSummary, parseModuleJSON, productionClosure, productionTargets, scanObservationReceiptSha256, scanScopeInputsSha256, scanScopeObservationBindingSha256, scannerManifest, trustedIndependentReview, validateBackport, validateScanScope, verifyModuleDeclarations, verifyModuleGraphs, verifyScanReport } from '../torrent-backport-baseline.mjs';
 
 const repo = resolve(import.meta.dirname, '../..');
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -110,9 +110,11 @@ test('torrent provenance and scanner inventory retain the upstream module identi
   for (const workflow of ['ci.yml', 'release.yml']) {
     const source = readFileSync(join(repo, '.github/workflows', workflow), 'utf8');
     assert.match(source, /run: make security-audit-go/);
-    assert.match(source, /- name: Scan source, dependencies, secrets, and configuration\s+env:\s+GOVERNANCE_CI_TOKEN: \$\{\{ github\.token \}\}/);
+    assert.match(source, /- name: Scan source, dependencies, secrets, and configuration[\s\S]*?run: bash scripts\/security-scan\.sh source/);
+    assert.doesNotMatch(source, /- name: Scan source, dependencies, secrets, and configuration\s+env:\s+GOVERNANCE_CI_TOKEN:/);
   }
-  assert.match(readFileSync(join(repo, '.github/workflows/release.yml'), 'utf8'), /  release:[\s\S]*?    permissions:\s+contents: write\s+actions: read/);
+  const release = readFileSync(join(repo, '.github/workflows/release.yml'), 'utf8');
+  assert.doesNotMatch(release, /  release:\n[\s\S]{0,300}actions: read/);
   const scan = readFileSync(join(repo, 'scripts/security-scan.sh'), 'utf8');
   assert.match(scan, /--scanners secret/);
   assert.match(scan, /--scanners vuln,misconfig/);
@@ -153,22 +155,44 @@ test('production closure retains exact selected versions and rejects incomplete 
 
 const scopePolicy = () => JSON.parse(readFileSync(join(repo, 'scripts/torrent-backport-scan-scope.json'), 'utf8'));
 const scopeIdentity = policy => Object.fromEntries(['sourceManifestSha256', 'selectedGraphSha256', 'buildTargetFilesSha256', 'closureSha256', 'firstPartySourceSha256'].map(key => [key, structuredClone(policy[key])]));
-const scanReceipt = policy => {
+const scanSummaryFixture = policy => {
+  const identity = scopeIdentity(policy);
+  const records = ['production', 'selected', 'standalone'].map(scope => {
+    const findingsRetained = policy.findings.filter(item => item.scope === scope)
+      .map(({ kind, id, module, version, severity }) => ({ kind, id, module, version, severity }))
+      .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+    return { schemaVersion: 1, scope, scanScopeInputsSha256: scanScopeInputsSha256(policy), identity,
+      torrentScan: { scope, actualScannerExitCode: findingsRetained.length ? 1 : 0, packageCount: 1, findingsRetained,
+        disposition: scope === 'production' ? 'production-scan-passed' : 'complete-inventory-with-reviewed-findings-retained' } };
+  });
+  const summary = records.map(record => `<!-- kpanel-scan-observation:v1 ${Buffer.from(JSON.stringify(record)).toString('base64')} -->`).join('\n');
+  return normalizeScanSummary(summary, policy, identity);
+};
+const scanReceipt = (policy, receiptVersion = 1, scanSummary = []) => {
   const date = policy.observedAt;
+  const observation = policy.review.scanObservation;
   const receipt = {
-    workflowRunId: policy.review.scanObservation.workflowRunId,
+    receiptVersion,
+    workflowRunId: observation.workflowRunId,
     workflowName: 'CI',
+    workflowId: 321313268,
+    workflowPath: '.github/workflows/ci.yml',
+    event: 'push',
+    runAttempt: 1,
     status: 'completed',
     conclusion: 'success',
-    candidateSha: policy.review.scanObservation.candidateSha,
+    candidateSha: observation.candidateSha,
     createdAt: `${date}T03:49:45Z`,
-    job: { name: 'verify', status: 'completed', conclusion: 'success' },
+    job: { id: observation.checkRunId ?? '148030425891', runId: observation.workflowRunId, headSha: observation.candidateSha,
+      name: 'verify', status: 'completed', conclusion: 'success' },
     scanStep: { name: 'Scan source, dependencies, secrets, and configuration', status: 'completed', conclusion: 'success', startedAt: `${date}T03:54:52Z`, completedAt: `${date}T03:55:26Z` },
+    workflowFileSha256: observation.workflowFileSha256 ?? 'a'.repeat(64),
     scannedScopeSha256: scanScopeInputsSha256(policy),
   };
+  if (receiptVersion === 2) Object.assign(receipt, { checkRunId: observation.checkRunId, scanSummarySha256: observation.scanSummarySha256, scanSummary });
   receipt.receiptSha256 = scanObservationReceiptSha256(receipt);
   receipt.independentReview = { reviewer: 'codex', author: 'codex', result: 'PASS', fallback: 'provider-unavailable',
-    bindingSha256: policy.review.scanObservation.bindingSha256, evidenceSha256: policy.review.evidenceSha256 };
+    bindingSha256: observation.bindingSha256, evidenceSha256: policy.review.evidenceSha256 };
   return receipt;
 };
 const validateScope = (policy, identity, now, receipt = scanReceipt(policy)) => validateScanScope(policy, identity, now, receipt);
@@ -181,6 +205,148 @@ const bindScanWindow = (policy, observedAt, expiresAt) => {
   policy.review.scanObservation.bindingSha256 = scanScopeObservationBindingSha256(policy, scopeIdentity(policy));
   return policy;
 };
+
+test('source scan summary binds all exact scopes, inventory findings and reviewed identity', () => {
+  const policy = scopePolicy(), normalized = scanSummaryFixture(policy);
+  assert.deepEqual(normalized.records.map(record => record.scope), ['production', 'selected', 'standalone']);
+  for (const mutate of [
+    records => records.pop(),
+    records => { records[0].scanScopeInputsSha256 = '0'.repeat(64); },
+    records => { records[1].identity.firstPartySourceSha256 = '0'.repeat(64); },
+    records => { records[2].torrentScan.findingsRetained = []; },
+    records => records.push(records[0]),
+  ]) {
+    const records = structuredClone(normalized.records); mutate(records);
+    const summary = records.map(record => `<!-- kpanel-scan-observation:v1 ${Buffer.from(JSON.stringify(record)).toString('base64')} -->`).join('\n');
+    assert.throws(() => normalizeScanSummary(summary, policy, scopeIdentity(policy)));
+  }
+});
+
+test('source scan summary writes only inside the runner temporary directory', () => {
+  const root = mkdtempSync(join(tmpdir(), 'kpanel-step-summary-'));
+  const previous = { actions: process.env.GITHUB_ACTIONS, summary: process.env.GITHUB_STEP_SUMMARY, runner: process.env.RUNNER_TEMP };
+  try {
+    const summaryPath = join(root, 'step_summary');
+    writeFileSync(summaryPath, '');
+    process.env.GITHUB_ACTIONS = 'true';
+    process.env.GITHUB_STEP_SUMMARY = summaryPath;
+    process.env.RUNNER_TEMP = root;
+    appendScanSummary({ test: 'record' });
+    assert.match(readFileSync(summaryPath, 'utf8'), /kpanel-scan-observation:v1/);
+    process.env.GITHUB_STEP_SUMMARY = join(tmpdir(), 'outside-summary');
+    assert.throws(() => appendScanSummary({ test: 'record' }), /unsafe GitHub step summary path/);
+  } finally {
+    for (const [key, value] of [['GITHUB_ACTIONS', previous.actions], ['GITHUB_STEP_SUMMARY', previous.summary], ['RUNNER_TEMP', previous.runner]]) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});
+
+test('version two scan receipt binds the check-run summary and exact workflow identity', () => {
+  const policy = scopePolicy(), observation = policy.review.scanObservation, summary = scanSummaryFixture(policy);
+  observation.receiptVersion = 2;
+  observation.checkRunId = '148030425891';
+  observation.workflowFileSha256 = 'b'.repeat(64);
+  observation.scanSummarySha256 = summary.sha256;
+  const receipt = scanReceipt(policy, 2, summary.records);
+  observation.receiptSha256 = receipt.receiptSha256;
+  observation.bindingSha256 = scanScopeObservationBindingSha256(policy, scopeIdentity(policy));
+  receipt.independentReview.bindingSha256 = observation.bindingSha256;
+  assert.doesNotThrow(() => validateScope(policy, scopeIdentity(policy), new Date(policy.observedAt + 'T12:00:00Z'), receipt));
+  const changed = structuredClone(receipt);
+  changed.scanSummary[0].scanScopeInputsSha256 = '0'.repeat(64);
+  changed.scanSummarySha256 = '0'.repeat(64);
+  changed.receiptSha256 = scanObservationReceiptSha256(changed);
+  assert.throws(() => validateScope(policy, scopeIdentity(policy), new Date(policy.observedAt + 'T12:00:00Z'), changed), /trusted successful CI receipt/);
+});
+
+test('independent review must point to the committed report whose bytes match the evidence digest', () => {
+  const root = mkdtempSync(join(tmpdir(), 'kpanel-review-evidence-'));
+  try {
+    const git = (args, options = {}) => execFileSync('git', args, { cwd: root, encoding: 'utf8', ...options }).trim();
+    git(['init', '-b', 'main']);
+    git(['config', 'user.name', 'Review Fixture']);
+    git(['config', 'user.email', 'review-fixture@example.invalid']);
+    writeFileSync(join(root, 'candidate.txt'), 'candidate\n');
+    git(['add', '.']); git(['commit', '-m', 'candidate']);
+    const candidateSha = git(['rev-parse', 'HEAD']);
+    const report = Buffer.from('Independent read-only review report\n');
+    const evidenceSha256 = createHash('sha256').update(report).digest('hex');
+    const bindingSha256 = 'c'.repeat(64);
+    const evidencePath = join(root, '.governance', 'review-evidence', evidenceSha256 + '.md');
+    mkdirSync(join(root, '.governance', 'review-evidence'), { recursive: true });
+    writeFileSync(evidencePath, report);
+    git(['add', '.']);
+    git(['commit', '-m', 'Record independent review', '-m', 'Independent-Review: reviewer=codex author=codex result=PASS fallback=provider-unavailable detail=Claude CLI unauthenticated', '-m', `Scan-Scope-Review-Binding: sha256=${bindingSha256} evidence=${evidenceSha256}`]);
+    const policy = { review: { evidenceSha256, scanObservation: { bindingSha256 } } };
+    assert.equal(trustedIndependentReview(root, candidateSha, policy).evidenceSha256, evidenceSha256);
+    assert.throws(() => trustedIndependentReview(root, candidateSha, { review: { evidenceSha256: '0'.repeat(64), scanObservation: { bindingSha256 } } }));
+  } finally { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
+});
+
+test('trusted scan receipt reads public run, job and check-run evidence for the exact candidate', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'kpanel-ci-receipt-'));
+  try {
+    const git = (args, options = {}) => execFileSync('git', args, { cwd: root, encoding: 'utf8', ...options }).trim();
+    const workflow = readFileSync(join(repo, '.github/workflows/ci.yml'), 'utf8');
+    const policy = scopePolicy(), candidatePolicy = structuredClone(policy), observation = policy.review.scanObservation;
+    mkdirSync(join(root, '.github', 'workflows'), { recursive: true });
+    mkdirSync(join(root, 'scripts'), { recursive: true });
+    writeFileSync(join(root, '.github/workflows/ci.yml'), workflow);
+    writeFileSync(join(root, 'scripts/torrent-backport-scan-scope.json'), JSON.stringify(candidatePolicy));
+    git(['init', '-b', 'main']);
+    git(['config', 'user.name', 'Review Fixture']); git(['config', 'user.email', 'review-fixture@example.invalid']);
+    git(['remote', 'add', 'origin', 'git@github.com:kejilion/KPanel.git']);
+    git(['add', '.']); git(['commit', '-m', 'candidate']);
+    const candidateSha = git(['rev-parse', 'HEAD']);
+    const workflowFileSha256 = createHash('sha256').update(workflow.replaceAll('\r\n', '\n')).digest('hex');
+    const checkRunId = '456789123';
+    observation.receiptVersion = 2;
+    observation.candidateSha = candidateSha;
+    observation.checkRunId = checkRunId;
+    observation.workflowFileSha256 = workflowFileSha256;
+    const scanSummary = scanSummaryFixture(policy);
+    observation.scanSummarySha256 = scanSummary.sha256;
+    const receipt = scanReceipt(policy, 2, scanSummary.records);
+    observation.receiptSha256 = receipt.receiptSha256;
+    observation.bindingSha256 = scanScopeObservationBindingSha256(policy, scopeIdentity(policy));
+    const report = Buffer.from('Independent review fixture report\n');
+    policy.review.evidenceSha256 = createHash('sha256').update(report).digest('hex');
+    receipt.independentReview.bindingSha256 = observation.bindingSha256;
+    const evidencePath = join(root, '.governance', 'review-evidence', policy.review.evidenceSha256 + '.md');
+    mkdirSync(join(root, '.governance', 'review-evidence'), { recursive: true });
+    writeFileSync(evidencePath, report);
+    git(['add', '.']);
+    git(['commit', '-m', 'Record independent review', '-m', 'Independent-Review: reviewer=codex author=codex result=PASS fallback=provider-unavailable detail=Claude CLI unauthenticated', '-m', `Scan-Scope-Review-Binding: sha256=${observation.bindingSha256} evidence=${policy.review.evidenceSha256}`]);
+    const runId = Number(observation.workflowRunId), date = policy.observedAt;
+    const responses = {
+      run: { id: runId, workflow_id: 321313268, name: 'CI', path: '.github/workflows/ci.yml', event: 'push', head_branch: 'release/fixture', status: 'completed', conclusion: 'success', head_sha: candidateSha, created_at: `${date}T03:49:45Z`, run_attempt: 1 },
+      jobs: { total_count: 1, jobs: [{ id: Number(checkRunId), run_id: runId, head_sha: candidateSha, name: 'verify', status: 'completed', conclusion: 'success', steps: [{ name: 'Scan source, dependencies, secrets, and configuration', status: 'completed', conclusion: 'success', started_at: `${date}T03:54:52Z`, completed_at: `${date}T03:55:26Z` }] }] },
+      check: { id: Number(checkRunId), name: 'verify', head_sha: candidateSha, status: 'completed', conclusion: 'success', output: { summary: scanSummary.records.map(record => `<!-- kpanel-scan-observation:v1 ${Buffer.from(JSON.stringify(record)).toString('base64')} -->`).join('\n') } },
+    };
+    const calls = [];
+    const fetchJson = async url => {
+      calls.push(url);
+      if (url.endsWith(`/actions/runs/${observation.workflowRunId}`)) return structuredClone(responses.run);
+      if (url.endsWith(`/actions/runs/${observation.workflowRunId}/jobs?per_page=100`)) return structuredClone(responses.jobs);
+      if (url.endsWith(`/check-runs/${checkRunId}`)) return structuredClone(responses.check);
+      throw new Error('unexpected URL');
+    };
+    const trusted = await loadTrustedScanObservationReceipt(root, policy, { fetchJson, environment: {} });
+    assert.equal(trusted.candidateSha, candidateSha);
+    assert.equal(trusted.workflowFileSha256, workflowFileSha256);
+    assert.equal(trusted.scanSummarySha256, scanSummary.sha256);
+    assert.equal(trusted.receiptSha256, observation.receiptSha256);
+    assert.equal(trusted.independentReview.evidenceSha256, policy.review.evidenceSha256);
+    assert.doesNotThrow(() => validateScope(policy, scopeIdentity(policy), new Date(date + 'T12:00:00Z'), trusted));
+    assert.equal(calls.length, 3);
+    await assert.rejects(() => loadTrustedScanObservationReceipt(root, policy, { fetchJson: async url => {
+      const result = await fetchJson(url);
+      return url.endsWith(`/actions/runs/${observation.workflowRunId}`) ? { ...result, path: '.github/workflows/release.yml' } : result;
+    }, environment: {} }), /exact-scope scan/);
+  } finally { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
+});
 
 test('bounded scan scope expires, binds source and targets, and requires exact independently reviewed findings', () => {
   const policy = scopePolicy(), identity = scopeIdentity(policy), observed = new Date(policy.observedAt + 'T12:00:00Z');

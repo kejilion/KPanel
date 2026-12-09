@@ -390,8 +390,7 @@ if [[ "$requested_level" == "3" || "$requested_level" == "l3" || "$requested_lev
   node scripts/run-source-checks.mjs
   verify_scene_packs
   make security-audit
-  GOVERNANCE_CI_TOKEN="$governance_ci_token" bash scripts/security-scan.sh source
-  governance_ci_token=""
+  bash scripts/security-scan.sh source
   make build-linux-binaries
   build_verification_image
   bash scripts/check-managed-script-contract.sh kejilion-panel:verify
