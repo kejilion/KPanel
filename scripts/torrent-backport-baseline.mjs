@@ -561,8 +561,10 @@ export async function loadTrustedScanObservationReceipt(repo, policy, { fetchJso
     if (observation.checkRunId !== receipt.checkRunId || observation.workflowFileSha256 !== workflowFileSha256
         || observation.scanAnnotationsSha256 !== receipt.scanAnnotationsSha256) throw new Error('Trusted check-run annotations do not match the bound observation');
   } else if (receiptVersion !== 1) throw new Error('Unsupported scan observation receipt version');
+  const receiptSha256 = scanObservationReceiptSha256(receipt);
+  if (receiptSha256 !== observation.receiptSha256) throw new Error('Trusted GitHub scan receipt does not match its reviewed digest');
   const independentReview = trustedIndependentReview(repo, observation.candidateSha, policy);
-  return { ...receipt, receiptSha256: scanObservationReceiptSha256(receipt), independentReview };
+  return { ...receipt, receiptSha256, independentReview };
 }
 
 export function validateScanScope(policy, identity, now = new Date(), receipt, { observationOnly = false } = {}) {
