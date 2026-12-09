@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { runPlan } from '../run-source-checks.mjs';
 import { resolveBash } from '../run-repo-bash.mjs';
-import { baselineMod, firstPartySources, moduleEnvironment, parseModuleJSON, productionClosure, productionTargets, scannerManifest, validateBackport, validateScanScope, verifyModuleDeclarations, verifyModuleGraphs, verifyScanReport } from '../torrent-backport-baseline.mjs';
+import { baselineMod, firstPartySources, moduleEnvironment, parseModuleJSON, productionClosure, productionTargets, scanScopeObservationBindingSha256, scannerManifest, validateBackport, validateScanScope, verifyModuleDeclarations, verifyModuleGraphs, verifyScanReport } from '../torrent-backport-baseline.mjs';
 
 const repo = resolve(import.meta.dirname, '../..');
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -148,19 +148,46 @@ test('production closure retains exact selected versions and rejects incomplete 
 
 const scopePolicy = () => JSON.parse(readFileSync(join(repo, 'scripts/torrent-backport-scan-scope.json'), 'utf8'));
 const scopeIdentity = policy => Object.fromEntries(['sourceManifestSha256', 'selectedGraphSha256', 'buildTargetFilesSha256', 'closureSha256', 'firstPartySourceSha256'].map(key => [key, structuredClone(policy[key])]));
+const bindScanWindow = (policy, observedAt, expiresAt) => {
+  policy.observedAt = observedAt;
+  policy.expiresAt = expiresAt;
+  policy.review.scanObservation.observedAt = observedAt;
+  policy.review.scanObservation.expiresAt = expiresAt;
+  policy.review.scanObservation.bindingSha256 = scanScopeObservationBindingSha256(policy, scopeIdentity(policy));
+  return policy;
+};
 
 test('bounded scan scope expires, binds source and targets, and requires exact independently reviewed findings', () => {
   const policy = scopePolicy(), identity = scopeIdentity(policy), observed = new Date(policy.observedAt + 'T12:00:00Z');
   assert.doesNotThrow(() => validateScanScope(policy, identity, observed));
+  assert.throws(() => validateScanScope(policy, identity, new Date(NaN)), /window/);
   const beforeStart = new Date(Date.parse(policy.observedAt + 'T00:00:00Z') - 1).toISOString();
   for (const date of [beforeStart, policy.expiresAt + 'T00:00:00Z']) assert.throws(() => validateScanScope(policy, identity, new Date(date)), /window/);
   const stale = { ...policy, observedAt: '2026-11-06', expiresAt: '2026-11-20' };
   assert.throws(() => validateScanScope(stale, identity, observed), /window/);
+  for (const [observedAt, expiresAt] of [['2026-12-09', '2026-12-09'], ['2026-12-10', '2026-12-09']]) {
+    assert.throws(() => validateScanScope({ ...policy, observedAt, expiresAt }, identity, new Date('2026-12-08T12:00:00Z')), /window/);
+  }
   const overlongExpiration = new Date(Date.parse(policy.observedAt + 'T00:00:00Z') + 15 * 86400000).toISOString().slice(0, 10);
   const futureStart = new Date(Date.parse(policy.observedAt + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
-  for (const patch of [{ expiresAt: overlongExpiration }, { observedAt: futureStart }, { observedAt: '2026-02-30' }]) {
+  for (const patch of [{ expiresAt: overlongExpiration }, { observedAt: futureStart }]) {
     assert.throws(() => validateScanScope({ ...policy, ...patch }, identity, observed), /window/);
   }
+  const alternateWindow = bindScanWindow(structuredClone(policy), '2026-12-10', '2026-12-20');
+  assert.doesNotThrow(() => validateScanScope(alternateWindow, identity, new Date('2026-12-10T00:00:00.000Z')));
+  assert.doesNotThrow(() => validateScanScope(alternateWindow, identity, new Date('2026-12-19T23:59:59.999Z')));
+  const renewedWithoutReview = { ...structuredClone(policy), observedAt: '2026-12-10', expiresAt: '2026-12-24' };
+  assert.throws(() => validateScanScope(renewedWithoutReview, identity, new Date('2026-12-11T12:00:00Z')), /independent review/);
+  const renewedWithStaleBinding = bindScanWindow(structuredClone(policy), '2026-12-10', '2026-12-24');
+  renewedWithStaleBinding.review.scanObservation.bindingSha256 = policy.review.scanObservation.bindingSha256;
+  assert.throws(() => validateScanScope(renewedWithStaleBinding, identity, new Date('2026-12-11T12:00:00Z')), /independent review/);
+  const replacedScanEvidence = structuredClone(policy);
+  replacedScanEvidence.review.scanObservation.logSha256 = '0'.repeat(64);
+  assert.throws(() => validateScanScope(replacedScanEvidence, identity, observed), /independent review/);
+  const marchControl = bindScanWindow(structuredClone(policy), '2026-03-02', '2026-03-05');
+  assert.doesNotThrow(() => validateScanScope(marchControl, scopeIdentity(marchControl), new Date('2026-03-03T00:00:00Z')));
+  const impossibleCalendarDate = bindScanWindow(structuredClone(policy), '2026-02-30', '2026-03-05');
+  assert.throws(() => validateScanScope(impossibleCalendarDate, scopeIdentity(impossibleCalendarDate), new Date('2026-03-03T00:00:00Z')), /window/);
   for (const key of ['sourceManifestSha256', 'selectedGraphSha256', 'closureSha256', 'buildTargetFilesSha256', 'firstPartySourceSha256']) {
     assert.throws(() => validateScanScope(policy, { ...identity, [key]: 'changed' }, observed), /changed/);
   }
@@ -175,6 +202,7 @@ test('bounded scan scope expires, binds source and targets, and requires exact i
   for (const id of ['CVE-2026-135388', 'CVE-2026-135389', 'CVE-2026-135390', 'CVE-2026-135392']) {
     const swapped = structuredClone(policy);
     swapped.findings.find(f => f.id === id).id = 'CVE-2026-999999';
+    swapped.review.scanObservation.bindingSha256 = scanScopeObservationBindingSha256(swapped, scopeIdentity(swapped));
     assert.throws(() => validateScanScope(swapped, identity, observed), /reviewed standalone Pion DTLS finding/);
   }
 });

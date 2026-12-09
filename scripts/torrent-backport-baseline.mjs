@@ -98,6 +98,27 @@ export function scannerManifest(modules, scope) {
   return `module kpanel.local/diagnostics/${scope}\n\ngo 1.27.4\n\nrequire (\n${modules.map(m => `\t${m.Path} ${m.Version}`).join('\n')}\n)\n`;
 }
 
+export function scanScopeObservationBindingSha256(policy, identity) {
+  const observation = policy.review?.scanObservation;
+  if (!observation || !Array.isArray(policy.findings)) return '';
+  const boundIdentity = Object.fromEntries(['sourceManifestSha256', 'selectedGraphSha256', 'buildTargetFilesSha256', 'closureSha256', 'firstPartySourceSha256']
+    .map(key => [key, identity[key]]));
+  const binding = {
+    observedAt: policy.observedAt,
+    expiresAt: policy.expiresAt,
+    scanObservation: {
+      observedAt: observation.observedAt,
+      expiresAt: observation.expiresAt,
+      workflowRunId: observation.workflowRunId,
+      candidateSha: observation.candidateSha,
+      logSha256: observation.logSha256,
+    },
+    identity: boundIdentity,
+    findings: policy.findings,
+  };
+  return hash(JSON.stringify(binding));
+}
+
 export function validateScanScope(policy, identity, now = new Date()) {
   const date = value => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value ?? '')) return NaN;
@@ -105,16 +126,25 @@ export function validateScanScope(policy, identity, now = new Date()) {
     return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value ? parsed : NaN;
   };
   const observed = date(policy.observedAt), expires = date(policy.expiresAt);
+  const nowMs = now.getTime();
   if (policy.schemaVersion !== 1 || !Number.isFinite(observed) || !Number.isFinite(expires)
-      || now.getTime() < observed || now.getTime() >= expires
+      || expires <= observed || !Number.isFinite(nowMs) || nowMs < observed || nowMs >= expires
       || expires - observed > 14 * 86400000) throw new Error('Scan scope is not within its reviewed observation window');
   if (policy.sourceManifestSha256 !== SOURCE_MANIFEST_SHA256 || policy.sourceManifestSha256 !== identity.sourceManifestSha256
       || policy.closureSha256 !== identity.closureSha256 || !/^[a-f0-9]{64}$/.test(policy.closureSha256 ?? '')
       || policy.selectedGraphSha256 !== identity.selectedGraphSha256
       || policy.firstPartySourceSha256 !== identity.firstPartySourceSha256 || !/^[a-f0-9]{64}$/.test(policy.firstPartySourceSha256 ?? '')
       || JSON.stringify(policy.buildTargetFilesSha256) !== JSON.stringify(identity.buildTargetFilesSha256)) throw new Error('Scan scope source, targets or closure changed');
+  const observation = policy.review?.scanObservation;
   if (policy.review?.state !== 'reviewed' || !policy.owner || !policy.review.reviewerRole
-      || !/^[a-f0-9]{64}$/.test(policy.review.evidenceSha256 ?? '')) throw new Error('Scan scope requires independent review');
+      || !/^[a-f0-9]{64}$/.test(policy.review.evidenceSha256 ?? '')
+      || observation?.observedAt !== policy.observedAt || observation?.expiresAt !== policy.expiresAt
+      || !/^\d{1,20}$/.test(observation?.workflowRunId ?? '')
+      || !/^[a-f0-9]{40}$/.test(observation?.candidateSha ?? '')
+      || !/^[a-f0-9]{64}$/.test(observation?.logSha256 ?? '')
+      || observation.bindingSha256 !== scanScopeObservationBindingSha256(policy, identity)) {
+    throw new Error('Scan scope requires independent review bound to its exact observation window and scan');
+  }
   if (!Array.isArray(policy.findings) || policy.findings.length !== 42) throw new Error('Unexpected bounded scan scope');
   const keys = new Set();
   for (const f of policy.findings) {
