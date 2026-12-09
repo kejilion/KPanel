@@ -110,23 +110,25 @@ func TestSharedScriptMigrationLegacyRootfs(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	usr, err := os.Stat("/usr")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod("/usr", 0775); err != nil {
-		t.Fatal(err)
-	}
-	err = migrateSharedScript(ctx)
-	unsafeMode, statErr := os.Stat("/usr")
-	if restoreErr := os.Chmod("/usr", usr.Mode()); restoreErr != nil {
-		t.Fatal(restoreErr)
-	}
-	if err == nil || !strings.Contains(err.Error(), "/usr: mode 775 allows group or other users to write") {
-		t.Fatalf("migration did not report the blocking path and mode: %v", err)
-	}
-	if statErr != nil || unsafeMode.Mode().Perm() != 0775 {
-		t.Fatal("migration changed the host directory permissions")
+	for _, path := range []string{"/", "/root", "/usr", "/usr/bin", "/usr/local", "/usr/local/bin", "/root/kejilion.sh"} {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, 0775); err != nil {
+			t.Fatal(err)
+		}
+		err = migrateSharedScript(ctx)
+		unsafeMode, statErr := os.Stat(path)
+		if restoreErr := os.Chmod(path, info.Mode()); restoreErr != nil {
+			t.Fatal(restoreErr)
+		}
+		if err == nil || !strings.Contains(err.Error(), path+": mode 775 allows group or other users to write") {
+			t.Fatalf("migration did not report the blocking path and mode: %v", err)
+		}
+		if statErr != nil || unsafeMode.Mode().Perm() != 0775 {
+			t.Fatalf("migration changed permissions on %s", path)
+		}
 	}
 	for path, want := range map[string]string{app + "/bin/kejilion.sh": next, "/usr/local/bin/k": old} {
 		got, err := os.ReadFile(path)
