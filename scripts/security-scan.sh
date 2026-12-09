@@ -2,9 +2,18 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+target_root="${KPANEL_SCAN_TARGET_ROOT:-$repo_root}"
+[[ -d "$target_root" ]] || { echo 'KPANEL_SCAN_TARGET_ROOT must be an existing directory.' >&2; exit 2; }
+target_root="$(cd "$target_root" && pwd -P)"
 mode="${1:-source}"
+scan_observation_mode="${KPANEL_SCAN_OBSERVATION_MODE:-strict}"
 trivy_image="${TRIVY_IMAGE:-aquasec/trivy@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969}"
 cache_dir="${TRIVY_CACHE_DIR:-${TMPDIR:-/tmp}/kpanel-trivy-cache}"
+
+[[ "$scan_observation_mode" == strict || "$scan_observation_mode" == observe ]] || {
+  echo 'KPANEL_SCAN_OBSERVATION_MODE must be strict or observe.' >&2
+  exit 2
+}
 
 command -v docker >/dev/null 2>&1 || {
   echo "Docker is required for the pinned Trivy security scan." >&2
@@ -28,12 +37,16 @@ fi
 
 case "$mode" in
   source)
+    [[ -f "$repo_root/.trivyignore.yaml" && ! -L "$repo_root/.trivyignore.yaml" ]] || {
+      echo 'Trusted Trivy ignore file is missing or unsafe.' >&2
+      exit 1
+    }
     # Keep every upstream source file, including manifests and development recipes,
     # in the secret scan. Scanner-type routing below must never hide secrets.
     docker run --rm \
       "${network_args[@]}" \
       "${proxy_args[@]}" \
-      -v "$repo_root:/src:ro" \
+      -v "$target_root:/src:ro" \
       -v "$cache_dir:/root/.cache/trivy" \
       "$trivy_image" \
       fs \
@@ -44,14 +57,15 @@ case "$mode" in
     docker run --rm \
       "${network_args[@]}" \
       "${proxy_args[@]}" \
-      -v "$repo_root:/src:ro" \
+      -v "$target_root:/src:ro" \
+      -v "$repo_root/.trivyignore.yaml:/trusted-trivyignore.yaml:ro" \
       -v "$cache_dir:/root/.cache/trivy" \
       "$trivy_image" \
       fs \
       --scanners vuln,misconfig \
       --severity HIGH,CRITICAL \
       --exit-code 1 \
-      --ignorefile /src/.trivyignore.yaml \
+      --ignorefile /trusted-trivyignore.yaml \
       --skip-files /src/go.sum \
       --skip-files /src/third_party/torrent/go.mod \
       --skip-files /src/third_party/torrent/go.sum \
@@ -68,7 +82,7 @@ case "$mode" in
     [[ -d "$baseline_root" ]] || mkdir -m 700 -- "$baseline_root"
     baseline_dir="$(mktemp -d "$baseline_root/torrent-baseline.XXXXXXXX")"
     trap 'rm -rf -- "$baseline_dir"' EXIT
-    node "$repo_root/scripts/torrent-backport-baseline.mjs" scan-inventories "$baseline_dir"
+    node "$repo_root/scripts/torrent-backport-baseline.mjs" scan-inventories "$baseline_dir" "$scan_observation_mode" "$target_root"
     for scope in production selected standalone; do
       scanners=vuln
       [[ "$scope" != standalone ]] || scanners=vuln,misconfig
@@ -101,7 +115,7 @@ case "$mode" in
       printf '\ntrivy_raw_begin scope=%s stream=stderr exit=%s\n' "$scope" "$scanner_status" >&2
       cat -- "$stderr" >&2
       printf '\ntrivy_raw_end scope=%s stream=stderr\n' "$scope" >&2
-      node "$repo_root/scripts/torrent-backport-baseline.mjs" check-report "$baseline_dir" "$scope" "$report" "$scanner_status" "$stderr"
+      node "$repo_root/scripts/torrent-backport-baseline.mjs" check-report "$baseline_dir" "$scope" "$report" "$scanner_status" "$stderr" "$scan_observation_mode" "$target_root"
     done
     ;;
   image)

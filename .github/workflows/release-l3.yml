@@ -42,6 +42,7 @@ jobs:
         env:
           KPANEL_CANDIDATE_SHA: ${{ inputs.candidate || github.sha }}
           KPANEL_L3_EVIDENCE: ${{ runner.temp }}/l3-${{ github.run_id }}-${{ github.run_attempt }}
+          KPANEL_SCAN_OBSERVATION_MODE: strict
           GOVERNANCE_CI_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail

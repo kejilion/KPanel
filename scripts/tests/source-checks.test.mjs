@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { runPlan } from '../run-source-checks.mjs';
 import { resolveBash } from '../run-repo-bash.mjs';
-import { baselineMod, firstPartySources, moduleEnvironment, parseModuleJSON, productionClosure, productionTargets, scannerManifest, validateBackport, validateScanScope, verifyModuleDeclarations, verifyModuleGraphs, verifyScanReport } from '../torrent-backport-baseline.mjs';
+import { appendScanSummary, assertScanCheckoutClean, baselineMod, firstPartySources, loadTrustedScanObservationReceipt, moduleEnvironment, normalizeScanAnnotations, parseModuleJSON, productionClosure, productionTargets, scanObservationReceiptSha256, scanScopeInputsSha256, scanScopeObservationBindingSha256, scannerManifest, trustedIndependentReview, validateBackport, validateScanScope, verifyModuleDeclarations, verifyModuleGraphs, verifyScanReport } from '../torrent-backport-baseline.mjs';
 
 const repo = resolve(import.meta.dirname, '../..');
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -107,7 +107,14 @@ test('torrent provenance and scanner inventory retain the upstream module identi
   assert.equal(provenance.sourceManifestSha256, createHash('sha256').update(`${provenance.module}@${provenance.version} ${provenance.moduleSum}`).digest('hex'));
   const makefile = readFileSync(join(repo, 'Makefile'), 'utf8');
   assert.match(makefile, /security-audit-go:\s+\$\(GO\) run golang\.org\/x\/vuln\/cmd\/govulncheck@v1\.6\.0 \.\/\.\.\.\s+node scripts\/torrent-backport-baseline\.mjs govuln/);
-  for (const workflow of ['ci.yml', 'release.yml']) assert.match(readFileSync(join(repo, '.github/workflows', workflow), 'utf8'), /run: make security-audit-go/);
+  for (const workflow of ['ci.yml', 'release.yml']) {
+    const source = readFileSync(join(repo, '.github/workflows', workflow), 'utf8');
+    assert.match(source, /run: make security-audit-go/);
+    assert.match(source, /- name: Scan source, dependencies, secrets, and configuration[\s\S]*?run: bash scripts\/security-scan\.sh source/);
+    assert.doesNotMatch(source, /- name: Scan source, dependencies, secrets, and configuration\s+env:\s+GOVERNANCE_CI_TOKEN:/);
+  }
+  const release = readFileSync(join(repo, '.github/workflows/release.yml'), 'utf8');
+  assert.doesNotMatch(release, /  release:\n[\s\S]{0,300}actions: read/);
   const scan = readFileSync(join(repo, 'scripts/security-scan.sh'), 'utf8');
   assert.match(scan, /--scanners secret/);
   assert.match(scan, /--scanners vuln,misconfig/);
@@ -146,27 +153,483 @@ test('production closure retains exact selected versions and rejects incomplete 
   }
 });
 
-const scopePolicy = () => JSON.parse(readFileSync(join(repo, 'scripts/torrent-backport-scan-scope.json'), 'utf8'));
 const scopeIdentity = policy => Object.fromEntries(['sourceManifestSha256', 'selectedGraphSha256', 'buildTargetFilesSha256', 'closureSha256', 'firstPartySourceSha256'].map(key => [key, structuredClone(policy[key])]));
+const scopePolicy = (source = JSON.parse(readFileSync(join(repo, 'scripts/torrent-backport-scan-scope.json'), 'utf8'))) => {
+  const policy = structuredClone(source), observation = policy.review.scanObservation;
+  observation.receiptVersion = 1;
+  observation.receiptSha256 = scanReceipt(policy, 1).receiptSha256;
+  observation.bindingSha256 = scanScopeObservationBindingSha256(policy, scopeIdentity(policy));
+  return policy;
+};
+const scanAnnotationRows = records => records.map(record => ({ annotation_level: 'notice', path: 'scripts/torrent-backport-baseline.mjs', start_line: 1, end_line: 1,
+  title: `kpanel-scan-observation-v1:${record.scope}`, message: Buffer.from(JSON.stringify(record)).toString('base64') }));
+const scanAnnotationFixture = (policy, context = {}) => {
+  const identity = scopeIdentity(policy);
+  const records = ['production', 'selected', 'standalone'].map(scope => {
+    const findingsRetained = policy.findings.filter(item => item.scope === scope)
+      .map(({ kind, id, module, version, severity }) => ({ kind, id, module, version, severity }))
+      .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+    return { schemaVersion: 1, scope, candidateSha: context.candidateSha ?? 'a'.repeat(40),
+      sourceWorkflowRunId: context.sourceWorkflowRunId ?? '123456789', controlSha: context.controlSha ?? 'b'.repeat(40),
+      scanScopeInputsSha256: scanScopeInputsSha256(policy), identity,
+      torrentScan: { scope, actualScannerExitCode: findingsRetained.length ? 1 : 0, packageCount: 1, findingsRetained,
+        disposition: scope === 'production' ? 'production-scan-passed' : 'complete-inventory-with-reviewed-findings-retained' } };
+  });
+  return normalizeScanAnnotations(scanAnnotationRows(records), policy, identity, context);
+};
+const scanReceipt = (policy, receiptVersion = policy.review.scanObservation.receiptVersion ?? 1, scanAnnotations = []) => {
+  const date = policy.observedAt;
+  const observation = policy.review.scanObservation;
+  const isTrustedObservation = receiptVersion === 2;
+  const controlSha = observation.controlSha ?? observation.candidateSha;
+  const receipt = {
+    receiptVersion,
+    workflowRunId: observation.workflowRunId,
+    sourceWorkflowRunId: isTrustedObservation ? observation.sourceWorkflowRunId : undefined,
+    controlSha: isTrustedObservation ? controlSha : undefined,
+    workflowName: isTrustedObservation ? 'Trusted source scan' : 'CI',
+    workflowId: isTrustedObservation ? 987654321 : 321313268,
+    workflowPath: isTrustedObservation ? '.github/workflows/scan-observation.yml' : '.github/workflows/ci.yml',
+    event: isTrustedObservation ? 'workflow_run' : 'push',
+    runAttempt: 1,
+    status: 'completed',
+    conclusion: 'success',
+    candidateSha: observation.candidateSha,
+    createdAt: `${date}T03:49:45Z`,
+    job: { id: observation.checkRunId ?? '148030425891', runId: observation.workflowRunId, headSha: isTrustedObservation ? controlSha : observation.candidateSha,
+      name: isTrustedObservation ? 'observe' : 'verify', status: 'completed', conclusion: 'success' },
+    scanStep: { name: isTrustedObservation ? 'Run trusted source scan' : 'Scan source, dependencies, secrets, and configuration', status: 'completed', conclusion: 'success', startedAt: `${date}T03:54:52Z`, completedAt: `${date}T03:55:26Z` },
+    workflowFileSha256: observation.workflowFileSha256 ?? 'a'.repeat(64),
+    scannedScopeSha256: scanScopeInputsSha256(policy, receiptVersion),
+  };
+  if (receiptVersion === 2) Object.assign(receipt, { checkRunId: observation.checkRunId, scanAnnotationsSha256: observation.scanAnnotationsSha256, scanAnnotations });
+  receipt.receiptSha256 = scanObservationReceiptSha256(receipt);
+  receipt.independentReview = { reviewer: 'codex', author: 'codex', result: 'PASS', fallback: 'provider-unavailable',
+    bindingSha256: observation.bindingSha256, evidenceSha256: policy.review.evidenceSha256 };
+  return receipt;
+};
+const validateScope = (policy, identity, now, receipt = scanReceipt(policy)) => validateScanScope(policy, identity, now, receipt);
+const bindScanWindow = (policy, observedAt, expiresAt) => {
+  policy.observedAt = observedAt;
+  policy.expiresAt = expiresAt;
+  policy.review.scanObservation.observedAt = observedAt;
+  policy.review.scanObservation.expiresAt = expiresAt;
+  policy.review.scanObservation.receiptSha256 = scanReceipt(policy).receiptSha256;
+  policy.review.scanObservation.bindingSha256 = scanScopeObservationBindingSha256(policy, scopeIdentity(policy));
+  return policy;
+};
+
+test('source scan annotations bind all exact scopes, inventory findings and reviewed identity', () => {
+  const policy = scopePolicy(), normalized = scanAnnotationFixture(policy);
+  assert.deepEqual(normalized.records.map(record => record.scope), ['production', 'selected', 'standalone']);
+  for (const mutate of [
+    records => records.pop(),
+    records => { records[0].scanScopeInputsSha256 = '0'.repeat(64); },
+    records => { records[1].identity.firstPartySourceSha256 = '0'.repeat(64); },
+    records => { records[2].torrentScan.findingsRetained.push({ kind: 'vulnerability', id: 'CVE-2099-1', module: 'example.invalid/unknown', version: 'v1.0.0', severity: 'HIGH' }); },
+    records => records.push(records[0]),
+  ]) {
+    const records = structuredClone(normalized.records); mutate(records);
+    assert.throws(() => normalizeScanAnnotations(scanAnnotationRows(records), policy, scopeIdentity(policy)));
+  }
+  const resolved = structuredClone(normalized.records);
+  resolved[1].torrentScan.findingsRetained.shift();
+  resolved[1].torrentScan.actualScannerExitCode = resolved[1].torrentScan.findingsRetained.length ? 1 : 0;
+  assert.doesNotThrow(() => normalizeScanAnnotations(scanAnnotationRows(resolved), policy, scopeIdentity(policy)),
+    'a reviewed advisory that no longer appears in the live scanner database may disappear from the receipt');
+  const clean = structuredClone(normalized.records);
+  for (const record of clean) {
+    record.torrentScan.findingsRetained = [];
+    record.torrentScan.actualScannerExitCode = 0;
+  }
+  assert.doesNotThrow(() => normalizeScanAnnotations(scanAnnotationRows(clean), policy, scopeIdentity(policy)),
+    'a fully clean live report is valid when every scanner exits successfully');
+  const duplicate = structuredClone(normalized.records);
+  duplicate[1].torrentScan.findingsRetained.push(structuredClone(duplicate[1].torrentScan.findingsRetained[0]));
+  assert.throws(() => normalizeScanAnnotations(scanAnnotationRows(duplicate), policy, scopeIdentity(policy)), /duplicate or unreviewed/);
+  const annotations = scanAnnotationRows(normalized.records);
+  for (const mutate of [
+    rows => { rows[0].annotation_level = 'warning'; },
+    rows => { rows[0].path = '.github/workflows/ci.yml'; },
+    rows => { rows[0].title = 'untrusted'; },
+    rows => { rows[0].title = 'kpanel-scan-observation-v1:selected'; },
+    rows => { rows[0].message = '!!'; },
+  ]) {
+    const changed = structuredClone(annotations); mutate(changed);
+    assert.throws(() => normalizeScanAnnotations(changed, policy, scopeIdentity(policy)));
+  }
+  assert.throws(() => normalizeScanAnnotations(annotations, policy, scopeIdentity(policy), {
+    candidateSha: 'f'.repeat(40), sourceWorkflowRunId: '123456789', controlSha: 'b'.repeat(40),
+  }), /not bound to the trusted workflow candidate/);
+});
+
+test('trusted scan annotations are deferred to a runner-owned file inside the temporary directory', () => {
+  const root = mkdtempSync(join(tmpdir(), 'kpanel-step-summary-'));
+  const previous = { actions: process.env.GITHUB_ACTIONS, summary: process.env.GITHUB_STEP_SUMMARY, runner: process.env.RUNNER_TEMP,
+    control: process.env.KPANEL_SCAN_TRUSTED_CONTROL_SHA, annotationOutput: process.env.KPANEL_SCAN_ANNOTATION_OUTPUT };
+  try {
+    const summaryPath = join(root, 'step_summary');
+    writeFileSync(summaryPath, '');
+    process.env.GITHUB_ACTIONS = 'true';
+    process.env.GITHUB_STEP_SUMMARY = summaryPath;
+    process.env.RUNNER_TEMP = root;
+    process.env.KPANEL_SCAN_ANNOTATION_OUTPUT = join(root, 'source-scan-annotations.txt');
+    const written = [];
+    const originalWrite = process.stdout.write;
+    process.stdout.write = function(chunk, ...args) { written.push(String(chunk)); return true; };
+    try {
+      appendScanSummary({ schemaVersion: 1, scope: 'selected', controlSha: '' });
+      process.env.KPANEL_SCAN_TRUSTED_CONTROL_SHA = 'a'.repeat(40);
+      appendScanSummary({ schemaVersion: 1, scope: 'selected', controlSha: 'a'.repeat(40) });
+    }
+    finally { process.stdout.write = originalWrite; }
+    assert.match(readFileSync(summaryPath, 'utf8'), /kpanel-scan-observation:v1/);
+    assert.equal(written.join(''), '', 'scanner output must not directly reach the GitHub workflow-command parser');
+    assert.match(readFileSync(process.env.KPANEL_SCAN_ANNOTATION_OUTPUT, 'utf8'), /::notice file=scripts\/torrent-backport-baseline\.mjs,line=1,title=kpanel-scan-observation-v1:selected::[A-Za-z0-9+/=]+/);
+    process.env.KPANEL_SCAN_ANNOTATION_OUTPUT = join(tmpdir(), 'outside-annotations');
+    assert.throws(() => appendScanSummary({ schemaVersion: 1, scope: 'selected', controlSha: 'a'.repeat(40) }), /unsafe trusted scan annotation output path/);
+    process.env.GITHUB_STEP_SUMMARY = join(tmpdir(), 'outside-summary');
+    assert.throws(() => appendScanSummary({ test: 'record' }), /unsafe GitHub step summary path/);
+  } finally {
+    for (const [key, value] of [['GITHUB_ACTIONS', previous.actions], ['GITHUB_STEP_SUMMARY', previous.summary], ['RUNNER_TEMP', previous.runner],
+      ['KPANEL_SCAN_TRUSTED_CONTROL_SHA', previous.control], ['KPANEL_SCAN_ANNOTATION_OUTPUT', previous.annotationOutput]]) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});
+
+test('version two scan receipt binds check-run annotations and exact workflow identity', () => {
+  const policy = scopePolicy(), observation = policy.review.scanObservation;
+  observation.receiptVersion = 2;
+  observation.checkRunId = '148030425891';
+  observation.sourceWorkflowRunId = '9876543210';
+  observation.controlSha = 'c'.repeat(40);
+  observation.workflowFileSha256 = 'b'.repeat(64);
+  const annotations = scanAnnotationFixture(policy, { candidateSha: observation.candidateSha,
+    sourceWorkflowRunId: observation.sourceWorkflowRunId, controlSha: observation.controlSha });
+  observation.scanAnnotationsSha256 = annotations.sha256;
+  const receipt = scanReceipt(policy, 2, annotations.records);
+  observation.receiptSha256 = receipt.receiptSha256;
+  observation.bindingSha256 = scanScopeObservationBindingSha256(policy, scopeIdentity(policy));
+  receipt.independentReview.bindingSha256 = observation.bindingSha256;
+  assert.doesNotThrow(() => validateScope(policy, scopeIdentity(policy), new Date(policy.observedAt + 'T12:00:00Z'), receipt));
+  const changed = structuredClone(receipt);
+  changed.scanAnnotations[0].scanScopeInputsSha256 = '0'.repeat(64);
+  changed.scanAnnotationsSha256 = '0'.repeat(64);
+  changed.receiptSha256 = scanObservationReceiptSha256(changed);
+  assert.throws(() => validateScope(policy, scopeIdentity(policy), new Date(policy.observedAt + 'T12:00:00Z'), changed), /trusted successful CI receipt/);
+});
+
+test('source-check fixtures keep the legacy receipt pinned while following explicit v2 policy fixtures', () => {
+  const sourcePolicy = JSON.parse(readFileSync(join(repo, 'scripts/torrent-backport-scan-scope.json'), 'utf8'));
+  sourcePolicy.review.scanObservation.receiptVersion = 2;
+  const legacy = scopePolicy(sourcePolicy);
+  assert.equal(legacy.review.scanObservation.receiptVersion, 1);
+  assert.equal(scanReceipt(legacy).receiptVersion, 1);
+  legacy.review.scanObservation.receiptVersion = 2;
+  assert.equal(scanReceipt(legacy).receiptVersion, 2);
+});
+
+test('independent review must point to the committed report whose bytes match the evidence digest', () => {
+  const root = mkdtempSync(join(tmpdir(), 'kpanel-review-evidence-'));
+  try {
+    const git = (args, options = {}) => execFileSync('git', args, { cwd: root, encoding: 'utf8', ...options }).trim();
+    git(['init', '-b', 'main']);
+    git(['config', 'user.name', 'Review Fixture']);
+    git(['config', 'user.email', 'review-fixture@example.invalid']);
+    writeFileSync(join(root, 'candidate.txt'), 'candidate\n');
+    git(['add', '.']); git(['commit', '-m', 'candidate']);
+    const candidateSha = git(['rev-parse', 'HEAD']);
+    const report = Buffer.from('Independent read-only review report\n');
+    const evidenceSha256 = createHash('sha256').update(report).digest('hex');
+    const bindingSha256 = 'c'.repeat(64);
+    const evidencePath = join(root, '.governance', 'review-evidence', evidenceSha256 + '.md');
+    mkdirSync(join(root, '.governance', 'review-evidence'), { recursive: true });
+    writeFileSync(evidencePath, report);
+    git(['add', '.']);
+    git(['commit', '-m', 'Record independent review', '-m', `Independent-Review: reviewer=codex author=codex result=PASS fallback=provider-unavailable detail=Claude CLI unauthenticated\nScan-Scope-Review-Binding: sha256=${bindingSha256} evidence=${evidenceSha256}`]);
+    const policy = { review: { evidenceSha256, scanObservation: { bindingSha256 } } };
+    assert.equal(trustedIndependentReview(root, candidateSha, policy).evidenceSha256, evidenceSha256);
+    assert.throws(() => trustedIndependentReview(root, candidateSha, { review: { evidenceSha256: '0'.repeat(64), scanObservation: { bindingSha256 } } }));
+  } finally { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
+});
+
+test('independent review trailers must be unique and present in the report commit', () => {
+  const root = mkdtempSync(join(tmpdir(), 'kpanel-review-trailer-'));
+  try {
+    const git = (args, options = {}) => execFileSync('git', args, { cwd: root, encoding: 'utf8', ...options }).trim();
+    git(['init', '-b', 'main']);
+    git(['config', 'user.name', 'Review Fixture']); git(['config', 'user.email', 'review-fixture@example.invalid']);
+    writeFileSync(join(root, 'candidate.txt'), 'candidate\n');
+    git(['add', '.']); git(['commit', '-m', 'candidate']);
+    const candidateSha = git(['rev-parse', 'HEAD']);
+    const report = Buffer.from('Independent read-only review report\n');
+    const evidenceSha256 = createHash('sha256').update(report).digest('hex');
+    const bindingSha256 = 'd'.repeat(64);
+    const reviewTrailer = 'Independent-Review: reviewer=codex author=codex result=PASS fallback=provider-unavailable detail=Claude CLI unauthenticated';
+    const bindingTrailer = `Scan-Scope-Review-Binding: sha256=${bindingSha256} evidence=${evidenceSha256}`;
+    git(['commit', '--allow-empty', '-m', `Claim review before report\n${reviewTrailer}\n${bindingTrailer}`]);
+    const evidencePath = join(root, '.governance', 'review-evidence', evidenceSha256 + '.md');
+    mkdirSync(join(root, '.governance', 'review-evidence'), { recursive: true });
+    writeFileSync(evidencePath, report);
+    git(['add', '.']); git(['commit', '-m', 'Add report after review claim']);
+    const policy = { review: { evidenceSha256, scanObservation: { bindingSha256 } } };
+    assert.throws(() => trustedIndependentReview(root, candidateSha, policy), /no independent review commit/);
+    git(['commit', '--allow-empty', '-m', `Duplicate review\n${reviewTrailer}\n${reviewTrailer}\n${bindingTrailer}`]);
+    assert.throws(() => trustedIndependentReview(root, candidateSha, policy), /no independent review commit/);
+  } finally { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
+});
+
+test('independent review commits must descend from the candidate', () => {
+  const root = mkdtempSync(join(tmpdir(), 'kpanel-review-side-branch-'));
+  try {
+    const git = (args, options = {}) => execFileSync('git', args, { cwd: root, encoding: 'utf8', ...options }).trim();
+    git(['init', '-b', 'main']);
+    git(['config', 'user.name', 'Review Fixture']); git(['config', 'user.email', 'review-fixture@example.invalid']);
+    writeFileSync(join(root, 'base.txt'), 'base\\n');
+    git(['add', '.']); git(['commit', '-m', 'base']);
+    const baseSha = git(['rev-parse', 'HEAD']);
+    writeFileSync(join(root, 'candidate.txt'), 'candidate\\n');
+    git(['add', '.']); git(['commit', '-m', 'candidate']);
+    const candidateSha = git(['rev-parse', 'HEAD']);
+    git(['checkout', '-b', 'review-side', baseSha]);
+    const report = Buffer.from('Side branch review report\\n');
+    const evidenceSha256 = createHash('sha256').update(report).digest('hex');
+    const bindingSha256 = 'e'.repeat(64);
+    const evidencePath = join(root, '.governance', 'review-evidence', evidenceSha256 + '.md');
+    mkdirSync(join(root, '.governance', 'review-evidence'), { recursive: true });
+    writeFileSync(evidencePath, report);
+    git(['add', '.']);
+    git(['commit', '-m', 'Record side review', '-m',
+      'Independent-Review: reviewer=codex author=codex result=PASS fallback=provider-unavailable detail=Claude CLI unavailable\nScan-Scope-Review-Binding: sha256=' + bindingSha256 + ' evidence=' + evidenceSha256]);
+    git(['checkout', 'main']);
+    git(['merge', '--no-ff', 'review-side', '-m', 'Merge side review']);
+    const sideReviewSha = git(['rev-parse', 'review-side']);
+    const sideReviewMessage = git(['show', '-s', '--format=%B', sideReviewSha]);
+    const sideReviewTrailers = execFileSync('git', ['interpret-trailers', '--parse'], { cwd: root, encoding: 'utf8', input: sideReviewMessage });
+    assert.equal(sideReviewTrailers.split(/\r?\n/).filter(Boolean).length, 2);
+    assert.equal(spawnSync('git', ['merge-base', '--is-ancestor', candidateSha, sideReviewSha], { cwd: root }).status, 1);
+    execFileSync('git', ['cat-file', '-e', sideReviewSha + ':.governance/review-evidence/' + evidenceSha256 + '.md'], { cwd: root, stdio: 'ignore' });
+    const policy = { review: { evidenceSha256, scanObservation: { bindingSha256 } } };
+    assert.throws(() => trustedIndependentReview(root, candidateSha, policy), /no independent review commit/);
+  } finally { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
+});
+
+test('trusted scan checkout binds Go manifests to exact committed blobs', () => {
+  const root = mkdtempSync(join(tmpdir(), 'kpanel-trusted-checkout-'));
+  try {
+    const git = (args, options = {}) => execFileSync('git', args, { cwd: root, encoding: 'utf8', ...options }).trim();
+    git(['init', '-b', 'main']);
+    git(['config', 'user.name', 'Scan Fixture']); git(['config', 'user.email', 'scan-fixture@example.invalid']);
+    writeFileSync(join(root, 'go.mod'), 'module example.invalid/panel\n');
+    writeFileSync(join(root, 'go.sum'), 'example.invalid/module v1.0.0 h1:fixture\n');
+    git(['add', '.']); git(['commit', '-m', 'candidate']);
+    assert.doesNotThrow(() => assertScanCheckoutClean(root));
+    writeFileSync(join(root, 'go.sum'), 'example.invalid/module v1.0.0 h1:changed\n');
+    assert.throws(() => assertScanCheckoutClean(root), /uncommitted changes/);
+    git(['checkout', '--', 'go.sum']);
+    git(['update-index', '--assume-unchanged', 'go.sum']);
+    writeFileSync(join(root, 'go.sum'), 'example.invalid/module v1.0.0 h1:hidden-change\n');
+    assert.equal(git(['status', '--porcelain', '--untracked-files=all']), '');
+    assert.throws(() => assertScanCheckoutClean(root), /does not match committed go\.sum/);
+    git(['update-index', '--no-assume-unchanged', 'go.sum']);
+    git(['checkout', '--', 'go.sum']);
+    git(['rm', 'go.sum']);
+    writeFileSync(join(root, '.gitignore'), 'go.sum\n');
+    git(['add', '.gitignore']); git(['commit', '-m', 'ignore untracked sum']);
+    writeFileSync(join(root, 'go.sum'), 'example.invalid/module v1.0.0 h1:ignored\n');
+    assert.equal(git(['status', '--porcelain', '--untracked-files=all']), '');
+    assert.throws(() => assertScanCheckoutClean(root), /commit is missing go\.sum/);
+  } finally { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
+});
+
+test('trusted scan receipt reads public run, job and check-run evidence for the exact candidate', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'kpanel-ci-receipt-'));
+  try {
+    const git = (args, options = {}) => execFileSync('git', args, { cwd: root, encoding: 'utf8', ...options }).trim();
+    const workflow = readFileSync(join(repo, '.github/workflows/scan-observation.yml'), 'utf8');
+    const policy = scopePolicy(), candidatePolicy = structuredClone(policy), observation = policy.review.scanObservation;
+    mkdirSync(join(root, '.github', 'workflows'), { recursive: true });
+    mkdirSync(join(root, 'scripts'), { recursive: true });
+    writeFileSync(join(root, '.github/workflows/scan-observation.yml'), workflow);
+    writeFileSync(join(root, 'scripts/torrent-backport-scan-scope.json'), JSON.stringify(candidatePolicy));
+    git(['init', '-b', 'main']);
+    git(['config', 'user.name', 'Review Fixture']); git(['config', 'user.email', 'review-fixture@example.invalid']);
+    git(['remote', 'add', 'origin', 'git@github.com:kejilion/KPanel.git']);
+    writeFileSync(join(root, 'candidate.txt'), 'trusted control\n');
+    git(['add', '.']); git(['commit', '-m', 'trusted control']);
+    const controlSha = git(['rev-parse', 'HEAD']);
+    writeFileSync(join(root, 'candidate.txt'), 'release candidate\n');
+    git(['add', '.']); git(['commit', '-m', 'release candidate']);
+    const candidateSha = git(['rev-parse', 'HEAD']);
+    const workflowFileSha256 = createHash('sha256').update(workflow.replaceAll('\r\n', '\n')).digest('hex');
+    const checkRunId = '456789123';
+    observation.receiptVersion = 2;
+    observation.candidateSha = candidateSha;
+    observation.sourceWorkflowRunId = '9876543210';
+    observation.controlSha = controlSha;
+    observation.checkRunId = checkRunId;
+    observation.workflowFileSha256 = workflowFileSha256;
+    const scanAnnotations = scanAnnotationFixture(policy, { candidateSha, sourceWorkflowRunId: observation.sourceWorkflowRunId, controlSha: observation.controlSha });
+    observation.scanAnnotationsSha256 = scanAnnotations.sha256;
+    const receipt = scanReceipt(policy, 2, scanAnnotations.records);
+    observation.receiptSha256 = receipt.receiptSha256;
+    observation.bindingSha256 = scanScopeObservationBindingSha256(policy, scopeIdentity(policy));
+    const report = Buffer.from('Independent review fixture report\n');
+    policy.review.evidenceSha256 = createHash('sha256').update(report).digest('hex');
+    receipt.independentReview.bindingSha256 = observation.bindingSha256;
+    const evidencePath = join(root, '.governance', 'review-evidence', policy.review.evidenceSha256 + '.md');
+    mkdirSync(join(root, '.governance', 'review-evidence'), { recursive: true });
+    writeFileSync(evidencePath, report);
+    git(['add', '.']);
+    git(['commit', '-m', 'Record independent review', '-m', `Independent-Review: reviewer=codex author=codex result=PASS fallback=provider-unavailable detail=Claude CLI unauthenticated\nScan-Scope-Review-Binding: sha256=${observation.bindingSha256} evidence=${policy.review.evidenceSha256}`]);
+    const runId = Number(observation.workflowRunId), date = policy.observedAt;
+    const responses = {
+      run: { id: runId, workflow_id: 987654321, name: 'Trusted source scan', path: '.github/workflows/scan-observation.yml', event: 'workflow_run', head_branch: 'main', status: 'completed', conclusion: 'success', head_sha: observation.controlSha, created_at: `${date}T03:49:45Z`, run_attempt: 1 },
+      sourceRun: { id: Number(observation.sourceWorkflowRunId), workflow_id: 321313268, name: 'CI', path: '.github/workflows/ci.yml', event: 'push', head_branch: 'release/fixture', status: 'completed', conclusion: 'success', head_sha: candidateSha, created_at: `${date}T03:40:45Z`, run_attempt: 1 },
+      workflowMetadata: { total_count: 1, workflows: [{ id: 987654321, name: 'Trusted source scan', path: '.github/workflows/scan-observation.yml', state: 'active' }] },
+      jobs: { total_count: 1, jobs: [{ id: Number(checkRunId), run_id: runId, head_sha: observation.controlSha, name: 'observe', status: 'completed', conclusion: 'success', steps: [{ name: 'Run trusted source scan', status: 'completed', conclusion: 'success', started_at: `${date}T03:54:52Z`, completed_at: `${date}T03:55:26Z` }] }] },
+      check: { id: Number(checkRunId), name: 'observe', head_sha: observation.controlSha, status: 'completed', conclusion: 'success' },
+      annotations: scanAnnotationRows(scanAnnotations.records),
+      annotationPageOne: Array.from({ length: 100 }, () => ({ title: 'Unrelated annotation' })),
+    };
+    const calls = [];
+    const fetchJson = async url => {
+      calls.push(url);
+      if (url.endsWith(`/actions/runs/${observation.workflowRunId}`)) return structuredClone(responses.run);
+      if (url.endsWith(`/actions/runs/${observation.workflowRunId}/jobs?per_page=100`)) return structuredClone(responses.jobs);
+      if (url.endsWith(`/actions/runs/${observation.sourceWorkflowRunId}`)) return structuredClone(responses.sourceRun);
+      if (url.endsWith('/actions/workflows?per_page=100')) return structuredClone(responses.workflowMetadata);
+      if (url.endsWith(`/check-runs/${checkRunId}`)) return structuredClone(responses.check);
+      if (url.endsWith(`/check-runs/${checkRunId}/annotations?per_page=100&page=1`)) return structuredClone(responses.annotationPageOne);
+      if (url.endsWith(`/check-runs/${checkRunId}/annotations?per_page=100&page=2`)) return structuredClone(responses.annotations);
+      throw new Error('unexpected URL');
+    };
+    const downgraded = structuredClone(policy);
+    downgraded.review.scanObservation.receiptVersion = 1;
+    downgraded.review.scanObservation.candidateSha = '0'.repeat(40);
+    await assert.rejects(() => loadTrustedScanObservationReceipt(root, downgraded, { fetchJson: async () => assert.fail('legacy downgrade must stop before network access'), environment: {} }), /single reviewed bootstrap observation/);
+    const trusted = await loadTrustedScanObservationReceipt(root, policy, { fetchJson, environment: {} });
+    assert.equal(trusted.candidateSha, candidateSha);
+    assert.equal(trusted.workflowFileSha256, workflowFileSha256);
+    assert.equal(trusted.scanAnnotationsSha256, scanAnnotations.sha256);
+    assert.equal(trusted.receiptSha256, observation.receiptSha256);
+    assert.equal(trusted.independentReview.evidenceSha256, policy.review.evidenceSha256);
+    assert.doesNotThrow(() => validateScope(policy, scopeIdentity(policy), new Date(date + 'T12:00:00Z'), trusted));
+    assert.equal(calls.length, 7);
+    const previousDate = new Date(Date.parse(date + 'T00:00:00Z') - 1).toISOString().slice(0, 10);
+    const crossMidnightFetch = async url => {
+      const result = await fetchJson(url);
+      if (url.endsWith('/actions/runs/' + observation.workflowRunId)) {
+        result.created_at = previousDate + 'T23:59:45Z';
+      }
+      if (url.endsWith('/actions/runs/' + observation.sourceWorkflowRunId)) {
+        result.created_at = previousDate + 'T23:58:30Z';
+      }
+      if (url.endsWith('/actions/runs/' + observation.workflowRunId + '/jobs?per_page=100')) {
+        result.jobs[0].steps[0].started_at = date + 'T00:00:02Z';
+        result.jobs[0].steps[0].completed_at = date + 'T00:00:26Z';
+      }
+      return result;
+    };
+    await assert.rejects(() => loadTrustedScanObservationReceipt(root, policy, { fetchJson: crossMidnightFetch, environment: {} }), /reviewed digest/);
+    const expectedCrossMidnight = structuredClone(trusted);
+    expectedCrossMidnight.createdAt = previousDate + 'T23:59:45Z';
+    expectedCrossMidnight.scanStep.startedAt = date + 'T00:00:02Z';
+    expectedCrossMidnight.scanStep.completedAt = date + 'T00:00:26Z';
+    expectedCrossMidnight.receiptSha256 = scanObservationReceiptSha256(expectedCrossMidnight);
+    const crossMidnightPolicy = structuredClone(policy);
+    crossMidnightPolicy.review.scanObservation.receiptSha256 = expectedCrossMidnight.receiptSha256;
+    crossMidnightPolicy.review.scanObservation.bindingSha256 = scanScopeObservationBindingSha256(crossMidnightPolicy, scopeIdentity(crossMidnightPolicy));
+    const crossMidnightReport = Buffer.from('Independent cross-midnight review fixture report\n');
+    crossMidnightPolicy.review.evidenceSha256 = createHash('sha256').update(crossMidnightReport).digest('hex');
+    writeFileSync(join(root, 'scripts/torrent-backport-scan-scope.json'), JSON.stringify(crossMidnightPolicy, null, 2) + '\n');
+    const crossMidnightEvidencePath = join(root, '.governance', 'review-evidence', crossMidnightPolicy.review.evidenceSha256 + '.md');
+    mkdirSync(join(root, '.governance', 'review-evidence'), { recursive: true });
+    writeFileSync(crossMidnightEvidencePath, crossMidnightReport);
+    git(['add', '.']);
+    git(['commit', '-m', 'Record cross-midnight independent review', '-m', `Independent-Review: reviewer=codex author=codex result=PASS fallback=provider-unavailable detail=Claude CLI unauthenticated\nScan-Scope-Review-Binding: sha256=${crossMidnightPolicy.review.scanObservation.bindingSha256} evidence=${crossMidnightPolicy.review.evidenceSha256}`]);
+    const crossMidnight = await loadTrustedScanObservationReceipt(root, crossMidnightPolicy, { fetchJson: crossMidnightFetch, environment: {} });
+    assert.equal(crossMidnight.scanStep.completedAt, date + 'T00:00:26Z');
+    assert.equal(crossMidnight.receiptSha256, crossMidnightPolicy.review.scanObservation.receiptSha256);
+    assert.equal(crossMidnight.independentReview.bindingSha256, crossMidnightPolicy.review.scanObservation.bindingSha256);
+    assert.doesNotThrow(() => validateScope(crossMidnightPolicy, scopeIdentity(crossMidnightPolicy), new Date(date + 'T12:00:00Z'), crossMidnight));
+    const invalidOrderReceipt = structuredClone(crossMidnight);
+    invalidOrderReceipt.scanStep.completedAt = date + 'T00:00:01Z';
+    invalidOrderReceipt.receiptSha256 = scanObservationReceiptSha256(invalidOrderReceipt);
+    const invalidOrderPolicy = structuredClone(crossMidnightPolicy);
+    invalidOrderPolicy.review.scanObservation.receiptSha256 = invalidOrderReceipt.receiptSha256;
+    invalidOrderPolicy.review.scanObservation.bindingSha256 = scanScopeObservationBindingSha256(invalidOrderPolicy, scopeIdentity(invalidOrderPolicy));
+    invalidOrderReceipt.independentReview.bindingSha256 = invalidOrderPolicy.review.scanObservation.bindingSha256;
+    assert.throws(() => validateScope(invalidOrderPolicy, scopeIdentity(invalidOrderPolicy), new Date(date + 'T12:00:00Z'), invalidOrderReceipt), /trusted successful CI receipt/);
+    await assert.rejects(() => loadTrustedScanObservationReceipt(root, policy, { fetchJson: async url => {
+      const result = await crossMidnightFetch(url);
+      return url.endsWith('/actions/runs/' + observation.workflowRunId)
+        ? { ...result, created_at: date + 'T00:00:10Z' } : result;
+    }, environment: {} }), /valid chronology/);
+    await assert.rejects(() => loadTrustedScanObservationReceipt(root, policy, { fetchJson: async url => {
+      const result = await crossMidnightFetch(url);
+      if (url.endsWith('/actions/runs/' + observation.workflowRunId + '/jobs?per_page=100')) {
+        result.jobs[0].steps[0].completed_at = date + 'T00:00:01Z';
+      }
+      return result;
+    }, environment: {} }), /valid chronology/);
+    await assert.rejects(() => loadTrustedScanObservationReceipt(root, policy, { fetchJson: async url => {
+      const result = await fetchJson(url);
+      return url.endsWith(`/actions/runs/${observation.workflowRunId}`) ? { ...result, path: '.github/workflows/release.yml' } : result;
+    }, environment: {} }), /trusted source observation/i);
+  } finally { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
+});
 
 test('bounded scan scope expires, binds source and targets, and requires exact independently reviewed findings', () => {
   const policy = scopePolicy(), identity = scopeIdentity(policy), observed = new Date(policy.observedAt + 'T12:00:00Z');
-  assert.doesNotThrow(() => validateScanScope(policy, identity, observed));
+  const trustedReceipt = scanReceipt(policy);
+  assert.doesNotThrow(() => validateScope(policy, identity, observed, trustedReceipt));
+  assert.throws(() => validateScope(policy, identity, new Date(NaN)), /window/);
   const beforeStart = new Date(Date.parse(policy.observedAt + 'T00:00:00Z') - 1).toISOString();
-  for (const date of [beforeStart, policy.expiresAt + 'T00:00:00Z']) assert.throws(() => validateScanScope(policy, identity, new Date(date)), /window/);
+  for (const date of [beforeStart, policy.expiresAt + 'T00:00:00Z']) assert.throws(() => validateScope(policy, identity, new Date(date)), /window/);
   const stale = { ...policy, observedAt: '2026-11-06', expiresAt: '2026-11-20' };
-  assert.throws(() => validateScanScope(stale, identity, observed), /window/);
+  assert.throws(() => validateScope(stale, identity, observed), /window/);
+  for (const [observedAt, expiresAt] of [['2026-12-09', '2026-12-09'], ['2026-12-10', '2026-12-09']]) {
+    assert.throws(() => validateScope({ ...policy, observedAt, expiresAt }, identity, new Date('2026-12-08T12:00:00Z')), /window/);
+  }
   const overlongExpiration = new Date(Date.parse(policy.observedAt + 'T00:00:00Z') + 15 * 86400000).toISOString().slice(0, 10);
   const futureStart = new Date(Date.parse(policy.observedAt + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
-  for (const patch of [{ expiresAt: overlongExpiration }, { observedAt: futureStart }, { observedAt: '2026-02-30' }]) {
-    assert.throws(() => validateScanScope({ ...policy, ...patch }, identity, observed), /window/);
+  for (const patch of [{ expiresAt: overlongExpiration }, { observedAt: futureStart }]) {
+    assert.throws(() => validateScope({ ...policy, ...patch }, identity, observed), /window/);
   }
+  const alternateWindow = bindScanWindow(structuredClone(policy), '2026-12-10', '2026-12-20');
+  assert.doesNotThrow(() => validateScope(alternateWindow, identity, new Date('2026-12-10T00:00:00.000Z')));
+  assert.doesNotThrow(() => validateScope(alternateWindow, identity, new Date('2026-12-19T23:59:59.999Z')));
+  assert.throws(() => validateScope(alternateWindow, identity, new Date('2026-12-10T00:00:00.000Z'), trustedReceipt), /trusted successful CI receipt/);
+  const renewedWithoutReview = { ...structuredClone(policy), observedAt: '2026-12-10', expiresAt: '2026-12-24' };
+  assert.throws(() => validateScope(renewedWithoutReview, identity, new Date('2026-12-11T12:00:00Z')), /independent review/);
+  const renewedWithStaleBinding = bindScanWindow(structuredClone(policy), '2026-12-10', '2026-12-24');
+  renewedWithStaleBinding.review.scanObservation.bindingSha256 = policy.review.scanObservation.bindingSha256;
+  assert.throws(() => validateScope(renewedWithStaleBinding, identity, new Date('2026-12-11T12:00:00Z')), /independent review/);
+  const replacedScanEvidence = structuredClone(policy);
+  replacedScanEvidence.review.scanObservation.receiptSha256 = '0'.repeat(64);
+  assert.throws(() => validateScope(replacedScanEvidence, identity, observed), /independent review/);
+  for (const mutate of [p => { p.review.scanObservation.workflowRunId = '48223820573'; }, p => { p.review.scanObservation.candidateSha = '0'.repeat(40); }, p => { p.review.scanObservation.receiptSha256 = '0'.repeat(64); }]) {
+    const changed = structuredClone(policy); mutate(changed);
+    changed.review.scanObservation.bindingSha256 = scanScopeObservationBindingSha256(changed, scopeIdentity(changed));
+    assert.throws(() => validateScope(changed, identity, observed, trustedReceipt), /independent review|trusted successful CI receipt/);
+  }
+  const failedStep = { ...trustedReceipt, scanStep: { ...trustedReceipt.scanStep, conclusion: 'failure' } };
+  assert.throws(() => validateScope(policy, identity, observed, failedStep), /trusted successful CI receipt/);
+  const staleReview = { ...trustedReceipt, independentReview: { ...trustedReceipt.independentReview, bindingSha256: '0'.repeat(64) } };
+  assert.throws(() => validateScope(policy, identity, observed, staleReview), /trusted successful CI receipt/);
+  const marchControl = bindScanWindow(structuredClone(policy), '2026-03-02', '2026-03-05');
+  assert.doesNotThrow(() => validateScope(marchControl, scopeIdentity(marchControl), new Date('2026-03-03T00:00:00Z')));
+  const impossibleCalendarDate = bindScanWindow(structuredClone(policy), '2026-02-30', '2026-03-05');
+  assert.throws(() => validateScope(impossibleCalendarDate, scopeIdentity(impossibleCalendarDate), new Date('2026-03-03T00:00:00Z')), /window/);
   for (const key of ['sourceManifestSha256', 'selectedGraphSha256', 'closureSha256', 'buildTargetFilesSha256', 'firstPartySourceSha256']) {
-    assert.throws(() => validateScanScope(policy, { ...identity, [key]: 'changed' }, observed), /changed/);
+    assert.throws(() => validateScope(policy, { ...identity, [key]: 'changed' }, observed), /changed/);
   }
   for (const mutate of [p => { p.review.state = 'pending'; }, p => { p.review.evidenceSha256 = ''; }, p => { p.findings[0].id = '*'; }, p => { p.findings[1] = p.findings[0]; }, p => { p.findings.push(p.findings[0]); }]) {
     const changed = structuredClone(policy); mutate(changed);
-    assert.throws(() => validateScanScope(changed, identity, observed));
+    assert.throws(() => validateScope(changed, identity, observed));
   }
   assert.equal(policy.findings.filter(f => f.scope === 'selected').length, 10);
   assert.equal(policy.findings.length, 42);
@@ -175,8 +638,29 @@ test('bounded scan scope expires, binds source and targets, and requires exact i
   for (const id of ['CVE-2026-135388', 'CVE-2026-135389', 'CVE-2026-135390', 'CVE-2026-135392']) {
     const swapped = structuredClone(policy);
     swapped.findings.find(f => f.id === id).id = 'CVE-2026-999999';
-    assert.throws(() => validateScanScope(swapped, identity, observed), /reviewed standalone Pion DTLS finding/);
+    bindScanWindow(swapped, swapped.observedAt, swapped.expiresAt);
+    swapped.review.scanObservation.bindingSha256 = scanScopeObservationBindingSha256(swapped, scopeIdentity(swapped));
+    assert.throws(() => validateScope(swapped, identity, observed), /reviewed standalone Pion DTLS finding/);
   }
+});
+
+test('observation-only validation permits first-run scope rebinding but still checks its scan identity and findings', () => {
+  const policy = structuredClone(scopePolicy()), identity = scopeIdentity(scopePolicy());
+  const observedAt = new Date().toISOString().slice(0, 10);
+  policy.observedAt = observedAt;
+  policy.expiresAt = new Date(Date.parse(observedAt + 'T00:00:00Z') + 14 * 86400000).toISOString().slice(0, 10);
+  policy.review.scanObservation.bindingSha256 = '0'.repeat(64);
+  policy.selectedGraphSha256 = 'a'.repeat(64);
+  policy.closureSha256 = 'b'.repeat(64);
+  policy.firstPartySourceSha256 = 'c'.repeat(64);
+  policy.buildTargetFilesSha256.Dockerfile = 'd'.repeat(64);
+  const now = new Date(observedAt + 'T12:00:00Z');
+  assert.doesNotThrow(() => validateScanScope(policy, identity, now, undefined, { observationOnly: true }));
+  assert.throws(() => validateScanScope(policy, { ...identity, sourceManifestSha256: '0'.repeat(64) }, now, undefined, { observationOnly: true }), /source, targets or closure changed/);
+  const unreviewedFinding = structuredClone(policy);
+  unreviewedFinding.findings[0].severity = 'LOW';
+  assert.throws(() => validateScanScope(unreviewedFinding, identity, now, undefined, { observationOnly: true }), /Invalid or duplicate bounded scan finding/);
+  assert.throws(() => validateScanScope(policy, identity, new Date(policy.expiresAt + 'T00:00:00Z'), undefined, { observationOnly: true }), /observation window/);
 });
 
 test('release inventory matrix and build-file hashes cover every supported release environment', () => {
@@ -184,10 +668,15 @@ test('release inventory matrix and build-file hashes cover every supported relea
   for (const target of productionTargets) assert.deepEqual(target.targets, target.goos === 'linux'
     ? ['./cmd/paneld', './cmd/kejilion-agent', './cmd/kejilion-node', './cmd/kpctl', './cmd/kpanel-mcp'] : target.goos === 'windows' ? ['./cmd/kejilion-node', './cmd/kpanel-mcp'] : ['./cmd/kpanel-mcp']);
   const policy = scopePolicy();
-  assert.equal(firstPartySources(repo).sha256, policy.firstPartySourceSha256, 'first-party source observation changed');
+  const observationOnly = process.env.KPANEL_SCAN_OBSERVATION_MODE === 'observe';
+  const observedSources = firstPartySources(repo).sha256;
+  assert.match(observedSources, /^[a-f0-9]{64}$/);
+  if (!observationOnly) assert.equal(observedSources, policy.firstPartySourceSha256, 'first-party source observation changed');
   assert.deepEqual(Object.keys(policy.buildTargetFilesSha256), ['Dockerfile', '.github/workflows/release.yml', 'scripts/build-mcp-clients.sh', 'Makefile']);
   for (const [path, expected] of Object.entries(policy.buildTargetFilesSha256)) {
-    assert.equal(createHash('sha256').update(readFileSync(join(repo, path), 'utf8').replaceAll('\r\n', '\n')).digest('hex'), expected, 'build target contract changed: ' + path);
+    const actual = createHash('sha256').update(readFileSync(join(repo, path), 'utf8').replaceAll('\r\n', '\n')).digest('hex');
+    assert.match(actual, /^[a-f0-9]{64}$/);
+    if (!observationOnly) assert.equal(actual, expected, 'build target contract changed: ' + path);
   }
 });
 

@@ -1,0 +1,101 @@
+name: Trusted source scan
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: ["release/**"]
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: trusted-source-scan-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  observe:
+    if: ${{ github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.head_branch, 'release/') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out trusted control
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: control
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          path: candidate
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27.4"
+          cache: false
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.13.1"
+      - name: Fetch the candidate Go module graph
+        working-directory: candidate
+        env:
+          KPANEL_SCAN_CANDIDATE_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          download_log="$RUNNER_TEMP/candidate-go-mod-download.log"
+          stop_token="$(uuidgen)"
+          printf '::stop-commands::%s\n' "$stop_token"
+          trap 'printf "::%s::\n" "$stop_token"' EXIT
+          set +e
+          go mod download >"$download_log" 2>&1
+          download_status=$?
+          set -e
+          cat "$download_log"
+          printf '::%s::\n' "$stop_token"
+          trap - EXIT
+          if [[ "$download_status" -ne 0 ]]; then
+            exit "$download_status"
+          fi
+          test "$(git rev-parse --verify HEAD)" = "$KPANEL_SCAN_CANDIDATE_SHA"
+          for file in go.mod go.sum; do
+            test -f "$file"
+            test ! -L "$file"
+            git cat-file -e "HEAD:$file"
+            git show "HEAD:$file" | cmp - "$file"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+      - name: Run trusted source scan
+        working-directory: control
+        env:
+          KPANEL_SCAN_TARGET_ROOT: ${{ github.workspace }}/candidate
+          KPANEL_SCAN_CANDIDATE_SHA: ${{ github.event.workflow_run.head_sha }}
+          KPANEL_SCAN_SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+          KPANEL_SCAN_TRUSTED_CONTROL_SHA: ${{ github.sha }}
+          KPANEL_SCAN_OBSERVATION_MODE: observe
+          KPANEL_SCAN_ANNOTATION_OUTPUT: ${{ runner.temp }}/source-scan-annotations.txt
+          TRIVY_CACHE_DIR: ${{ runner.temp }}/trivy-cache
+        run: |
+          set -euo pipefail
+          scan_log="$RUNNER_TEMP/source-scan-output.log"
+          annotation_output="$RUNNER_TEMP/source-scan-annotations.txt"
+          stop_token="$(uuidgen)"
+          printf '::stop-commands::%s\n' "$stop_token"
+          trap 'printf "::%s::\n" "$stop_token"' EXIT
+          set +e
+          bash scripts/security-scan.sh source >"$scan_log" 2>&1
+          scan_status=$?
+          set -e
+          cat "$scan_log"
+          printf '::%s::\n' "$stop_token"
+          trap - EXIT
+          if [[ "$scan_status" -ne 0 ]]; then
+            exit "$scan_status"
+          fi
+          cat "$annotation_output"
