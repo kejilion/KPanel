@@ -20,7 +20,9 @@ test('nested Trivy scans receive ambient proxy names without persisting values',
 test('the release-runner root exception is narrow, reasoned and time bounded', () => {
   const script = readFileSync(scriptPath, 'utf8');
   const ignore = readFileSync(ignorePath, 'utf8');
-  assert.match(script, /--ignorefile \/src\/\.trivyignore\.yaml/);
+  assert.match(script, /-v "\$repo_root\/\.trivyignore\.yaml:\/trusted-trivyignore\.yaml:ro"/);
+  assert.match(script, /--ignorefile \/trusted-trivyignore\.yaml/);
+  assert.doesNotMatch(script, /--ignorefile \/src\/\.trivyignore\.yaml/);
   assert.match(ignore, /id: AVD-DS-0002/);
   assert.match(ignore, /- packaging\/release-runner\/Dockerfile/);
   assert.match(ignore, /expired_at: 2026-12-21/);

@@ -157,36 +157,42 @@ const scopePolicy = () => JSON.parse(readFileSync(join(repo, 'scripts/torrent-ba
 const scopeIdentity = policy => Object.fromEntries(['sourceManifestSha256', 'selectedGraphSha256', 'buildTargetFilesSha256', 'closureSha256', 'firstPartySourceSha256'].map(key => [key, structuredClone(policy[key])]));
 const scanAnnotationRows = records => records.map(record => ({ annotation_level: 'notice', path: 'scripts/torrent-backport-baseline.mjs', start_line: 1, end_line: 1,
   title: `kpanel-scan-observation-v1:${record.scope}`, message: Buffer.from(JSON.stringify(record)).toString('base64') }));
-const scanAnnotationFixture = policy => {
+const scanAnnotationFixture = (policy, context = {}) => {
   const identity = scopeIdentity(policy);
   const records = ['production', 'selected', 'standalone'].map(scope => {
     const findingsRetained = policy.findings.filter(item => item.scope === scope)
       .map(({ kind, id, module, version, severity }) => ({ kind, id, module, version, severity }))
       .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
-    return { schemaVersion: 1, scope, scanScopeInputsSha256: scanScopeInputsSha256(policy), identity,
+    return { schemaVersion: 1, scope, candidateSha: context.candidateSha ?? 'a'.repeat(40),
+      sourceWorkflowRunId: context.sourceWorkflowRunId ?? '123456789', controlSha: context.controlSha ?? 'b'.repeat(40),
+      scanScopeInputsSha256: scanScopeInputsSha256(policy), identity,
       torrentScan: { scope, actualScannerExitCode: findingsRetained.length ? 1 : 0, packageCount: 1, findingsRetained,
         disposition: scope === 'production' ? 'production-scan-passed' : 'complete-inventory-with-reviewed-findings-retained' } };
   });
-  return normalizeScanAnnotations(scanAnnotationRows(records), policy, identity);
+  return normalizeScanAnnotations(scanAnnotationRows(records), policy, identity, context);
 };
 const scanReceipt = (policy, receiptVersion = 1, scanAnnotations = []) => {
   const date = policy.observedAt;
   const observation = policy.review.scanObservation;
+  const isTrustedObservation = receiptVersion === 2;
+  const controlSha = observation.controlSha ?? observation.candidateSha;
   const receipt = {
     receiptVersion,
     workflowRunId: observation.workflowRunId,
-    workflowName: 'CI',
-    workflowId: 321313268,
-    workflowPath: '.github/workflows/ci.yml',
-    event: 'push',
+    sourceWorkflowRunId: isTrustedObservation ? observation.sourceWorkflowRunId : undefined,
+    controlSha: isTrustedObservation ? controlSha : undefined,
+    workflowName: isTrustedObservation ? 'Trusted source scan' : 'CI',
+    workflowId: isTrustedObservation ? 987654321 : 321313268,
+    workflowPath: isTrustedObservation ? '.github/workflows/scan-observation.yml' : '.github/workflows/ci.yml',
+    event: isTrustedObservation ? 'workflow_run' : 'push',
     runAttempt: 1,
     status: 'completed',
     conclusion: 'success',
     candidateSha: observation.candidateSha,
     createdAt: `${date}T03:49:45Z`,
-    job: { id: observation.checkRunId ?? '148030425891', runId: observation.workflowRunId, headSha: observation.candidateSha,
-      name: 'verify', status: 'completed', conclusion: 'success' },
-    scanStep: { name: 'Scan source, dependencies, secrets, and configuration', status: 'completed', conclusion: 'success', startedAt: `${date}T03:54:52Z`, completedAt: `${date}T03:55:26Z` },
+    job: { id: observation.checkRunId ?? '148030425891', runId: observation.workflowRunId, headSha: isTrustedObservation ? controlSha : observation.candidateSha,
+      name: isTrustedObservation ? 'observe' : 'verify', status: 'completed', conclusion: 'success' },
+    scanStep: { name: isTrustedObservation ? 'Run trusted source scan' : 'Scan source, dependencies, secrets, and configuration', status: 'completed', conclusion: 'success', startedAt: `${date}T03:54:52Z`, completedAt: `${date}T03:55:26Z` },
     workflowFileSha256: observation.workflowFileSha256 ?? 'a'.repeat(64),
     scannedScopeSha256: scanScopeInputsSha256(policy, receiptVersion),
   };
@@ -214,12 +220,27 @@ test('source scan annotations bind all exact scopes, inventory findings and revi
     records => records.pop(),
     records => { records[0].scanScopeInputsSha256 = '0'.repeat(64); },
     records => { records[1].identity.firstPartySourceSha256 = '0'.repeat(64); },
-    records => { records[2].torrentScan.findingsRetained = []; },
+    records => { records[2].torrentScan.findingsRetained.push({ kind: 'vulnerability', id: 'CVE-2099-1', module: 'example.invalid/unknown', version: 'v1.0.0', severity: 'HIGH' }); },
     records => records.push(records[0]),
   ]) {
     const records = structuredClone(normalized.records); mutate(records);
     assert.throws(() => normalizeScanAnnotations(scanAnnotationRows(records), policy, scopeIdentity(policy)));
   }
+  const resolved = structuredClone(normalized.records);
+  resolved[1].torrentScan.findingsRetained.shift();
+  resolved[1].torrentScan.actualScannerExitCode = resolved[1].torrentScan.findingsRetained.length ? 1 : 0;
+  assert.doesNotThrow(() => normalizeScanAnnotations(scanAnnotationRows(resolved), policy, scopeIdentity(policy)),
+    'a reviewed advisory that no longer appears in the live scanner database may disappear from the receipt');
+  const clean = structuredClone(normalized.records);
+  for (const record of clean) {
+    record.torrentScan.findingsRetained = [];
+    record.torrentScan.actualScannerExitCode = 0;
+  }
+  assert.doesNotThrow(() => normalizeScanAnnotations(scanAnnotationRows(clean), policy, scopeIdentity(policy)),
+    'a fully clean live report is valid when every scanner exits successfully');
+  const duplicate = structuredClone(normalized.records);
+  duplicate[1].torrentScan.findingsRetained.push(structuredClone(duplicate[1].torrentScan.findingsRetained[0]));
+  assert.throws(() => normalizeScanAnnotations(scanAnnotationRows(duplicate), policy, scopeIdentity(policy)), /duplicate or unreviewed/);
   const annotations = scanAnnotationRows(normalized.records);
   for (const mutate of [
     rows => { rows[0].annotation_level = 'warning'; },
@@ -231,11 +252,15 @@ test('source scan annotations bind all exact scopes, inventory findings and revi
     const changed = structuredClone(annotations); mutate(changed);
     assert.throws(() => normalizeScanAnnotations(changed, policy, scopeIdentity(policy)));
   }
+  assert.throws(() => normalizeScanAnnotations(annotations, policy, scopeIdentity(policy), {
+    candidateSha: 'f'.repeat(40), sourceWorkflowRunId: '123456789', controlSha: 'b'.repeat(40),
+  }), /not bound to the trusted workflow candidate/);
 });
 
 test('source scan summary writes only inside the runner temporary directory', () => {
   const root = mkdtempSync(join(tmpdir(), 'kpanel-step-summary-'));
-  const previous = { actions: process.env.GITHUB_ACTIONS, summary: process.env.GITHUB_STEP_SUMMARY, runner: process.env.RUNNER_TEMP };
+  const previous = { actions: process.env.GITHUB_ACTIONS, summary: process.env.GITHUB_STEP_SUMMARY, runner: process.env.RUNNER_TEMP,
+    control: process.env.KPANEL_SCAN_TRUSTED_CONTROL_SHA };
   try {
     const summaryPath = join(root, 'step_summary');
     writeFileSync(summaryPath, '');
@@ -245,14 +270,20 @@ test('source scan summary writes only inside the runner temporary directory', ()
     const written = [];
     const originalWrite = process.stdout.write;
     process.stdout.write = function(chunk, ...args) { written.push(String(chunk)); return true; };
-    try { appendScanSummary({ schemaVersion: 1, scope: 'selected', test: 'record' }); }
+    try {
+      appendScanSummary({ schemaVersion: 1, scope: 'selected', controlSha: '' });
+      process.env.KPANEL_SCAN_TRUSTED_CONTROL_SHA = 'a'.repeat(40);
+      appendScanSummary({ schemaVersion: 1, scope: 'selected', controlSha: 'a'.repeat(40) });
+    }
     finally { process.stdout.write = originalWrite; }
     assert.match(readFileSync(summaryPath, 'utf8'), /kpanel-scan-observation:v1/);
     assert.match(written.join(''), /::notice file=scripts\/torrent-backport-baseline\.mjs,line=1,title=kpanel-scan-observation-v1:selected::[A-Za-z0-9+/=]+/);
+    assert.equal((written.join('').match(/::notice /g) ?? []).length, 1, 'candidate-controlled scans must not emit trusted receipt annotations');
     process.env.GITHUB_STEP_SUMMARY = join(tmpdir(), 'outside-summary');
     assert.throws(() => appendScanSummary({ test: 'record' }), /unsafe GitHub step summary path/);
   } finally {
-    for (const [key, value] of [['GITHUB_ACTIONS', previous.actions], ['GITHUB_STEP_SUMMARY', previous.summary], ['RUNNER_TEMP', previous.runner]]) {
+    for (const [key, value] of [['GITHUB_ACTIONS', previous.actions], ['GITHUB_STEP_SUMMARY', previous.summary], ['RUNNER_TEMP', previous.runner],
+      ['KPANEL_SCAN_TRUSTED_CONTROL_SHA', previous.control]]) {
       if (value === undefined) delete process.env[key]; else process.env[key] = value;
     }
     rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
@@ -260,10 +291,14 @@ test('source scan summary writes only inside the runner temporary directory', ()
 });
 
 test('version two scan receipt binds check-run annotations and exact workflow identity', () => {
-  const policy = scopePolicy(), observation = policy.review.scanObservation, annotations = scanAnnotationFixture(policy);
+  const policy = scopePolicy(), observation = policy.review.scanObservation;
   observation.receiptVersion = 2;
   observation.checkRunId = '148030425891';
+  observation.sourceWorkflowRunId = '9876543210';
+  observation.controlSha = 'c'.repeat(40);
   observation.workflowFileSha256 = 'b'.repeat(64);
+  const annotations = scanAnnotationFixture(policy, { candidateSha: observation.candidateSha,
+    sourceWorkflowRunId: observation.sourceWorkflowRunId, controlSha: observation.controlSha });
   observation.scanAnnotationsSha256 = annotations.sha256;
   const receipt = scanReceipt(policy, 2, annotations.records);
   observation.receiptSha256 = receipt.receiptSha256;
@@ -305,11 +340,11 @@ test('trusted scan receipt reads public run, job and check-run evidence for the 
   const root = mkdtempSync(join(tmpdir(), 'kpanel-ci-receipt-'));
   try {
     const git = (args, options = {}) => execFileSync('git', args, { cwd: root, encoding: 'utf8', ...options }).trim();
-    const workflow = readFileSync(join(repo, '.github/workflows/ci.yml'), 'utf8');
+    const workflow = readFileSync(join(repo, '.github/workflows/scan-observation.yml'), 'utf8');
     const policy = scopePolicy(), candidatePolicy = structuredClone(policy), observation = policy.review.scanObservation;
     mkdirSync(join(root, '.github', 'workflows'), { recursive: true });
     mkdirSync(join(root, 'scripts'), { recursive: true });
-    writeFileSync(join(root, '.github/workflows/ci.yml'), workflow);
+    writeFileSync(join(root, '.github/workflows/scan-observation.yml'), workflow);
     writeFileSync(join(root, 'scripts/torrent-backport-scan-scope.json'), JSON.stringify(candidatePolicy));
     git(['init', '-b', 'main']);
     git(['config', 'user.name', 'Review Fixture']); git(['config', 'user.email', 'review-fixture@example.invalid']);
@@ -320,9 +355,11 @@ test('trusted scan receipt reads public run, job and check-run evidence for the 
     const checkRunId = '456789123';
     observation.receiptVersion = 2;
     observation.candidateSha = candidateSha;
+    observation.sourceWorkflowRunId = '9876543210';
+    observation.controlSha = candidateSha;
     observation.checkRunId = checkRunId;
     observation.workflowFileSha256 = workflowFileSha256;
-    const scanAnnotations = scanAnnotationFixture(policy);
+    const scanAnnotations = scanAnnotationFixture(policy, { candidateSha, sourceWorkflowRunId: observation.sourceWorkflowRunId, controlSha: observation.controlSha });
     observation.scanAnnotationsSha256 = scanAnnotations.sha256;
     const receipt = scanReceipt(policy, 2, scanAnnotations.records);
     observation.receiptSha256 = receipt.receiptSha256;
@@ -337,9 +374,11 @@ test('trusted scan receipt reads public run, job and check-run evidence for the 
     git(['commit', '-m', 'Record independent review', '-m', 'Independent-Review: reviewer=codex author=codex result=PASS fallback=provider-unavailable detail=Claude CLI unauthenticated', '-m', `Scan-Scope-Review-Binding: sha256=${observation.bindingSha256} evidence=${policy.review.evidenceSha256}`]);
     const runId = Number(observation.workflowRunId), date = policy.observedAt;
     const responses = {
-      run: { id: runId, workflow_id: 321313268, name: 'CI', path: '.github/workflows/ci.yml', event: 'push', head_branch: 'release/fixture', status: 'completed', conclusion: 'success', head_sha: candidateSha, created_at: `${date}T03:49:45Z`, run_attempt: 1 },
-      jobs: { total_count: 1, jobs: [{ id: Number(checkRunId), run_id: runId, head_sha: candidateSha, name: 'verify', status: 'completed', conclusion: 'success', steps: [{ name: 'Scan source, dependencies, secrets, and configuration', status: 'completed', conclusion: 'success', started_at: `${date}T03:54:52Z`, completed_at: `${date}T03:55:26Z` }] }] },
-      check: { id: Number(checkRunId), name: 'verify', head_sha: candidateSha, status: 'completed', conclusion: 'success' },
+      run: { id: runId, workflow_id: 987654321, name: 'Trusted source scan', path: '.github/workflows/scan-observation.yml', event: 'workflow_run', head_branch: 'main', status: 'completed', conclusion: 'success', head_sha: observation.controlSha, created_at: `${date}T03:49:45Z`, run_attempt: 1 },
+      sourceRun: { id: Number(observation.sourceWorkflowRunId), workflow_id: 321313268, name: 'CI', path: '.github/workflows/ci.yml', event: 'push', head_branch: 'release/fixture', status: 'completed', conclusion: 'success', head_sha: candidateSha, created_at: `${date}T03:40:45Z`, run_attempt: 1 },
+      workflowMetadata: { total_count: 1, workflows: [{ id: 987654321, name: 'Trusted source scan', path: '.github/workflows/scan-observation.yml', state: 'active' }] },
+      jobs: { total_count: 1, jobs: [{ id: Number(checkRunId), run_id: runId, head_sha: observation.controlSha, name: 'observe', status: 'completed', conclusion: 'success', steps: [{ name: 'Run trusted source scan', status: 'completed', conclusion: 'success', started_at: `${date}T03:54:52Z`, completed_at: `${date}T03:55:26Z` }] }] },
+      check: { id: Number(checkRunId), name: 'observe', head_sha: observation.controlSha, status: 'completed', conclusion: 'success' },
       annotations: scanAnnotationRows(scanAnnotations.records),
       annotationPageOne: Array.from({ length: 100 }, () => ({ title: 'Unrelated annotation' })),
     };
@@ -348,6 +387,8 @@ test('trusted scan receipt reads public run, job and check-run evidence for the 
       calls.push(url);
       if (url.endsWith(`/actions/runs/${observation.workflowRunId}`)) return structuredClone(responses.run);
       if (url.endsWith(`/actions/runs/${observation.workflowRunId}/jobs?per_page=100`)) return structuredClone(responses.jobs);
+      if (url.endsWith(`/actions/runs/${observation.sourceWorkflowRunId}`)) return structuredClone(responses.sourceRun);
+      if (url.endsWith('/actions/workflows?per_page=100')) return structuredClone(responses.workflowMetadata);
       if (url.endsWith(`/check-runs/${checkRunId}`)) return structuredClone(responses.check);
       if (url.endsWith(`/check-runs/${checkRunId}/annotations?per_page=100&page=1`)) return structuredClone(responses.annotationPageOne);
       if (url.endsWith(`/check-runs/${checkRunId}/annotations?per_page=100&page=2`)) return structuredClone(responses.annotations);
@@ -364,11 +405,11 @@ test('trusted scan receipt reads public run, job and check-run evidence for the 
     assert.equal(trusted.receiptSha256, observation.receiptSha256);
     assert.equal(trusted.independentReview.evidenceSha256, policy.review.evidenceSha256);
     assert.doesNotThrow(() => validateScope(policy, scopeIdentity(policy), new Date(date + 'T12:00:00Z'), trusted));
-    assert.equal(calls.length, 5);
+    assert.equal(calls.length, 7);
     await assert.rejects(() => loadTrustedScanObservationReceipt(root, policy, { fetchJson: async url => {
       const result = await fetchJson(url);
       return url.endsWith(`/actions/runs/${observation.workflowRunId}`) ? { ...result, path: '.github/workflows/release.yml' } : result;
-    }, environment: {} }), /exact-scope scan/);
+    }, environment: {} }), /trusted source observation/i);
   } finally { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
 });
 
@@ -458,10 +499,15 @@ test('release inventory matrix and build-file hashes cover every supported relea
   for (const target of productionTargets) assert.deepEqual(target.targets, target.goos === 'linux'
     ? ['./cmd/paneld', './cmd/kejilion-agent', './cmd/kejilion-node', './cmd/kpctl', './cmd/kpanel-mcp'] : target.goos === 'windows' ? ['./cmd/kejilion-node', './cmd/kpanel-mcp'] : ['./cmd/kpanel-mcp']);
   const policy = scopePolicy();
-  assert.equal(firstPartySources(repo).sha256, policy.firstPartySourceSha256, 'first-party source observation changed');
+  const observationOnly = process.env.KPANEL_SCAN_OBSERVATION_MODE === 'observe';
+  const observedSources = firstPartySources(repo).sha256;
+  assert.match(observedSources, /^[a-f0-9]{64}$/);
+  if (!observationOnly) assert.equal(observedSources, policy.firstPartySourceSha256, 'first-party source observation changed');
   assert.deepEqual(Object.keys(policy.buildTargetFilesSha256), ['Dockerfile', '.github/workflows/release.yml', 'scripts/build-mcp-clients.sh', 'Makefile']);
   for (const [path, expected] of Object.entries(policy.buildTargetFilesSha256)) {
-    assert.equal(createHash('sha256').update(readFileSync(join(repo, path), 'utf8').replaceAll('\r\n', '\n')).digest('hex'), expected, 'build target contract changed: ' + path);
+    const actual = createHash('sha256').update(readFileSync(join(repo, path), 'utf8').replaceAll('\r\n', '\n')).digest('hex');
+    assert.match(actual, /^[a-f0-9]{64}$/);
+    if (!observationOnly) assert.equal(actual, expected, 'build target contract changed: ' + path);
   }
 });
 

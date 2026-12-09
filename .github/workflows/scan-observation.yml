@@ -1,0 +1,58 @@
+name: Trusted source scan
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: ["release/**"]
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: trusted-source-scan-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  observe:
+    if: ${{ github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.head_branch, 'release/') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out trusted control
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: control
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          path: candidate
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27.4"
+          cache: false
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.13.1"
+      - name: Fetch the candidate Go module graph
+        working-directory: candidate
+        run: go mod download
+      - name: Run trusted source scan
+        working-directory: control
+        env:
+          KPANEL_SCAN_TARGET_ROOT: ${{ github.workspace }}/candidate
+          KPANEL_SCAN_CANDIDATE_SHA: ${{ github.event.workflow_run.head_sha }}
+          KPANEL_SCAN_SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+          KPANEL_SCAN_TRUSTED_CONTROL_SHA: ${{ github.sha }}
+          KPANEL_SCAN_OBSERVATION_MODE: observe
+          TRIVY_CACHE_DIR: ${{ runner.temp }}/trivy-cache
+        run: bash scripts/security-scan.sh source

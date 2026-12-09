@@ -29,9 +29,13 @@ const SOURCE_ROOTS = ['cmd', 'internal'];
 const SCAN_WORKFLOW_NAME = 'CI';
 const SCAN_WORKFLOW_ID = 321313268;
 const SCAN_WORKFLOW_PATH = '.github/workflows/ci.yml';
+const TRUSTED_OBSERVATION_WORKFLOW_NAME = 'Trusted source scan';
+const TRUSTED_OBSERVATION_WORKFLOW_PATH = '.github/workflows/scan-observation.yml';
 const LEGACY_SCAN_RECEIPT = Object.freeze({ workflowRunId: '48223820572', candidateSha: '90213e3a6505846ffae246535930ddef0e73da44' });
 const SCAN_JOB_NAME = 'verify';
 const SCAN_STEP_NAME = 'Scan source, dependencies, secrets, and configuration';
+const TRUSTED_SCAN_JOB_NAME = 'observe';
+const TRUSTED_SCAN_STEP_NAME = 'Run trusted source scan';
 const SCAN_SUMMARY_MARKER = 'kpanel-scan-observation:v1';
 const SCAN_ANNOTATION_PREFIX = 'kpanel-scan-observation-v1:';
 const ascii = (a, b) => {
@@ -143,6 +147,8 @@ export function scanObservationReceiptSha256(receipt) {
   };
   if ((receipt.receiptVersion ?? 1) === 2) Object.assign(value, {
     receiptVersion: 2,
+    sourceWorkflowRunId: receipt.sourceWorkflowRunId,
+    controlSha: receipt.controlSha,
     workflowId: receipt.workflowId,
     workflowPath: receipt.workflowPath,
     event: receipt.event,
@@ -170,6 +176,7 @@ export function scanScopeObservationBindingSha256(policy, identity) {
       observedAt: observation.observedAt,
       expiresAt: observation.expiresAt,
       workflowRunId: observation.workflowRunId,
+      ...(observation.receiptVersion === 2 ? { sourceWorkflowRunId: observation.sourceWorkflowRunId } : {}),
       candidateSha: observation.candidateSha,
       receiptSha256: observation.receiptSha256,
     },
@@ -224,8 +231,35 @@ function canonicalRepositorySlug(repo, environment) {
   return slug;
 }
 
-function trustedScanWorkflowSha256(repo, candidateSha, receiptVersion) {
-  const source = execFileSync('git', ['show', `${candidateSha}:${SCAN_WORKFLOW_PATH}`], { cwd: repo, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 }).replaceAll('\r\n', '\n');
+function trustedScanWorkflowSha256(repo, candidateSha, receiptVersion, controlSha) {
+  const workflowRef = receiptVersion === 2 ? controlSha : candidateSha;
+  const workflowPath = receiptVersion === 2 ? TRUSTED_OBSERVATION_WORKFLOW_PATH : SCAN_WORKFLOW_PATH;
+  if (!/^[a-f0-9]{40}$/.test(workflowRef ?? '')) throw new Error('Trusted scan workflow commit identity is invalid');
+  const source = execFileSync('git', ['show', `${workflowRef}:${workflowPath}`], { cwd: repo, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 }).replaceAll('\r\n', '\n');
+  if (receiptVersion === 2) {
+    const candidateCheckout = source.slice(source.indexOf('      - name: Check out candidate\n'), source.indexOf('\n      - ', source.indexOf('      - name: Check out candidate\n') + 1));
+    const controlCheckout = source.slice(source.indexOf('      - name: Check out trusted control\n'), source.indexOf('\n      - ', source.indexOf('      - name: Check out trusted control\n') + 1));
+    const scanStart = source.indexOf(`      - name: ${TRUSTED_SCAN_STEP_NAME}\n`);
+    const scanEnd = source.indexOf('\n      - ', scanStart + 1);
+    const scanStep = scanStart < 0 ? '' : source.slice(scanStart, scanEnd < 0 ? undefined : scanEnd);
+    if (!/^name: Trusted source scan$/m.test(source)
+        || !/workflow_run:[\s\S]*?workflows:\s*\[\s*["']CI["']\s*\]/.test(source)
+        || !/types:\s*\[\s*completed\s*\]/.test(source)
+        || !/branches:\s*\[\s*["']release\/\*\*["']\s*\]/.test(source)
+        || !candidateCheckout.includes('ref: ${{ github.event.workflow_run.head_sha }}')
+        || !candidateCheckout.includes('path: candidate')
+        || !controlCheckout.includes('ref: ${{ github.sha }}')
+        || !controlCheckout.includes('path: control')
+        || !scanStep.includes('working-directory: control')
+        || !scanStep.includes('KPANEL_SCAN_TARGET_ROOT: ${{ github.workspace }}/candidate')
+        || !scanStep.includes('KPANEL_SCAN_CANDIDATE_SHA: ${{ github.event.workflow_run.head_sha }}')
+        || !scanStep.includes('KPANEL_SCAN_SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}')
+        || !scanStep.includes('KPANEL_SCAN_TRUSTED_CONTROL_SHA: ${{ github.sha }}')
+        || !scanStep.includes('KPANEL_SCAN_OBSERVATION_MODE: observe')
+        || !/^        run: bash scripts\/security-scan\.sh source$/m.test(scanStep)
+        || /\n        if:/.test(scanStep)) throw new Error('Trusted source observation workflow does not scan the exact candidate with main-controlled code');
+    return hash(source);
+  }
   const checkoutStart = source.indexOf('      - name: Check out\n');
   const checkoutEnd = source.indexOf('\n      - ', checkoutStart + 1);
   const checkout = checkoutStart < 0 ? '' : source.slice(checkoutStart, checkoutEnd < 0 ? undefined : checkoutEnd);
@@ -242,7 +276,7 @@ function trustedScanWorkflowSha256(repo, candidateSha, receiptVersion) {
   return hash(source.replaceAll('\r\n', '\n'));
 }
 
-export function normalizeScanAnnotations(annotations, policy, identity) {
+export function normalizeScanAnnotations(annotations, policy, identity, expectedObservation = {}) {
   if (!Array.isArray(annotations)) throw new Error('Trusted CI check-run has no scan annotations');
   const selected = annotations.filter(item => typeof item?.title === 'string' && item.title.startsWith(SCAN_ANNOTATION_PREFIX));
   if (selected.length !== 3) throw new Error('Trusted CI check-run does not contain exactly three source scan annotations');
@@ -260,19 +294,28 @@ export function normalizeScanAnnotations(annotations, policy, identity) {
     if (annotation.title !== SCAN_ANNOTATION_PREFIX + record.scope) throw new Error('Source scan annotation title does not match its scope');
     if (record.schemaVersion !== 1 || record.scanScopeInputsSha256 !== scanScopeInputsSha256(policy)
         || JSON.stringify(record.identity) !== JSON.stringify(identity)) throw new Error('Source scan summary is bound to a different policy or identity');
+    if ((record.candidateSha !== undefined && !/^[a-f0-9]{40}$/.test(record.candidateSha))
+        || (record.sourceWorkflowRunId !== undefined && record.sourceWorkflowRunId !== '' && !/^\d{1,20}$/.test(record.sourceWorkflowRunId))
+        || (record.controlSha !== undefined && record.controlSha !== '' && !/^[a-f0-9]{40}$/.test(record.controlSha))
+        || (expectedObservation.candidateSha && record.candidateSha !== expectedObservation.candidateSha)
+        || (expectedObservation.sourceWorkflowRunId && record.sourceWorkflowRunId !== expectedObservation.sourceWorkflowRunId)
+        || (expectedObservation.controlSha && record.controlSha !== expectedObservation.controlSha)) {
+      throw new Error('Source scan summary is not bound to the trusted workflow candidate and source run');
+    }
     const scope = record.scope;
     const result = record.torrentScan;
     if (!['production', 'selected', 'standalone'].includes(scope) || result?.scope !== scope
         || !Number.isInteger(result.packageCount) || result.packageCount < 1
         || !Array.isArray(result.findingsRetained)) throw new Error('Invalid source scan summary result');
-    const expected = policy.findings.filter(item => item.scope === scope).map(({ kind, id, module, version, severity }) => ({ kind, id, module, version, severity }))
-      .sort((a, b) => ascii(JSON.stringify(a), JSON.stringify(b)));
+    const expected = new Set(policy.findings.filter(item => item.scope === scope)
+      .map(({ kind, id, module, version, severity }) => JSON.stringify({ kind, id, module, version, severity })));
     const actual = result.findingsRetained.map(({ kind, id, module, version, severity }) => ({ kind, id, module, version, severity }))
       .sort((a, b) => ascii(JSON.stringify(a), JSON.stringify(b)));
-    if (JSON.stringify(actual) !== JSON.stringify(expected)
-        || result.actualScannerExitCode !== (expected.length ? 1 : 0)
+    const actualKeys = actual.map(item => JSON.stringify(item));
+    if (new Set(actualKeys).size !== actualKeys.length || actualKeys.some(key => !expected.has(key))
+        || result.actualScannerExitCode !== (actual.length ? 1 : 0)
         || result.disposition !== (scope === 'production' ? 'production-scan-passed' : 'complete-inventory-with-reviewed-findings-retained')) {
-      throw new Error('Source scan summary does not retain the exact reviewed findings');
+      throw new Error('Source scan summary contains a duplicate or unreviewed finding, or mismatches the scanner exit status');
     }
     return record;
   }).sort((a, b) => ascii(a.scope, b.scope));
@@ -292,6 +335,7 @@ export function appendScanSummary(record) {
   const encoded = Buffer.from(JSON.stringify(record), 'utf8').toString('base64');
   if (Buffer.byteLength(encoded) > 60 * 1024) throw new Error('Source scan annotation exceeds the safe GitHub message size');
   appendFileSync(path, `<!-- ${SCAN_SUMMARY_MARKER} ${encoded} -->\n`, 'utf8');
+  if (process.env.KPANEL_SCAN_TRUSTED_CONTROL_SHA !== record.controlSha) return;
   const title = SCAN_ANNOTATION_PREFIX + record.scope;
   process.stdout.write(`::notice file=scripts/torrent-backport-baseline.mjs,line=1,title=${title}::${encoded}\n`);
 }
@@ -340,23 +384,40 @@ export async function loadTrustedScanObservationReceipt(repo, policy, { fetchJso
   if (receiptVersion === 1 && (observation.workflowRunId !== LEGACY_SCAN_RECEIPT.workflowRunId || observation.candidateSha !== LEGACY_SCAN_RECEIPT.candidateSha)) {
     throw new Error('Legacy scan receipt is restricted to the single reviewed bootstrap observation');
   }
+  if (receiptVersion === 2 && (!/^\d{1,20}$/.test(observation.sourceWorkflowRunId ?? '')
+      || !/^\d{1,20}$/.test(observation.checkRunId ?? ''))) throw new Error('Trusted source observation run identity is invalid');
+  if (receiptVersion !== 1 && receiptVersion !== 2) throw new Error('Unsupported scan observation receipt version');
   const slug = canonicalRepositorySlug(repo, environment);
   const api = `https://api.github.com/repos/${slug}`;
   const [run, jobsPayload] = await Promise.all([
     fetchJson(`${api}/actions/runs/${observation.workflowRunId}`),
     fetchJson(`${api}/actions/runs/${observation.workflowRunId}/jobs?per_page=100`),
   ]);
-  const jobs = Array.isArray(jobsPayload.jobs) ? jobsPayload.jobs.filter(job => job.name === SCAN_JOB_NAME) : [];
+  const workflowPath = receiptVersion === 2 ? TRUSTED_OBSERVATION_WORKFLOW_PATH : SCAN_WORKFLOW_PATH;
+  const workflowName = receiptVersion === 2 ? TRUSTED_OBSERVATION_WORKFLOW_NAME : SCAN_WORKFLOW_NAME;
+  const jobName = receiptVersion === 2 ? TRUSTED_SCAN_JOB_NAME : SCAN_JOB_NAME;
+  const scanStepName = receiptVersion === 2 ? TRUSTED_SCAN_STEP_NAME : SCAN_STEP_NAME;
+  const jobs = Array.isArray(jobsPayload.jobs) ? jobsPayload.jobs.filter(job => job.name === jobName) : [];
   const job = jobs.length === 1 ? jobs[0] : undefined;
-  const steps = Array.isArray(job?.steps) ? job.steps.filter(step => step.name === SCAN_STEP_NAME) : [];
+  const steps = Array.isArray(job?.steps) ? job.steps.filter(step => step.name === scanStepName) : [];
   const step = steps.length === 1 ? steps[0] : undefined;
   const candidatePolicy = JSON.parse(execFileSync('git', ['show', `${observation.candidateSha}:scripts/torrent-backport-scan-scope.json`], { cwd: repo, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 }));
   const scannedScopeSha256 = scanScopeInputsSha256(candidatePolicy, receiptVersion);
   if (scanScopeInputsSha256(policy, receiptVersion) !== scannedScopeSha256) throw new Error('Trusted CI run scanned a different scan scope');
-  const workflowFileSha256 = trustedScanWorkflowSha256(repo, observation.candidateSha, receiptVersion);
+  const controlSha = receiptVersion === 2 ? run.head_sha : '';
+  const workflowFileSha256 = trustedScanWorkflowSha256(repo, observation.candidateSha, receiptVersion, controlSha);
+  let sourceRun, workflowMetadata;
+  if (receiptVersion === 2) {
+    [sourceRun, workflowMetadata] = await Promise.all([
+      fetchJson(`${api}/actions/runs/${observation.sourceWorkflowRunId}`),
+      fetchJson(`${api}/actions/workflows?per_page=100`),
+    ]);
+  }
   const receipt = {
     receiptVersion,
     workflowRunId: observation.workflowRunId,
+    sourceWorkflowRunId: receiptVersion === 2 ? observation.sourceWorkflowRunId : undefined,
+    controlSha: receiptVersion === 2 ? controlSha : undefined,
     workflowName: run.name,
     workflowId: run.workflow_id,
     workflowPath: run.path,
@@ -364,34 +425,55 @@ export async function loadTrustedScanObservationReceipt(repo, policy, { fetchJso
     runAttempt: run.run_attempt,
     status: run.status,
     conclusion: run.conclusion,
-    candidateSha: run.head_sha,
+    candidateSha: receiptVersion === 2 ? observation.candidateSha : run.head_sha,
     createdAt: run.created_at,
     job: job && { id: String(job.id), runId: String(job.run_id), headSha: job.head_sha, name: job.name, status: job.status, conclusion: job.conclusion },
     scanStep: step && { name: step.name, status: step.status, conclusion: step.conclusion, startedAt: step.started_at, completedAt: step.completed_at },
     scannedScopeSha256,
     workflowFileSha256,
   };
-  if (run.id !== Number(observation.workflowRunId) || run.workflow_id !== SCAN_WORKFLOW_ID || run.path !== SCAN_WORKFLOW_PATH
-      || run.name !== SCAN_WORKFLOW_NAME || run.event !== 'push' || !/^release\//.test(run.head_branch ?? '')
+  const invalidCommonRun = run.id !== Number(observation.workflowRunId)
       || !Number.isInteger(run.run_attempt) || run.run_attempt < 1
-      || run.status !== 'completed' || run.conclusion !== 'success' || run.head_sha !== observation.candidateSha
+      || run.status !== 'completed' || run.conclusion !== 'success'
       || jobsPayload.total_count !== jobsPayload.jobs?.length
-      || job?.run_id !== run.id || job.head_sha !== observation.candidateSha || job?.status !== 'completed' || job.conclusion !== 'success'
-      || step?.status !== 'completed' || step.conclusion !== 'success'
+      || job?.run_id !== run.id || job?.status !== 'completed' || job?.conclusion !== 'success'
+      || step?.status !== 'completed' || step?.conclusion !== 'success'
       || utcDate(run.created_at) !== policy.observedAt || utcDate(step.started_at) !== policy.observedAt
-      || utcDate(step.completed_at) !== policy.observedAt) {
-    throw new Error('Trusted GitHub CI receipt does not prove a successful exact-scope scan on the reviewed UTC date');
+      || utcDate(step.completed_at) !== policy.observedAt;
+  if (invalidCommonRun) {
+    throw new Error('Trusted GitHub scan receipt does not prove a successful exact-scope scan on the reviewed UTC date');
+  }
+  if (receiptVersion === 1 && (run.workflow_id !== SCAN_WORKFLOW_ID || String(run.path).split('@')[0] !== workflowPath
+      || run.name !== workflowName || run.event !== 'push' || !/^release\//.test(run.head_branch ?? '')
+      || run.head_sha !== observation.candidateSha || job?.head_sha !== observation.candidateSha)) {
+    throw new Error('Trusted GitHub CI receipt is not bound to the reviewed legacy candidate');
+  }
+  if (receiptVersion === 2) {
+    const workflowMatches = workflowMetadata.total_count === workflowMetadata.workflows?.length && Array.isArray(workflowMetadata.workflows)
+      ? workflowMetadata.workflows.filter(item => String(item.path).split('@')[0] === workflowPath) : [];
+    const trustedWorkflow = workflowMatches.length === 1 ? workflowMatches[0] : undefined;
+    if (!trustedWorkflow || trustedWorkflow.id !== run.workflow_id || trustedWorkflow.name !== workflowName || trustedWorkflow.state !== 'active'
+        || String(run.path).split('@')[0] !== workflowPath || run.name !== workflowName || run.event !== 'workflow_run'
+        || run.head_branch !== 'main' || !/^[a-f0-9]{40}$/.test(controlSha ?? '') || job?.head_sha !== controlSha) {
+      throw new Error('Trusted source observation did not run from the active default-branch workflow');
+    }
+    if (sourceRun?.id !== Number(observation.sourceWorkflowRunId) || sourceRun.workflow_id !== SCAN_WORKFLOW_ID
+        || String(sourceRun.path).split('@')[0] !== SCAN_WORKFLOW_PATH || sourceRun.name !== SCAN_WORKFLOW_NAME
+        || sourceRun.event !== 'push' || !/^release\//.test(sourceRun.head_branch ?? '')
+        || sourceRun.status !== 'completed' || sourceRun.conclusion !== 'success' || sourceRun.head_sha !== observation.candidateSha) {
+      throw new Error('Trusted source observation does not reference a successful release-branch CI run for the candidate');
+    }
   }
   if (receiptVersion === 2) {
     const check = await fetchJson(`${api}/check-runs/${job.id}`);
-    if (String(check.id) !== String(job.id) || check.name !== SCAN_JOB_NAME || check.head_sha !== observation.candidateSha
+    if (String(check.id) !== String(job.id) || check.name !== jobName || check.head_sha !== controlSha
         || check.status !== 'completed' || check.conclusion !== 'success') throw new Error('Trusted source scan check-run identity is invalid');
     const annotations = await githubCheckRunAnnotations(api, check.id, fetchJson);
     const normalized = normalizeScanAnnotations(annotations, policy, {
       sourceManifestSha256: policy.sourceManifestSha256, selectedGraphSha256: policy.selectedGraphSha256,
       buildTargetFilesSha256: policy.buildTargetFilesSha256, closureSha256: policy.closureSha256,
       firstPartySourceSha256: policy.firstPartySourceSha256,
-    });
+    }, { candidateSha: observation.candidateSha, sourceWorkflowRunId: observation.sourceWorkflowRunId, controlSha });
     Object.assign(receipt, { checkRunId: String(check.id), scanAnnotationsSha256: normalized.sha256, scanAnnotations: normalized.records });
     if (observation.checkRunId !== receipt.checkRunId || observation.workflowFileSha256 !== workflowFileSha256
         || observation.scanAnnotationsSha256 !== receipt.scanAnnotationsSha256) throw new Error('Trusted check-run annotations do not match the bound observation');
@@ -424,24 +506,33 @@ export function validateScanScope(policy, identity, now = new Date(), receipt, {
       || observation?.observedAt !== policy.observedAt || observation?.expiresAt !== policy.expiresAt
       || !/^\d{1,20}$/.test(observation?.workflowRunId ?? '')
       || !/^[a-f0-9]{40}$/.test(observation?.candidateSha ?? '')
+      || ((observation?.receiptVersion ?? 1) === 2 && !/^\d{1,20}$/.test(observation?.sourceWorkflowRunId ?? ''))
       || !/^[a-f0-9]{64}$/.test(observation?.receiptSha256 ?? '')
       || observation.bindingSha256 !== scanScopeObservationBindingSha256(policy, identity)) {
     throw new Error('Scan scope requires independent review bound to its exact observation window and scan');
   }
   const independentReview = receipt?.independentReview;
   const receiptVersion = observation?.receiptVersion ?? 1;
-  if (!receipt || receipt.workflowRunId !== observation.workflowRunId || receipt.workflowName !== SCAN_WORKFLOW_NAME
+  const expectedWorkflowName = receiptVersion === 2 ? TRUSTED_OBSERVATION_WORKFLOW_NAME : SCAN_WORKFLOW_NAME;
+  const expectedWorkflowPath = receiptVersion === 2 ? TRUSTED_OBSERVATION_WORKFLOW_PATH : SCAN_WORKFLOW_PATH;
+  const expectedJobName = receiptVersion === 2 ? TRUSTED_SCAN_JOB_NAME : SCAN_JOB_NAME;
+  const expectedStepName = receiptVersion === 2 ? TRUSTED_SCAN_STEP_NAME : SCAN_STEP_NAME;
+  const expectedEvent = receiptVersion === 2 ? 'workflow_run' : 'push';
+  if (!receipt || receipt.workflowRunId !== observation.workflowRunId || receipt.workflowName !== expectedWorkflowName
       || receipt.status !== 'completed' || receipt.conclusion !== 'success' || receipt.candidateSha !== observation.candidateSha
-      || receipt.job?.name !== SCAN_JOB_NAME || receipt.job.status !== 'completed' || receipt.job.conclusion !== 'success'
-      || receipt.scanStep?.name !== SCAN_STEP_NAME || receipt.scanStep.status !== 'completed' || receipt.scanStep.conclusion !== 'success'
+      || receipt.job?.name !== expectedJobName || receipt.job.status !== 'completed' || receipt.job.conclusion !== 'success'
+      || receipt.scanStep?.name !== expectedStepName || receipt.scanStep.status !== 'completed' || receipt.scanStep.conclusion !== 'success'
       || utcDate(receipt.createdAt) !== policy.observedAt || utcDate(receipt.scanStep.startedAt) !== policy.observedAt
       || utcDate(receipt.scanStep.completedAt) !== policy.observedAt
       || receipt.scannedScopeSha256 !== scanScopeInputsSha256(policy, receiptVersion)
-      || receipt.receiptVersion !== receiptVersion || receipt.workflowId !== SCAN_WORKFLOW_ID || receipt.workflowPath !== SCAN_WORKFLOW_PATH
-      || receipt.event !== 'push' || !/^[a-f0-9]{64}$/.test(receipt.workflowFileSha256 ?? '')
+      || receipt.receiptVersion !== receiptVersion || receipt.workflowPath !== expectedWorkflowPath
+      || (receiptVersion === 1 && (receipt.workflowId !== SCAN_WORKFLOW_ID || receipt.event !== 'push'))
+      || (receiptVersion === 2 && (!Number.isInteger(receipt.workflowId) || receipt.event !== expectedEvent
+        || receipt.sourceWorkflowRunId !== observation.sourceWorkflowRunId || !/^[a-f0-9]{40}$/.test(receipt.controlSha ?? '')
+        || receipt.job?.headSha !== receipt.controlSha || receipt.job?.runId !== observation.workflowRunId))
+      || !/^[a-f0-9]{64}$/.test(receipt.workflowFileSha256 ?? '')
       || (receiptVersion === 2 && (receipt.checkRunId !== observation.checkRunId || receipt.scanAnnotationsSha256 !== observation.scanAnnotationsSha256
         || receipt.workflowFileSha256 !== observation.workflowFileSha256 || String(receipt.job?.id) !== observation.checkRunId
-        || String(receipt.job?.runId) !== observation.workflowRunId || receipt.job?.headSha !== observation.candidateSha
         || !Array.isArray(receipt.scanAnnotations) || receipt.scanAnnotations.length !== 3
         || hash(JSON.stringify(receipt.scanAnnotations)) !== receipt.scanAnnotationsSha256))
       || receipt.receiptSha256 !== scanObservationReceiptSha256(receipt) || receipt.receiptSha256 !== observation.receiptSha256
@@ -650,6 +741,20 @@ function evidence(label, raw, exitCode = 0) {
   console.log(JSON.stringify({ rawEvidence: label, sha256: hash(raw), bytes: Buffer.byteLength(raw), exitCode, raw }));
 }
 
+function assertTrustedScanCheckout(candidateRepo) {
+  const controlSha = process.env.KPANEL_SCAN_TRUSTED_CONTROL_SHA;
+  if (!controlSha) return;
+  const candidateSha = process.env.KPANEL_SCAN_CANDIDATE_SHA;
+  const sourceRunId = process.env.KPANEL_SCAN_SOURCE_RUN_ID;
+  if (!/^[a-f0-9]{40}$/.test(controlSha) || !/^[a-f0-9]{40}$/.test(candidateSha ?? '')
+      || !/^\d{1,20}$/.test(sourceRunId ?? '')) throw new Error('Trusted scan workflow identity inputs are invalid');
+  const checkedOutControl = execFileSync('git', ['rev-parse', '--verify', 'HEAD'], { cwd: repoRoot, encoding: 'utf8' }).trim();
+  const checkedOutCandidate = execFileSync('git', ['rev-parse', '--verify', 'HEAD'], { cwd: candidateRepo, encoding: 'utf8' }).trim();
+  if (checkedOutControl !== controlSha || checkedOutCandidate !== candidateSha) {
+    throw new Error('Trusted source scan checkouts do not match the main control and exact candidate SHAs');
+  }
+}
+
 function packageOutput(repo, args, env, label) {
   const result = spawnSync('go', args, { cwd: repo, env, encoding: 'utf8', timeout: 180_000, maxBuffer: 64 * 1024 * 1024, windowsHide: true });
   evidence(label + '.stdout', result.stdout ?? '', result.status);
@@ -660,6 +765,7 @@ function packageOutput(repo, args, env, label) {
 
 async function scanInventories(repo, directory, scanMode = 'strict') {
   if (!['strict', 'observe'].includes(scanMode)) throw new Error('Invalid source scan validation mode');
+  assertTrustedScanCheckout(repo);
   const observationOnly = scanMode === 'observe';
   const policy = JSON.parse(readFileSync(join(repo, 'scripts/torrent-backport-scan-scope.json'), 'utf8'));
   const trustedReceipt = observationOnly ? null : await loadTrustedScanObservationReceipt(repo, policy);
@@ -719,6 +825,7 @@ async function scanInventories(repo, directory, scanMode = 'strict') {
 
 function checkReport(repo, directory, scope, reportPath, exitCode, stderrPath, scanMode = 'strict') {
   if (!['strict', 'observe'].includes(scanMode)) throw new Error('Invalid source scan validation mode');
+  assertTrustedScanCheckout(repo);
   const observationOnly = scanMode === 'observe';
   const record = JSON.parse(readFileSync(join(directory, 'inventory.json'), 'utf8'));
   const policyRaw = readFileSync(join(repo, 'scripts/torrent-backport-scan-scope.json'));
@@ -737,7 +844,12 @@ function checkReport(repo, directory, scope, reportPath, exitCode, stderrPath, s
   const stderr = readFileSync(stderrPath, 'utf8');
   if (/(?:^|\s)(?:FATAL|ERROR)(?:\s|$)|"level"\s*:\s*"(?:fatal|error)"/im.test(stderr)) throw new Error('Scanner reported an operational error');
   const result = verifyScanReport(JSON.parse(readFileSync(reportPath, 'utf8')), record.inventories[scope], Number(exitCode), scope, policy, record.inventories.production, record.inventories.selected);
-  const summaryRecord = { schemaVersion: 1, scope, scanScopeInputsSha256: scanScopeInputsSha256(policy), identity: record.identity,
+  const candidateSha = process.env.KPANEL_SCAN_CANDIDATE_SHA
+    ?? execFileSync('git', ['rev-parse', '--verify', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim();
+  const summaryRecord = { schemaVersion: 1, scope, candidateSha,
+    sourceWorkflowRunId: process.env.KPANEL_SCAN_SOURCE_RUN_ID ?? '',
+    controlSha: process.env.KPANEL_SCAN_TRUSTED_CONTROL_SHA ?? '',
+    scanScopeInputsSha256: scanScopeInputsSha256(policy), identity: record.identity,
     torrentScan: { ...result, findingsRetained: [...result.findingsRetained].sort((a, b) => ascii(JSON.stringify(a), JSON.stringify(b))) } };
   appendScanSummary(summaryRecord);
   console.log(JSON.stringify({ torrentScan: result, policySha256: record.policySha256, identity: record.identity }));
@@ -749,12 +861,12 @@ function run(command, args, cwd, env) {
 }
 
 export async function main(argv) {
-  if (argv[0] === 'scan-inventories' && (argv.length === 2 || argv.length === 3)) {
-    await scanInventories(repoRoot, resolve(argv[1]), argv[2] ?? 'strict');
+  if (argv[0] === 'scan-inventories' && argv.length >= 2 && argv.length <= 4) {
+    await scanInventories(resolve(argv[3] ?? repoRoot), resolve(argv[1]), argv[2] ?? 'strict');
     return;
   }
-  if (argv[0] === 'check-report' && (argv.length === 6 || argv.length === 7)) {
-    checkReport(repoRoot, resolve(argv[1]), argv[2], resolve(argv[3]), argv[4], resolve(argv[5]), argv[6] ?? 'strict');
+  if (argv[0] === 'check-report' && (argv.length === 6 || argv.length === 7 || argv.length === 8)) {
+    checkReport(resolve(argv[7] ?? repoRoot), resolve(argv[1]), argv[2], resolve(argv[3]), argv[4], resolve(argv[5]), argv[6] ?? 'strict');
     return;
   }
   if (argv[0] === 'manifest' && argv.length === 2) {
@@ -763,7 +875,7 @@ export async function main(argv) {
     prepare(repoRoot, directory, 'go');
     return;
   }
-  if (argv[0] !== 'govuln' || argv.length !== 1) throw new Error('usage: torrent-backport-baseline.mjs govuln|manifest DIRECTORY|scan-inventories DIRECTORY [strict|observe]|check-report DIRECTORY SCOPE REPORT EXIT STDERR [strict|observe]');
+  if (argv[0] !== 'govuln' || argv.length !== 1) throw new Error('usage: torrent-backport-baseline.mjs govuln|manifest DIRECTORY|scan-inventories DIRECTORY [strict|observe] [REPOSITORY]|check-report DIRECTORY SCOPE REPORT EXIT STDERR [strict|observe] [REPOSITORY]');
   const directory = mkdtempSync(join(tmpdir(), 'kpanel-torrent-baseline-'));
   try {
     const baseline = prepare(repoRoot, directory, 'baseline');
