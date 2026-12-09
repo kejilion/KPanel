@@ -197,6 +197,9 @@ export function trustedIndependentReview(repo, candidateSha, policy) {
   const expectedBinding = policy.review?.scanObservation?.bindingSha256;
   const expectedEvidence = policy.review?.evidenceSha256;
   for (const commitSha of commits) {
+    const candidateAncestor = spawnSync('git', ['merge-base', '--is-ancestor', candidateSha, commitSha], { cwd: repo, stdio: 'ignore' });
+    if (candidateAncestor.error) throw candidateAncestor.error;
+    if (candidateAncestor.signal || candidateAncestor.status !== 0) continue;
     const message = execFileSync('git', ['show', '-s', '--format=%B', commitSha], { cwd: repo, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 });
     const trailers = execFileSync('git', ['interpret-trailers', '--parse'], { cwd: repo, encoding: 'utf8', input: message })
       .split(/\r?\n/).filter(Boolean);
@@ -507,16 +510,20 @@ export async function loadTrustedScanObservationReceipt(repo, policy, { fetchJso
     scannedScopeSha256,
     workflowFileSha256,
   };
+  const runCreatedAt = Date.parse(run.created_at ?? '');
+  const scanStartedAt = Date.parse(step?.started_at ?? '');
+  const scanCompletedAt = Date.parse(step?.completed_at ?? '');
   const invalidCommonRun = run.id !== Number(observation.workflowRunId)
       || !Number.isInteger(run.run_attempt) || run.run_attempt < 1
       || run.status !== 'completed' || run.conclusion !== 'success'
       || jobsPayload.total_count !== jobsPayload.jobs?.length
       || job?.run_id !== run.id || job?.status !== 'completed' || job?.conclusion !== 'success'
       || step?.status !== 'completed' || step?.conclusion !== 'success'
-      || utcDate(run.created_at) !== policy.observedAt || utcDate(step.started_at) !== policy.observedAt
+      || !utcDate(run.created_at) || !utcDate(step?.started_at) || !utcDate(step?.completed_at)
+      || runCreatedAt > scanStartedAt || scanStartedAt > scanCompletedAt
       || utcDate(step.completed_at) !== policy.observedAt;
   if (invalidCommonRun) {
-    throw new Error('Trusted GitHub scan receipt does not prove a successful exact-scope scan on the reviewed UTC date');
+    throw new Error('Trusted GitHub scan receipt does not prove a successful exact-scope scan on the reviewed completion UTC date with valid chronology');
   }
   if (receiptVersion === 1 && (run.workflow_id !== SCAN_WORKFLOW_ID || String(run.path).split('@')[0] !== workflowPath
       || run.name !== workflowName || run.event !== 'push' || !/^release\//.test(run.head_branch ?? '')

@@ -381,6 +381,41 @@ test('independent review trailers must be unique and present in the report commi
   } finally { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
 });
 
+test('independent review commits must descend from the candidate', () => {
+  const root = mkdtempSync(join(tmpdir(), 'kpanel-review-side-branch-'));
+  try {
+    const git = (args, options = {}) => execFileSync('git', args, { cwd: root, encoding: 'utf8', ...options }).trim();
+    git(['init', '-b', 'main']);
+    git(['config', 'user.name', 'Review Fixture']); git(['config', 'user.email', 'review-fixture@example.invalid']);
+    writeFileSync(join(root, 'base.txt'), 'base\\n');
+    git(['add', '.']); git(['commit', '-m', 'base']);
+    const baseSha = git(['rev-parse', 'HEAD']);
+    writeFileSync(join(root, 'candidate.txt'), 'candidate\\n');
+    git(['add', '.']); git(['commit', '-m', 'candidate']);
+    const candidateSha = git(['rev-parse', 'HEAD']);
+    git(['checkout', '-b', 'review-side', baseSha]);
+    const report = Buffer.from('Side branch review report\\n');
+    const evidenceSha256 = createHash('sha256').update(report).digest('hex');
+    const bindingSha256 = 'e'.repeat(64);
+    const evidencePath = join(root, '.governance', 'review-evidence', evidenceSha256 + '.md');
+    mkdirSync(join(root, '.governance', 'review-evidence'), { recursive: true });
+    writeFileSync(evidencePath, report);
+    git(['add', '.']);
+    git(['commit', '-m', 'Record side review', '-m',
+      'Independent-Review: reviewer=codex author=codex result=PASS fallback=provider-unavailable detail=Claude CLI unavailable\nScan-Scope-Review-Binding: sha256=' + bindingSha256 + ' evidence=' + evidenceSha256]);
+    git(['checkout', 'main']);
+    git(['merge', '--no-ff', 'review-side', '-m', 'Merge side review']);
+    const sideReviewSha = git(['rev-parse', 'review-side']);
+    const sideReviewMessage = git(['show', '-s', '--format=%B', sideReviewSha]);
+    const sideReviewTrailers = execFileSync('git', ['interpret-trailers', '--parse'], { cwd: root, encoding: 'utf8', input: sideReviewMessage });
+    assert.equal(sideReviewTrailers.split(/\r?\n/).filter(Boolean).length, 2);
+    assert.equal(spawnSync('git', ['merge-base', '--is-ancestor', candidateSha, sideReviewSha], { cwd: root }).status, 1);
+    execFileSync('git', ['cat-file', '-e', sideReviewSha + ':.governance/review-evidence/' + evidenceSha256 + '.md'], { cwd: root, stdio: 'ignore' });
+    const policy = { review: { evidenceSha256, scanObservation: { bindingSha256 } } };
+    assert.throws(() => trustedIndependentReview(root, candidateSha, policy), /no independent review commit/);
+  } finally { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
+});
+
 test('trusted scan checkout binds Go manifests to exact committed blobs', () => {
   const root = mkdtempSync(join(tmpdir(), 'kpanel-trusted-checkout-'));
   try {
@@ -483,6 +518,35 @@ test('trusted scan receipt reads public run, job and check-run evidence for the 
     assert.equal(trusted.independentReview.evidenceSha256, policy.review.evidenceSha256);
     assert.doesNotThrow(() => validateScope(policy, scopeIdentity(policy), new Date(date + 'T12:00:00Z'), trusted));
     assert.equal(calls.length, 7);
+    const previousDate = new Date(Date.parse(date + 'T00:00:00Z') - 1).toISOString().slice(0, 10);
+    const crossMidnightFetch = async url => {
+      const result = await fetchJson(url);
+      if (url.endsWith('/actions/runs/' + observation.workflowRunId)) {
+        result.created_at = previousDate + 'T23:59:45Z';
+      }
+      if (url.endsWith('/actions/runs/' + observation.sourceWorkflowRunId)) {
+        result.created_at = previousDate + 'T23:58:30Z';
+      }
+      if (url.endsWith('/actions/runs/' + observation.workflowRunId + '/jobs?per_page=100')) {
+        result.jobs[0].steps[0].started_at = date + 'T00:00:02Z';
+        result.jobs[0].steps[0].completed_at = date + 'T00:00:26Z';
+      }
+      return result;
+    };
+    const crossMidnight = await loadTrustedScanObservationReceipt(root, policy, { fetchJson: crossMidnightFetch, environment: {} });
+    assert.equal(crossMidnight.scanStep.completedAt, date + 'T00:00:26Z');
+    await assert.rejects(() => loadTrustedScanObservationReceipt(root, policy, { fetchJson: async url => {
+      const result = await crossMidnightFetch(url);
+      return url.endsWith('/actions/runs/' + observation.workflowRunId)
+        ? { ...result, created_at: date + 'T00:00:10Z' } : result;
+    }, environment: {} }), /valid chronology/);
+    await assert.rejects(() => loadTrustedScanObservationReceipt(root, policy, { fetchJson: async url => {
+      const result = await crossMidnightFetch(url);
+      if (url.endsWith('/actions/runs/' + observation.workflowRunId + '/jobs?per_page=100')) {
+        result.jobs[0].steps[0].completed_at = date + 'T00:00:01Z';
+      }
+      return result;
+    }, environment: {} }), /valid chronology/);
     await assert.rejects(() => loadTrustedScanObservationReceipt(root, policy, { fetchJson: async url => {
       const result = await fetchJson(url);
       return url.endsWith(`/actions/runs/${observation.workflowRunId}`) ? { ...result, path: '.github/workflows/release.yml' } : result;
