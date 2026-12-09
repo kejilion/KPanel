@@ -333,6 +333,10 @@ test('trusted scan receipt reads public run, job and check-run evidence for the 
       if (url.endsWith(`/check-runs/${checkRunId}`)) return structuredClone(responses.check);
       throw new Error('unexpected URL');
     };
+    const downgraded = structuredClone(policy);
+    downgraded.review.scanObservation.receiptVersion = 1;
+    downgraded.review.scanObservation.candidateSha = '0'.repeat(40);
+    await assert.rejects(() => loadTrustedScanObservationReceipt(root, downgraded, { fetchJson: async () => assert.fail('legacy downgrade must stop before network access'), environment: {} }), /single reviewed bootstrap observation/);
     const trusted = await loadTrustedScanObservationReceipt(root, policy, { fetchJson, environment: {} });
     assert.equal(trusted.candidateSha, candidateSha);
     assert.equal(trusted.workflowFileSha256, workflowFileSha256);

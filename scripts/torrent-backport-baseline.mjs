@@ -29,6 +29,7 @@ const SOURCE_ROOTS = ['cmd', 'internal'];
 const SCAN_WORKFLOW_NAME = 'CI';
 const SCAN_WORKFLOW_ID = 321313268;
 const SCAN_WORKFLOW_PATH = '.github/workflows/ci.yml';
+const LEGACY_SCAN_RECEIPT = Object.freeze({ workflowRunId: '48223820572', candidateSha: '90213e3a6505846ffae246535930ddef0e73da44' });
 const SCAN_JOB_NAME = 'verify';
 const SCAN_STEP_NAME = 'Scan source, dependencies, secrets, and configuration';
 const SCAN_SUMMARY_MARKER = 'kpanel-scan-observation:v1';
@@ -284,6 +285,10 @@ export async function loadTrustedScanObservationReceipt(repo, policy, { fetchJso
   if (!/^\d{1,20}$/.test(observation?.workflowRunId ?? '') || !/^[a-f0-9]{40}$/.test(observation?.candidateSha ?? '')) {
     throw new Error('Scan observation identity is invalid');
   }
+  const receiptVersion = observation.receiptVersion ?? 1;
+  if (receiptVersion === 1 && (observation.workflowRunId !== LEGACY_SCAN_RECEIPT.workflowRunId || observation.candidateSha !== LEGACY_SCAN_RECEIPT.candidateSha)) {
+    throw new Error('Legacy scan receipt is restricted to the single reviewed bootstrap observation');
+  }
   const slug = canonicalRepositorySlug(repo, environment);
   const api = `https://api.github.com/repos/${slug}`;
   const [run, jobsPayload] = await Promise.all([
@@ -298,7 +303,6 @@ export async function loadTrustedScanObservationReceipt(repo, policy, { fetchJso
   const scannedScopeSha256 = scanScopeInputsSha256(candidatePolicy);
   if (scanScopeInputsSha256(policy) !== scannedScopeSha256) throw new Error('Trusted CI run scanned a different scan scope');
   const workflowFileSha256 = trustedScanWorkflowSha256(repo, observation.candidateSha);
-  const receiptVersion = observation.receiptVersion ?? 1;
   const receipt = {
     receiptVersion,
     workflowRunId: observation.workflowRunId,
@@ -318,6 +322,7 @@ export async function loadTrustedScanObservationReceipt(repo, policy, { fetchJso
   };
   if (run.id !== Number(observation.workflowRunId) || run.workflow_id !== SCAN_WORKFLOW_ID || run.path !== SCAN_WORKFLOW_PATH
       || run.name !== SCAN_WORKFLOW_NAME || run.event !== 'push' || !/^release\//.test(run.head_branch ?? '')
+      || !Number.isInteger(run.run_attempt) || run.run_attempt < 1
       || run.status !== 'completed' || run.conclusion !== 'success' || run.head_sha !== observation.candidateSha
       || jobsPayload.total_count !== jobsPayload.jobs?.length
       || job?.run_id !== run.id || job.head_sha !== observation.candidateSha || job?.status !== 'completed' || job.conclusion !== 'success'
