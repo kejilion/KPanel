@@ -59,6 +59,7 @@ jobs:
       stable_snapshot: ${{ steps.snapshot.outputs.snapshot }}
     permissions:
       contents: write
+      actions: read
     env:
       DOCKERHUB_IMAGE: ${{ vars.DOCKERHUB_IMAGE || 'kjlion/kejilion-panel' }}
       DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME || 'kjlion' }}
@@ -192,6 +193,7 @@ jobs:
 
       - name: Scan source, dependencies, secrets, and configuration
         env:
+          GOVERNANCE_CI_TOKEN: ${{ github.token }}
           TRIVY_CACHE_DIR: ${{ runner.temp }}/trivy-cache
         run: bash scripts/security-scan.sh source
 

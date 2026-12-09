@@ -210,8 +210,8 @@
       "expiresAt": "2026-12-23",
       "workflowRunId": "48223820572",
       "candidateSha": "90213e3a6505846ffae246535930ddef0e73da44",
-      "logSha256": "a6c6e931a814c5c0b1fe49ac7e26ffd90eeb4bae59afe047674cee17d52a5016",
-      "bindingSha256": "d437e9d7dd9325a0fe37fea1669371e45ebe8406733c867ce8f7c2c5f8f00326"
+      "bindingSha256": "e53a940ab522f31d33fe97000d382db550d8ed1544cf83d4ea893b36d1888a23",
+      "receiptSha256": "829992ba10af41ad46b52827496aa26bde23452c9729efc0698c17d031fa5749"
     }
   },
   "findings": [
