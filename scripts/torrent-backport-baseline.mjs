@@ -220,6 +220,18 @@ export function trustedIndependentReview(repo, candidateSha, policy) {
 export function assertScanCheckoutClean(repo) {
   const changes = execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: repo, encoding: 'utf8' });
   if (changes) throw new Error('Trusted source scan candidate checkout has uncommitted changes');
+  for (const file of ['go.mod', 'go.sum']) {
+    let committed;
+    try { committed = execFileSync('git', ['cat-file', 'blob', 'HEAD:' + file], { cwd: repo, stdio: ['ignore', 'pipe', 'pipe'] }); }
+    catch { throw new Error('Trusted source scan candidate commit is missing ' + file); }
+    const path = join(repo, file);
+    let stat;
+    try { stat = lstatSync(path); }
+    catch { throw new Error('Trusted source scan candidate checkout is missing ' + file); }
+    if (!stat.isFile() || !readFileSync(path).equals(committed)) {
+      throw new Error('Trusted source scan candidate checkout does not match committed ' + file);
+    }
+  }
 }
 
 async function githubJson(url) {
@@ -252,6 +264,17 @@ function trustedScanWorkflowSha256(repo, candidateSha, receiptVersion, controlSh
     const graphStart = source.indexOf('      - name: Fetch the candidate Go module graph\n');
     const graphEnd = source.indexOf('\n      - ', graphStart + 1);
     const graphStep = graphStart < 0 ? '' : source.slice(graphStart, graphEnd < 0 ? undefined : graphEnd);
+    const graphStopCommands = graphStep.indexOf('          printf \'::stop-commands::%s\\n\' "$stop_token"');
+    const graphDownload = graphStep.indexOf('          go mod download >"$download_log" 2>&1');
+    const graphReplay = graphStep.indexOf('          cat "$download_log"');
+    const graphRestoreCommands = graphStep.indexOf('          printf \'::%s::\\n\' "$stop_token"');
+    const graphDownloadFailure = graphStep.indexOf('          if [[ "$download_status" -ne 0 ]]; then');
+    const graphDownloadExit = graphStep.indexOf('            exit "$download_status"');
+    const graphHeadCheck = graphStep.indexOf('          test "$(git rev-parse --verify HEAD)" = "$KPANEL_SCAN_CANDIDATE_SHA"');
+    const graphManifestLoop = graphStep.indexOf('          for file in go.mod go.sum; do');
+    const graphManifestTracked = graphStep.indexOf('            git cat-file -e "HEAD:$file"');
+    const graphManifestCompare = graphStep.indexOf('            git show "HEAD:$file" | cmp - "$file"');
+    const graphCleanCheck = graphStep.indexOf('          test -z "$(git status --porcelain --untracked-files=all)"');
     const scanStart = source.indexOf(`      - name: ${TRUSTED_SCAN_STEP_NAME}\n`);
     const scanEnd = source.indexOf('\n      - ', scanStart + 1);
     const scanStep = scanStart < 0 ? '' : source.slice(scanStart, scanEnd < 0 ? undefined : scanEnd);
@@ -273,6 +296,18 @@ function trustedScanWorkflowSha256(repo, candidateSha, receiptVersion, controlSh
         || graphStep.indexOf('go mod download') < 0
         || graphStep.indexOf('git rev-parse --verify HEAD') < graphStep.indexOf('go mod download')
         || graphStep.indexOf('git status --porcelain --untracked-files=all') < graphStep.indexOf('git rev-parse --verify HEAD')
+        || !graphStep.includes('          set -euo pipefail')
+        || !graphStep.includes('          stop_token="$(uuidgen)"')
+        || !graphStep.includes('          trap \'printf "::%s::\\n" "$stop_token"\' EXIT')
+        || graphStopCommands < 0 || graphDownload < graphStopCommands
+        || graphReplay < graphDownload || graphRestoreCommands < graphReplay
+        || graphStep.indexOf('          trap - EXIT') < graphRestoreCommands
+        || graphDownloadFailure < graphRestoreCommands || graphDownloadExit < graphDownloadFailure
+        || graphHeadCheck < graphDownloadExit
+        || graphManifestLoop < graphHeadCheck || graphManifestTracked < graphManifestLoop
+        || !graphStep.includes('            test -f "$file"')
+        || !graphStep.includes('            test ! -L "$file"')
+        || graphManifestCompare < graphManifestTracked || graphCleanCheck < graphManifestCompare
         || !scanStep.includes('working-directory: control')
         || !scanStep.includes('KPANEL_SCAN_TARGET_ROOT: ${{ github.workspace }}/candidate')
         || !scanStep.includes('KPANEL_SCAN_CANDIDATE_SHA: ${{ github.event.workflow_run.head_sha }}')

@@ -48,8 +48,28 @@ jobs:
         env:
           KPANEL_SCAN_CANDIDATE_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          go mod download
+          set -euo pipefail
+          download_log="$RUNNER_TEMP/candidate-go-mod-download.log"
+          stop_token="$(uuidgen)"
+          printf '::stop-commands::%s\n' "$stop_token"
+          trap 'printf "::%s::\n" "$stop_token"' EXIT
+          set +e
+          go mod download >"$download_log" 2>&1
+          download_status=$?
+          set -e
+          cat "$download_log"
+          printf '::%s::\n' "$stop_token"
+          trap - EXIT
+          if [[ "$download_status" -ne 0 ]]; then
+            exit "$download_status"
+          fi
           test "$(git rev-parse --verify HEAD)" = "$KPANEL_SCAN_CANDIDATE_SHA"
+          for file in go.mod go.sum; do
+            test -f "$file"
+            test ! -L "$file"
+            git cat-file -e "HEAD:$file"
+            git show "HEAD:$file" | cmp - "$file"
+          done
           test -z "$(git status --porcelain --untracked-files=all)"
       - name: Run trusted source scan
         working-directory: control

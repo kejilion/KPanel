@@ -381,17 +381,31 @@ test('independent review trailers must be unique and present in the report commi
   } finally { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
 });
 
-test('trusted scan checkout rejects go mod download changes', () => {
+test('trusted scan checkout binds Go manifests to exact committed blobs', () => {
   const root = mkdtempSync(join(tmpdir(), 'kpanel-trusted-checkout-'));
   try {
     const git = (args, options = {}) => execFileSync('git', args, { cwd: root, encoding: 'utf8', ...options }).trim();
     git(['init', '-b', 'main']);
     git(['config', 'user.name', 'Scan Fixture']); git(['config', 'user.email', 'scan-fixture@example.invalid']);
     writeFileSync(join(root, 'go.mod'), 'module example.invalid/panel\n');
+    writeFileSync(join(root, 'go.sum'), 'example.invalid/module v1.0.0 h1:fixture\n');
     git(['add', '.']); git(['commit', '-m', 'candidate']);
     assert.doesNotThrow(() => assertScanCheckoutClean(root));
-    writeFileSync(join(root, 'go.sum'), 'example.invalid/module v1.0.0 h1:fixture\n');
+    writeFileSync(join(root, 'go.sum'), 'example.invalid/module v1.0.0 h1:changed\n');
     assert.throws(() => assertScanCheckoutClean(root), /uncommitted changes/);
+    git(['checkout', '--', 'go.sum']);
+    git(['update-index', '--assume-unchanged', 'go.sum']);
+    writeFileSync(join(root, 'go.sum'), 'example.invalid/module v1.0.0 h1:hidden-change\n');
+    assert.equal(git(['status', '--porcelain', '--untracked-files=all']), '');
+    assert.throws(() => assertScanCheckoutClean(root), /does not match committed go\.sum/);
+    git(['update-index', '--no-assume-unchanged', 'go.sum']);
+    git(['checkout', '--', 'go.sum']);
+    git(['rm', 'go.sum']);
+    writeFileSync(join(root, '.gitignore'), 'go.sum\n');
+    git(['add', '.gitignore']); git(['commit', '-m', 'ignore untracked sum']);
+    writeFileSync(join(root, 'go.sum'), 'example.invalid/module v1.0.0 h1:ignored\n');
+    assert.equal(git(['status', '--porcelain', '--untracked-files=all']), '');
+    assert.throws(() => assertScanCheckoutClean(root), /commit is missing go\.sum/);
   } finally { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
 });
 
