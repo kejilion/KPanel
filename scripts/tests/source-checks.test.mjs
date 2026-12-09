@@ -153,8 +153,14 @@ test('production closure retains exact selected versions and rejects incomplete 
   }
 });
 
-const scopePolicy = () => JSON.parse(readFileSync(join(repo, 'scripts/torrent-backport-scan-scope.json'), 'utf8'));
 const scopeIdentity = policy => Object.fromEntries(['sourceManifestSha256', 'selectedGraphSha256', 'buildTargetFilesSha256', 'closureSha256', 'firstPartySourceSha256'].map(key => [key, structuredClone(policy[key])]));
+const scopePolicy = (source = JSON.parse(readFileSync(join(repo, 'scripts/torrent-backport-scan-scope.json'), 'utf8'))) => {
+  const policy = structuredClone(source), observation = policy.review.scanObservation;
+  observation.receiptVersion = 1;
+  observation.receiptSha256 = scanReceipt(policy, 1).receiptSha256;
+  observation.bindingSha256 = scanScopeObservationBindingSha256(policy, scopeIdentity(policy));
+  return policy;
+};
 const scanAnnotationRows = records => records.map(record => ({ annotation_level: 'notice', path: 'scripts/torrent-backport-baseline.mjs', start_line: 1, end_line: 1,
   title: `kpanel-scan-observation-v1:${record.scope}`, message: Buffer.from(JSON.stringify(record)).toString('base64') }));
 const scanAnnotationFixture = (policy, context = {}) => {
@@ -171,7 +177,7 @@ const scanAnnotationFixture = (policy, context = {}) => {
   });
   return normalizeScanAnnotations(scanAnnotationRows(records), policy, identity, context);
 };
-const scanReceipt = (policy, receiptVersion = 1, scanAnnotations = []) => {
+const scanReceipt = (policy, receiptVersion = policy.review.scanObservation.receiptVersion ?? 1, scanAnnotations = []) => {
   const date = policy.observedAt;
   const observation = policy.review.scanObservation;
   const isTrustedObservation = receiptVersion === 2;
@@ -257,16 +263,17 @@ test('source scan annotations bind all exact scopes, inventory findings and revi
   }), /not bound to the trusted workflow candidate/);
 });
 
-test('source scan summary writes only inside the runner temporary directory', () => {
+test('trusted scan annotations are deferred to a runner-owned file inside the temporary directory', () => {
   const root = mkdtempSync(join(tmpdir(), 'kpanel-step-summary-'));
   const previous = { actions: process.env.GITHUB_ACTIONS, summary: process.env.GITHUB_STEP_SUMMARY, runner: process.env.RUNNER_TEMP,
-    control: process.env.KPANEL_SCAN_TRUSTED_CONTROL_SHA };
+    control: process.env.KPANEL_SCAN_TRUSTED_CONTROL_SHA, annotationOutput: process.env.KPANEL_SCAN_ANNOTATION_OUTPUT };
   try {
     const summaryPath = join(root, 'step_summary');
     writeFileSync(summaryPath, '');
     process.env.GITHUB_ACTIONS = 'true';
     process.env.GITHUB_STEP_SUMMARY = summaryPath;
     process.env.RUNNER_TEMP = root;
+    process.env.KPANEL_SCAN_ANNOTATION_OUTPUT = join(root, 'source-scan-annotations.txt');
     const written = [];
     const originalWrite = process.stdout.write;
     process.stdout.write = function(chunk, ...args) { written.push(String(chunk)); return true; };
@@ -277,13 +284,15 @@ test('source scan summary writes only inside the runner temporary directory', ()
     }
     finally { process.stdout.write = originalWrite; }
     assert.match(readFileSync(summaryPath, 'utf8'), /kpanel-scan-observation:v1/);
-    assert.match(written.join(''), /::notice file=scripts\/torrent-backport-baseline\.mjs,line=1,title=kpanel-scan-observation-v1:selected::[A-Za-z0-9+/=]+/);
-    assert.equal((written.join('').match(/::notice /g) ?? []).length, 1, 'candidate-controlled scans must not emit trusted receipt annotations');
+    assert.equal(written.join(''), '', 'scanner output must not directly reach the GitHub workflow-command parser');
+    assert.match(readFileSync(process.env.KPANEL_SCAN_ANNOTATION_OUTPUT, 'utf8'), /::notice file=scripts\/torrent-backport-baseline\.mjs,line=1,title=kpanel-scan-observation-v1:selected::[A-Za-z0-9+/=]+/);
+    process.env.KPANEL_SCAN_ANNOTATION_OUTPUT = join(tmpdir(), 'outside-annotations');
+    assert.throws(() => appendScanSummary({ schemaVersion: 1, scope: 'selected', controlSha: 'a'.repeat(40) }), /unsafe trusted scan annotation output path/);
     process.env.GITHUB_STEP_SUMMARY = join(tmpdir(), 'outside-summary');
     assert.throws(() => appendScanSummary({ test: 'record' }), /unsafe GitHub step summary path/);
   } finally {
     for (const [key, value] of [['GITHUB_ACTIONS', previous.actions], ['GITHUB_STEP_SUMMARY', previous.summary], ['RUNNER_TEMP', previous.runner],
-      ['KPANEL_SCAN_TRUSTED_CONTROL_SHA', previous.control]]) {
+      ['KPANEL_SCAN_TRUSTED_CONTROL_SHA', previous.control], ['KPANEL_SCAN_ANNOTATION_OUTPUT', previous.annotationOutput]]) {
       if (value === undefined) delete process.env[key]; else process.env[key] = value;
     }
     rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
@@ -310,6 +319,16 @@ test('version two scan receipt binds check-run annotations and exact workflow id
   changed.scanAnnotationsSha256 = '0'.repeat(64);
   changed.receiptSha256 = scanObservationReceiptSha256(changed);
   assert.throws(() => validateScope(policy, scopeIdentity(policy), new Date(policy.observedAt + 'T12:00:00Z'), changed), /trusted successful CI receipt/);
+});
+
+test('source-check fixtures keep the legacy receipt pinned while following explicit v2 policy fixtures', () => {
+  const sourcePolicy = JSON.parse(readFileSync(join(repo, 'scripts/torrent-backport-scan-scope.json'), 'utf8'));
+  sourcePolicy.review.scanObservation.receiptVersion = 2;
+  const legacy = scopePolicy(sourcePolicy);
+  assert.equal(legacy.review.scanObservation.receiptVersion, 1);
+  assert.equal(scanReceipt(legacy).receiptVersion, 1);
+  legacy.review.scanObservation.receiptVersion = 2;
+  assert.equal(scanReceipt(legacy).receiptVersion, 2);
 });
 
 test('independent review must point to the committed report whose bytes match the evidence digest', () => {
@@ -349,14 +368,18 @@ test('trusted scan receipt reads public run, job and check-run evidence for the 
     git(['init', '-b', 'main']);
     git(['config', 'user.name', 'Review Fixture']); git(['config', 'user.email', 'review-fixture@example.invalid']);
     git(['remote', 'add', 'origin', 'git@github.com:kejilion/KPanel.git']);
-    git(['add', '.']); git(['commit', '-m', 'candidate']);
+    writeFileSync(join(root, 'candidate.txt'), 'trusted control\n');
+    git(['add', '.']); git(['commit', '-m', 'trusted control']);
+    const controlSha = git(['rev-parse', 'HEAD']);
+    writeFileSync(join(root, 'candidate.txt'), 'release candidate\n');
+    git(['add', '.']); git(['commit', '-m', 'release candidate']);
     const candidateSha = git(['rev-parse', 'HEAD']);
     const workflowFileSha256 = createHash('sha256').update(workflow.replaceAll('\r\n', '\n')).digest('hex');
     const checkRunId = '456789123';
     observation.receiptVersion = 2;
     observation.candidateSha = candidateSha;
     observation.sourceWorkflowRunId = '9876543210';
-    observation.controlSha = candidateSha;
+    observation.controlSha = controlSha;
     observation.checkRunId = checkRunId;
     observation.workflowFileSha256 = workflowFileSha256;
     const scanAnnotations = scanAnnotationFixture(policy, { candidateSha, sourceWorkflowRunId: observation.sourceWorkflowRunId, controlSha: observation.controlSha });

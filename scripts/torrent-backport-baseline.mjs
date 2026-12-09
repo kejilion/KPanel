@@ -242,6 +242,10 @@ function trustedScanWorkflowSha256(repo, candidateSha, receiptVersion, controlSh
     const scanStart = source.indexOf(`      - name: ${TRUSTED_SCAN_STEP_NAME}\n`);
     const scanEnd = source.indexOf('\n      - ', scanStart + 1);
     const scanStep = scanStart < 0 ? '' : source.slice(scanStart, scanEnd < 0 ? undefined : scanEnd);
+    const stopCommands = scanStep.indexOf('          printf \'::stop-commands::%s\\n\' "$stop_token"');
+    const scanCommand = scanStep.indexOf('          bash scripts/security-scan.sh source >"$scan_log" 2>&1');
+    const restoreCommands = scanStep.indexOf('          printf \'::%s::\\n\' "$stop_token"');
+    const emitAnnotations = scanStep.indexOf('          cat "$annotation_output"');
     if (!/^name: Trusted source scan$/m.test(source)
         || !/workflow_run:[\s\S]*?workflows:\s*\[\s*["']CI["']\s*\]/.test(source)
         || !/types:\s*\[\s*completed\s*\]/.test(source)
@@ -256,7 +260,12 @@ function trustedScanWorkflowSha256(repo, candidateSha, receiptVersion, controlSh
         || !scanStep.includes('KPANEL_SCAN_SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}')
         || !scanStep.includes('KPANEL_SCAN_TRUSTED_CONTROL_SHA: ${{ github.sha }}')
         || !scanStep.includes('KPANEL_SCAN_OBSERVATION_MODE: observe')
-        || !/^        run: bash scripts\/security-scan\.sh source$/m.test(scanStep)
+        || !scanStep.includes('KPANEL_SCAN_ANNOTATION_OUTPUT: ${{ runner.temp }}/source-scan-annotations.txt')
+        || !/^        run: \|$/m.test(scanStep)
+        || !scanStep.includes('stop_token="$(uuidgen)"')
+        || stopCommands < 0 || scanCommand < stopCommands
+        || !scanStep.includes('          cat "$scan_log"')
+        || restoreCommands < scanCommand || emitAnnotations < restoreCommands
         || /\n        if:/.test(scanStep)) throw new Error('Trusted source observation workflow does not scan the exact candidate with main-controlled code');
     return hash(source);
   }
@@ -336,8 +345,20 @@ export function appendScanSummary(record) {
   if (Buffer.byteLength(encoded) > 60 * 1024) throw new Error('Source scan annotation exceeds the safe GitHub message size');
   appendFileSync(path, `<!-- ${SCAN_SUMMARY_MARKER} ${encoded} -->\n`, 'utf8');
   if (process.env.KPANEL_SCAN_TRUSTED_CONTROL_SHA !== record.controlSha) return;
+  if (!['production', 'selected', 'standalone'].includes(record.scope)) throw new Error('Invalid trusted source scan annotation scope');
   const title = SCAN_ANNOTATION_PREFIX + record.scope;
-  process.stdout.write(`::notice file=scripts/torrent-backport-baseline.mjs,line=1,title=${title}::${encoded}\n`);
+  const outputPath = resolve(process.env.KPANEL_SCAN_ANNOTATION_OUTPUT ?? '');
+  const outputRelativePath = relative(runnerTemp, outputPath);
+  if (!outputRelativePath || outputRelativePath.startsWith('..')) throw new Error('Refusing an unsafe trusted scan annotation output path');
+  let outputStat;
+  try { outputStat = lstatSync(outputPath); }
+  catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    appendFileSync(outputPath, '', { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+    outputStat = lstatSync(outputPath);
+  }
+  if (outputStat.isSymbolicLink() || !outputStat.isFile()) throw new Error('Refusing an unsafe trusted scan annotation output file');
+  appendFileSync(outputPath, `::notice file=scripts/torrent-backport-baseline.mjs,line=1,title=${title}::${encoded}\n`, 'utf8');
 }
 
 async function githubCheckRunAnnotations(api, checkRunId, fetchJson) {

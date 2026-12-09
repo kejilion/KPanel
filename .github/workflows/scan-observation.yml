@@ -54,5 +54,23 @@ jobs:
           KPANEL_SCAN_SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
           KPANEL_SCAN_TRUSTED_CONTROL_SHA: ${{ github.sha }}
           KPANEL_SCAN_OBSERVATION_MODE: observe
+          KPANEL_SCAN_ANNOTATION_OUTPUT: ${{ runner.temp }}/source-scan-annotations.txt
           TRIVY_CACHE_DIR: ${{ runner.temp }}/trivy-cache
-        run: bash scripts/security-scan.sh source
+        run: |
+          set -euo pipefail
+          scan_log="$RUNNER_TEMP/source-scan-output.log"
+          annotation_output="$RUNNER_TEMP/source-scan-annotations.txt"
+          stop_token="$(uuidgen)"
+          printf '::stop-commands::%s\n' "$stop_token"
+          trap 'printf "::%s::\n" "$stop_token"' EXIT
+          set +e
+          bash scripts/security-scan.sh source >"$scan_log" 2>&1
+          scan_status=$?
+          set -e
+          cat "$scan_log"
+          printf '::%s::\n' "$stop_token"
+          trap - EXIT
+          if [[ "$scan_status" -ne 0 ]]; then
+            exit "$scan_status"
+          fi
+          cat "$annotation_output"
