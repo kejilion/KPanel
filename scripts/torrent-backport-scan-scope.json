@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "observedAt": "2026-12-09",
-  "expiresAt": "2026-12-23",
+  "observedAt": "2026-12-10",
+  "expiresAt": "2026-12-24",
   "owner": "KPanel release maintainers",
   "sourceManifestSha256": "d71dfdf7706b65bcc97fde40b8c44081164bb525be11c12d01a30f500e9a6965",
   "sourceManifestEncoding": "SHA256 of UTF-8 MODULE@VERSION followed by a space and the Go h1 module content checksum; go mod verify checks the downloaded archive and extracted module.",
@@ -12,8 +12,8 @@
     "scripts/build-mcp-clients.sh": "29b0e82668f585aa46d10432912e1050954430cfac6a0550dd408d728979e113",
     "Makefile": "f651d8ce2f10adc487118e1ccb476615347661922a8c8ef529f1b8013da5d53e"
   },
-  "closureSha256": "50cb60c47516ec9992b38578d3f3ef0ba93ff736035bb94a75bcf39a0ac99486",
-  "firstPartySourceSha256": "01cb5bdac4c7c5894ac6965b245a0453a7c6bfe21d4ab9f98f48bfd801899ed6",
+  "closureSha256": "20f9a97eaea6ed79d630b769b6ed891c0b52507764c72c03d23e5146966e05f0",
+  "firstPartySourceSha256": "19046906e7f04d29fa784a814d6b55a93e453a89f38fdb0d058a7c684773abf6",
   "buildTargetHashEncoding": "UTF-8 with LF line endings",
   "closureEncoding": "SHA256 of JSON.stringify of ordered OS/architecture rows; packages sorted by import path; path, module and selected version; stdlib go1.27.4; main-module packages additionally bind relative sourceDirectory and sorted actual GoFiles.",
   "firstPartySourceEncoding": "SHA256 of JSON.stringify of all cmd/internal Go source path and SHA256 pairs sorted by relative path; contents normalized to UTF-8 LF. All actual main-module production GoFiles must be covered. Generated .pb.go and .proto files or symlinks require a new review.",
