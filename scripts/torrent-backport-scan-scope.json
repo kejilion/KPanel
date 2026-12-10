@@ -24,7 +24,7 @@
     "architectureClosureSummary": "Independent read-only qualification of ce5abcc323a5e767ecddf2849182875ee21e561f re-observed all six actual/original production closures and 1079 first-party Go files against Git blobs, reproducing the previous source and closure identities as a control. Only Linux existing-package GoFiles change; the other four targets, 110 production modules, selected graph, vendored source and build-target hashes remain unchanged. Rebind derived source and closure identities only; all findings, dispositions, observation and expiry remain unchanged. This qualification is not scanner, release or deployment approval.",
     "state": "reviewed",
     "reviewerRole": "Independent read-only release-time source and scope reviewer; candidate owner binds the exact CI observation; cross-provider review unavailable",
-    "evidenceSha256": "11dcd6bcdaa86aa1d236a44e6e39259f1c6072d2ec6abb79d1a49b1a4ca3a10d",
+    "evidenceSha256": "5e9342fc080cedf6038add856319271d6201c47c861d3865ac1a234ea1eed677",
     "upstreamUpgradeSummary": "The upstream torrent content checksum and fixed version replace the local backport. Independent qualification recomputed all six Go 1.27.3 production closures, the selected graph and first-party source identity; 113 production, 473 selected and 147 standalone modules were observed. The existing 37 findings, dispositions and observation window remain; only the two upstream development Dockerfile finding versions changed. Raw local scan reports were inspected but not independently rerun. Exact-candidate CI, canonical scanners, L3 and image verification remain required.",
     "securityClosurePreviousEvidenceSha256": "99a423c33dc50216767a66bc678f95d3b142af7b7aa5a817648b538c1cc5aa79",
     "securityClosureObservationSha256": "facb75be50ad173b5dffa7e3e763369e726bebe0c997db72709ef7ca04ca0dd7",
@@ -208,17 +208,17 @@
     "mainAutomation20261209EvidenceSha256": "201b69acaa53d0d0b0f6dbe077e44e8bcd0b21108e22f655b0bdae7123a69797",
     "mainAutomation20261209Summary": "Exact origin/main 66fda070 Go 1.27.4 canonical inventory reproduced the existing source, module graph, build-target and six-target closure identities; 1,353 first-party source files, 114 production / 474 selected / 147 standalone modules, and closures 683/682/239/238/342/341 packages. The 42 finding IDs and dispositions are unchanged. This records source identity and a renewed 14-day observation window only; local Trivy was not run and exact GitHub CI remains required.",
     "scanObservation": {
-      "observedAt": "2026-12-09",
-      "expiresAt": "2026-12-23",
-      "workflowRunId": "48280063604",
-      "candidateSha": "10d9029ef6daa23c93c38083693b2c9a5f4dde1b",
-      "bindingSha256": "f472fe8db56f307949bf1613cb68aef45ac30fad8400fa44842640b99f471df6",
-      "receiptSha256": "eba8c3ff0b376a9af5c5c9587ef32d4a423ce1a93e664d4417f0d46bc6446f44",
+      "observedAt": "2026-12-10",
+      "expiresAt": "2026-12-24",
+      "workflowRunId": "48485931239",
+      "sourceWorkflowRunId": "48484976203",
+      "candidateSha": "f72010cfa5eaa8f34cc5a7ab1f86942ac48eb445",
       "receiptVersion": 2,
-      "sourceWorkflowRunId": "48278856469",
-      "checkRunId": "148219942546",
+      "checkRunId": "148944673031",
       "workflowFileSha256": "22cfb31c7a991d0d484ecfb6f9d2ff7b3370be37f663f6efa67f3f09dbce4ff7",
-      "scanAnnotationsSha256": "2b3de39cdb4edd7a43ecad8294cb41d819ff470590974137c174001018674a4a"
+      "scanAnnotationsSha256": "b5489bf1f06dedabaa639373359a829c499e1ee3b8507c9a50dd9981fd6ce0a7",
+      "receiptSha256": "bb9b9d43a026b28014c64f0ae480af33fe753428a2b2bc38b3354347d8b8e918",
+      "bindingSha256": "448232ad72e0247e31e4beb15828ee5bbe77224b31a90fae5c9d6ce928fcc000"
     }
   },
   "findings": [
