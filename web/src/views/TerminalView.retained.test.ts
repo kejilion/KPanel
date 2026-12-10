@@ -59,6 +59,16 @@ describe('retained terminal restoration', () => {
     expect(mocks.open).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
+  it('explains that a host script permission check blocks terminal access', async () => {
+    mocks.list.mockResolvedValue({ items: [] })
+    mocks.open.mockRejectedValueOnce(Object.assign(new ApiError('blocked', 503, 'host_script_migration_pending'), { code: 'host_script_migration_pending' }))
+    const wrapper = mount(TerminalView)
+    await flushPromises()
+    expect(mocks.open).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[role="alert"]').text()).toContain('Agent')
+    expect(wrapper.find('[role="alert"]').text()).toContain('权限')
+    wrapper.unmount()
+  })
   it('stops after a failed temporary fallback', async () => {
     mocks.list.mockResolvedValue({ items: [] })
     mocks.open.mockRejectedValueOnce(Object.assign(new ApiError('unsupported'), { code: 'terminal_retention_unavailable' }))

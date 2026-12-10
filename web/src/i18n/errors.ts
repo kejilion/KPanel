@@ -27,6 +27,7 @@ const errorMessageKeys: Readonly<Record<string, MessageKey>> = {
   forbidden: 'error.forbidden',
   agent_unavailable: 'error.agentUnavailable',
   local_agent_unavailable: 'error.agentUnavailable',
+  host_script_migration_pending: 'error.hostScriptMigrationPending',
   site_certificate_renewal_unavailable: 'error.certificateRenewalUnavailable',
   app_task_conflict: 'error.appTaskConflict',
   app_task_limit: 'error.appTaskLimit',
