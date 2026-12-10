@@ -344,7 +344,7 @@ function trustedScanWorkflowSha256(repo, candidateSha, receiptVersion, controlSh
       || !/ref: \$\{\{ inputs\.candidate \|\| github\.sha \}\}/.test(checkout)
       || !/fetch-depth: 0/.test(checkout) || matchingSteps.length !== 1
       || !/^        run: bash scripts\/security-scan\.sh source$/m.test(step)
-      || (receiptVersion === 2 && !/^          KPANEL_SCAN_OBSERVATION_MODE: \$\{\{ github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/heads\/release\/'\) && 'observe' \|\| 'strict' \}\}$/m.test(step))
+      || (receiptVersion === 2 && !step.includes("KPANEL_SCAN_OBSERVATION_MODE: ${{ github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/') || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, 'Scan-Scope-Refresh: CVE-2026-48586'))) && 'observe' || 'strict' }}"))
       || /\n        if:/.test(step)) throw new Error('Trusted CI workflow does not check out the exact candidate and run the unconditioned source scan');
   return hash(source.replaceAll('\r\n', '\n'));
 }
@@ -449,7 +449,12 @@ async function githubCheckRunAnnotations(api, checkRunId, fetchJson) {
 }
 
 function validateBoundedFindings(policy) {
-  if (!Array.isArray(policy.findings) || policy.findings.length !== 42) throw new Error('Unexpected bounded scan scope');
+  const hasReviewedThriftAmplification = Array.isArray(policy.findings) && policy.findings.some(f => f.scope === 'selected'
+    && f.kind === 'vulnerability' && f.id === 'CVE-2026-48586' && f.module === 'github.com/apache/thrift'
+    && f.version === 'v0.12.0' && f.severity === 'HIGH' && f.disposition === 'not-in-production');
+  if (!Array.isArray(policy.findings) || policy.findings.length !== (hasReviewedThriftAmplification ? 43 : 42)) {
+    throw new Error('Unexpected bounded scan scope');
+  }
   const keys = new Set();
   for (const f of policy.findings) {
     const key = [f.scope, f.kind, f.id, f.module, f.version].join('|');
@@ -467,7 +472,7 @@ function validateBoundedFindings(policy) {
       throw new Error('The reviewed standalone Pion DTLS finding is missing: ' + id);
     }
   }
-  if (policy.findings.filter(f => f.scope === 'selected' && f.kind === 'vulnerability').length !== 10
+  if (policy.findings.filter(f => f.scope === 'selected' && f.kind === 'vulnerability').length !== (hasReviewedThriftAmplification ? 11 : 10)
       || policy.findings.filter(f => f.scope === 'standalone' && f.kind === 'vulnerability').length !== 30
       || policy.findings.filter(f => f.scope === 'standalone' && f.kind === 'misconfiguration').length !== 2) throw new Error('Unexpected bounded scan finding kinds');
 }

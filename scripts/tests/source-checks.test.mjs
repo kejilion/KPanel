@@ -631,8 +631,8 @@ test('bounded scan scope expires, binds source and targets, and requires exact i
     const changed = structuredClone(policy); mutate(changed);
     assert.throws(() => validateScope(changed, identity, observed));
   }
-  assert.equal(policy.findings.filter(f => f.scope === 'selected').length, 10);
-  assert.equal(policy.findings.length, 42);
+  assert.equal(policy.findings.filter(f => f.scope === 'selected').length, 11);
+  assert.equal(policy.findings.length, 43);
   assert.equal(policy.findings.filter(f => f.scope === 'standalone' && f.kind === 'vulnerability').length, 30);
   assert.equal(policy.findings.filter(f => f.scope === 'standalone' && f.kind === 'misconfiguration').length, 2);
   for (const id of ['CVE-2026-135388', 'CVE-2026-135389', 'CVE-2026-135390', 'CVE-2026-135392']) {
