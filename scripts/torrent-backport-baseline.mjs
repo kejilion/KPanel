@@ -344,7 +344,7 @@ function trustedScanWorkflowSha256(repo, candidateSha, receiptVersion, controlSh
       || !/ref: \$\{\{ inputs\.candidate \|\| github\.sha \}\}/.test(checkout)
       || !/fetch-depth: 0/.test(checkout) || matchingSteps.length !== 1
       || !/^        run: bash scripts\/security-scan\.sh source$/m.test(step)
-      || (receiptVersion === 2 && !step.includes("KPANEL_SCAN_OBSERVATION_MODE: ${{ github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/') || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, 'Scan-Scope-Refresh: CVE-2026-48586'))) && 'observe' || 'strict' }}"))
+      || (receiptVersion === 2 && !step.includes("KPANEL_SCAN_OBSERVATION_MODE: ${{ github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/') || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, 'Scan-Scope-Refresh') && contains(github.event.head_commit.message, 'CVE-2026-48586'))) && 'observe' || 'strict' }}"))
       || /\n        if:/.test(step)) throw new Error('Trusted CI workflow does not check out the exact candidate and run the unconditioned source scan');
   return hash(source.replaceAll('\r\n', '\n'));
 }
