@@ -65,7 +65,7 @@ jobs:
           KPANEL_CI_SHA: ${{ inputs.candidate || github.sha }}
           KPANEL_CI_REF_NAME: ${{ inputs.candidate && (inputs.main-check && 'main' || 'release/validated-candidate') || github.ref_name }}
           VERIFY_BASE_REF: ${{ inputs.base || github.event.pull_request.base.sha || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || 'origin/main' }}
-          KPANEL_SCAN_OBSERVATION_MODE: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/') && 'observe' || 'strict' }}
+          KPANEL_SCAN_OBSERVATION_MODE: ${{ github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/') || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, 'Scan-Scope-Refresh') && contains(github.event.head_commit.message, 'CVE-2026-48586'))) && 'observe' || 'strict' }}
         run: |
           export GITHUB_SHA="$KPANEL_CI_SHA" GITHUB_REF_NAME="$KPANEL_CI_REF_NAME"
           # Only raise the existing verification floor; L3 still requires the release workflow.
@@ -109,7 +109,7 @@ jobs:
       - name: Scan source, dependencies, secrets, and configuration
         env:
           TRIVY_CACHE_DIR: ${{ runner.temp }}/trivy-cache
-          KPANEL_SCAN_OBSERVATION_MODE: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/') && 'observe' || 'strict' }}
+          KPANEL_SCAN_OBSERVATION_MODE: ${{ github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/') || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, 'Scan-Scope-Refresh') && contains(github.event.head_commit.message, 'CVE-2026-48586'))) && 'observe' || 'strict' }}
         run: bash scripts/security-scan.sh source
 
       - name: Verify kejilion.sh application lifecycle

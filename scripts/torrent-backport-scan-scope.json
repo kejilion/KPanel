@@ -295,6 +295,16 @@
     {
       "scope": "selected",
       "kind": "vulnerability",
+      "id": "CVE-2026-48586",
+      "module": "github.com/apache/thrift",
+      "version": "v0.12.0",
+      "severity": "HIGH",
+      "disposition": "not-in-production",
+      "reason": "The affected version is in the selected build list but absent from all six verified production package closures. The HIGH/CRITICAL finding and original scanner exit status remain visible."
+    },
+    {
+      "scope": "selected",
+      "kind": "vulnerability",
       "id": "CVE-2026-84304",
       "module": "google.golang.org/grpc",
       "version": "v1.77.0",
