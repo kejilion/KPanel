@@ -46,7 +46,15 @@ if (process.argv[2] === 'restore-artifact') {
   process.exit(0);
 }
 const request = async (url, headers = {}, limit = 64 * 1024 * 1024) => {
-  const response = await fetch(url, { headers, signal: AbortSignal.timeout(180_000) });
+  const requestHeaders = { ...headers };
+  if (new URL(url).hostname === 'api.github.com') {
+    const token = env.GH_TOKEN?.trim();
+    if (!token) throw new Error('GitHub API token is required');
+    requestHeaders.Authorization = `Bearer ${token}`;
+    requestHeaders.Accept ??= 'application/vnd.github+json';
+    requestHeaders['X-GitHub-Api-Version'] ??= '2022-11-28';
+  }
+  const response = await fetch(url, { headers: requestHeaders, signal: AbortSignal.timeout(180_000) });
   if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
   const chunks = []; let size = 0;
   for await (const chunk of response.body) { size += chunk.length; if (size > limit) throw new Error('Response limit exceeded'); chunks.push(chunk); }

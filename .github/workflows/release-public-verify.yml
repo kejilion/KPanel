@@ -123,6 +123,8 @@ jobs:
             node scripts/verify-github-public-release.mjs restore-snapshot
           fi
       - name: Verify public release assets and multiarchitecture identity
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: node scripts/verify-github-public-release.mjs verify
 
       - name: Bind controller-owned test runner recipe

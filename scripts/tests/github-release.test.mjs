@@ -57,7 +57,7 @@ globalThis.fetch = async url => {
 };process.argv[2]='snapshot';await import(${JSON.stringify(moduleUrl)});`;
     const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
       encoding: 'utf8', timeout: 5000, env: { ...process.env, ...valid, EXPECTED_VERSION: '1.27.0-rc.5',
-        EXPECTED_SHA: 'b'.repeat(40), RUNNER_TEMP: root, PUBLIC_EVIDENCE: root + '/snapshot',
+        EXPECTED_SHA: 'b'.repeat(40), GH_TOKEN: 'fixture-token', RUNNER_TEMP: root, PUBLIC_EVIDENCE: root + '/snapshot',
         GITHUB_OUTPUT: root + '/outputs', GITHUB_ENV: root + '/env' },
     });
     assert.ifError(result.error);
@@ -204,6 +204,18 @@ test('public acceptance retries cannot rebuild or repush the published image', (
   assert.match(verifier, /publication-attempt:/);
   assert.doesNotMatch(verifier.split('  workflow_dispatch:')[1].split('\npermissions:')[0], /stable-snapshot:/);
   assert.ok(workflow.indexOf('Reject an already occupied') < workflow.indexOf('- name: Build and push multi-architecture image'));
+});
+
+test('public channel GitHub API reads receive scoped workflow tokens', () => {
+  const release = readFileSync(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8');
+  const snapshot = release.slice(release.indexOf('      - name: Freeze public channels before publication'),
+    release.indexOf('      - name: Audit Node dependencies'));
+  assert.match(snapshot, /GH_TOKEN: \$\{\{ github\.token \}\}/);
+
+  const verifier = readFileSync(new URL('../../.github/workflows/release-public-verify.yml', import.meta.url), 'utf8');
+  const verify = verifier.slice(verifier.indexOf('      - name: Verify public release assets and multiarchitecture identity'),
+    verifier.indexOf('      - name: Bind controller-owned test runner recipe'));
+  assert.match(verify, /GH_TOKEN: \$\{\{ github\.token \}\}/);
 });
 
 test('public acceptance runs for both channels and stable archival waits for its success', () => {

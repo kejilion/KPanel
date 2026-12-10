@@ -281,26 +281,31 @@ function runVerifier(mode, version, options = {}) {
     writeFileSync(join(evidencePath, 'stable-before.json'), JSON.stringify(options.snapshot ?? current.snapshot));
   }
   const bootstrap = `const routes = new Map(Object.entries(JSON.parse(process.env.PUBLIC_FIXTURE_ROUTES)));
-globalThis.fetch = async input => {
+  globalThis.fetch = async (input, options = {}) => {
   const url = String(input), route = routes.get(url);
+  if (url.startsWith('https://api.github.com/') && (options.headers?.Authorization !== 'Bearer fixture-token'
+      || options.headers?.Accept !== 'application/vnd.github+json'
+      || options.headers?.['X-GitHub-Api-Version'] !== '2022-11-28')) throw new Error('GitHub API request must use the scoped workflow token');
   if (!route) throw new Error('Unexpected fixture request: ' + url);
   return new Response(Buffer.from(route.body, 'base64'), { status: route.status, headers: route.headers });
 };
 process.argv[2] = process.env.PUBLIC_FIXTURE_MODE;
 await import(${JSON.stringify(moduleUrl)});`;
-  const result = spawnSync(process.execPath, ['--input-type=module', '-e', bootstrap], {
-    cwd: repoRoot,
-    encoding: 'utf8',
-    timeout: 20_000,
-    env: { ...process.env, GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted', GITHUB_REPOSITORY: 'kejilion/KPanel',
+  const verifierEnv = { ...process.env, GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted', GITHUB_REPOSITORY: 'kejilion/KPanel',
       GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1', GITHUB_SHA: 'c'.repeat(40), EXPECTED_SHA: 'b'.repeat(40),
       EXPECTED_VERSION: version, IMAGE_DIGEST: current.targetDigest, RUNNER_TEMP: rootEnv,
       PUBLIC_EVIDENCE: evidenceEnv, GITHUB_ENV: `${rootEnv}/github-env`, GITHUB_OUTPUT: `${rootEnv}/github-output`,
       SNAPSHOT_ARTIFACT_DIR: `${rootEnv}/snapshot-artifact`, PUBLICATION_RUN_ID: options.publicationRunId ?? '123',
       PUBLICATION_ATTEMPT: options.publicationAttempt ?? '1',
       STABLE_SNAPSHOT: JSON.stringify(options.snapshot ?? { ...current.snapshot, tag: `v${version}` }),
-      PUBLIC_FIXTURE_MODE: mode, PUBLIC_FIXTURE_ROUTES: JSON.stringify(current.routes),
-    },
+      PUBLIC_FIXTURE_MODE: mode, PUBLIC_FIXTURE_ROUTES: JSON.stringify(current.routes) };
+  if (options.missingToken) delete verifierEnv.GH_TOKEN;
+  else verifierEnv.GH_TOKEN = 'fixture-token';
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', bootstrap], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    timeout: 20_000,
+    env: verifierEnv,
   });
   try {
     return {
@@ -359,6 +364,17 @@ test('stable snapshot captures the prior Latest and preview, while recovery cann
   assert.notEqual(recovery.status, 0);
   assert.match(recovery.stderr, /original pre-publication baseline/);
   assert.equal(recovery.snapshot, null);
+});
+
+test('public release GitHub API reads use the workflow token and reject anonymous requests', () => {
+  const authenticated = runVerifier('snapshot', '1.27.0-rc.24');
+  assert.ifError(authenticated.error);
+  assert.equal(authenticated.status, 0, authenticated.stderr);
+
+  const anonymous = runVerifier('snapshot', '1.27.0-rc.25', { missingToken: true });
+  assert.ifError(anonymous.error);
+  assert.notEqual(anonymous.status, 0);
+  assert.match(anonymous.stderr, /GitHub API token is required/);
 });
 
 test('manual recovery restores only the exact original publication artifact', () => {
