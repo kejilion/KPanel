@@ -8,7 +8,7 @@
   "selectedGraphSha256": "b58d50553e94bcb1a9367adf713cffc236e12f05d315c79a1b54b699227d9f64",
   "buildTargetFilesSha256": {
     "Dockerfile": "0fb7f22b6a2c8c49f948041a2861417706e7895fb9231b430dbf189857c5f102",
-    ".github/workflows/release.yml": "8496b64039e21e715ff199723485d50b84adf27b252525281eb78942e68d4ee3",
+    ".github/workflows/release.yml": "e38eb44f0550e978f18858c3dbc98d367f673d137212ad604acc8428d846708d",
     "scripts/build-mcp-clients.sh": "29b0e82668f585aa46d10432912e1050954430cfac6a0550dd408d728979e113",
     "Makefile": "f651d8ce2f10adc487118e1ccb476615347661922a8c8ef529f1b8013da5d53e"
   },
