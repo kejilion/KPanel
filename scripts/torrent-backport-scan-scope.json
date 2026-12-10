@@ -13,7 +13,7 @@
     "Makefile": "f651d8ce2f10adc487118e1ccb476615347661922a8c8ef529f1b8013da5d53e"
   },
   "closureSha256": "20f9a97eaea6ed79d630b769b6ed891c0b52507764c72c03d23e5146966e05f0",
-  "firstPartySourceSha256": "19046906e7f04d29fa784a814d6b55a93e453a89f38fdb0d058a7c684773abf6",
+  "firstPartySourceSha256": "bd33291725fe1b85b26fe8a211a181e943dcad7bbf64f210ccd867188be37187",
   "buildTargetHashEncoding": "UTF-8 with LF line endings",
   "closureEncoding": "SHA256 of JSON.stringify of ordered OS/architecture rows; packages sorted by import path; path, module and selected version; stdlib go1.27.4; main-module packages additionally bind relative sourceDirectory and sorted actual GoFiles.",
   "firstPartySourceEncoding": "SHA256 of JSON.stringify of all cmd/internal Go source path and SHA256 pairs sorted by relative path; contents normalized to UTF-8 LF. All actual main-module production GoFiles must be covered. Generated .pb.go and .proto files or symlinks require a new review.",
@@ -24,7 +24,7 @@
     "architectureClosureSummary": "Independent read-only qualification of ce5abcc323a5e767ecddf2849182875ee21e561f re-observed all six actual/original production closures and 1079 first-party Go files against Git blobs, reproducing the previous source and closure identities as a control. Only Linux existing-package GoFiles change; the other four targets, 110 production modules, selected graph, vendored source and build-target hashes remain unchanged. Rebind derived source and closure identities only; all findings, dispositions, observation and expiry remain unchanged. This qualification is not scanner, release or deployment approval.",
     "state": "reviewed",
     "reviewerRole": "Trusted source-scan receipt and scope-binding review; same-provider Codex fallback at the user’s explicit request; cross-provider independence not claimed",
-    "evidenceSha256": "07182b0ef1f5e242c1fed7dcea73583e8e786a7e961211622ed4c55233d99579",
+    "evidenceSha256": "7d516609751e7681da92bca34a76eeebceb25baaaa55f9aa1cfbf68c9bc946bf",
     "upstreamUpgradeSummary": "The upstream torrent content checksum and fixed version replace the local backport. Independent qualification recomputed all six Go 1.27.3 production closures, the selected graph and first-party source identity; 113 production, 473 selected and 147 standalone modules were observed. The existing 37 findings, dispositions and observation window remain; only the two upstream development Dockerfile finding versions changed. Raw local scan reports were inspected but not independently rerun. Exact-candidate CI, canonical scanners, L3 and image verification remain required.",
     "securityClosurePreviousEvidenceSha256": "99a423c33dc50216767a66bc678f95d3b142af7b7aa5a817648b538c1cc5aa79",
     "securityClosureObservationSha256": "facb75be50ad173b5dffa7e3e763369e726bebe0c997db72709ef7ca04ca0dd7",
@@ -210,15 +210,15 @@
     "scanObservation": {
       "observedAt": "2026-12-10",
       "expiresAt": "2026-12-24",
-      "workflowRunId": "48514036182",
-      "sourceWorkflowRunId": "48510790211",
-      "candidateSha": "7df70a8eea24d4073639edf92ed21651676548d7",
+      "workflowRunId": "48522316630",
+      "sourceWorkflowRunId": "48519739223",
+      "candidateSha": "f17cb8615de1492c609e67577fb1868bed3f8544",
       "receiptVersion": 2,
-      "checkRunId": "149039319732",
+      "checkRunId": "149067963287",
       "workflowFileSha256": "22cfb31c7a991d0d484ecfb6f9d2ff7b3370be37f663f6efa67f3f09dbce4ff7",
-      "scanAnnotationsSha256": "4bac4fad049d73aaf8c2d8bb5674774ebcaa1d0fee451d8d024bb46236b5bbb7",
-      "receiptSha256": "ff0a2952d53850690d8db73b2a972716d64107354ba80578e503478bb81e78a4",
-      "bindingSha256": "6243f8bb3d439ea0d857493ddd512700f157718778c224e049d6cd217807b234"
+      "scanAnnotationsSha256": "aeb1cc925a2a8271eb5be2b92aef9f2b8bcb9bbeed6240954fd50a1d6be699f7",
+      "receiptSha256": "c4ad3ba4460e6fe97bbd412d93372646c917beb0d549e8612122f4bd92f54a05",
+      "bindingSha256": "b1f12409fe73054485949f97404d12dd61c84bae83ae3f875a6f58634275656d"
     }
   },
   "findings": [
