@@ -876,6 +876,7 @@ export const zhTWMessages = {
   "error.secondFactorUnavailable": "身份驗證器暫時不可用，請改用恢復碼或檢查 TOTP 加密金鑰。",
   "error.forbidden": "目前帳戶無權執行此操作。",
   "error.agentUnavailable": "宿主機 Agent 暫時不可用。",
+  "error.hostScriptMigrationPending": "主機操作已被安全檢查阻擋。請查看 Agent 服務日誌中的路徑和權限原因，修正後重新啟動 Agent。",
   "error.resourceChanged": "資源狀態已變化，請重新整理後重試。",
   "error.validationFailed": "輸入內容未通過校驗。",
   "error.requestFailed": "請求失敗，請稍後重試。",
