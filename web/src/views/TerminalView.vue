@@ -14,6 +14,7 @@ import PageHeader from '@/components/common/PageHeader.vue'
 import OperatingSystemIcon from '@/components/overview/OperatingSystemIcon.vue'
 import { useTerminalFullscreen } from '@/composables/useTerminalFullscreen'
 import { api, ApiError } from '@/lib/api'
+import { localizeError } from '@/i18n/errors'
 import { closeTerminalQuietly, deferTerminalClose, retryPendingTerminalCloses } from '@/lib/terminalClose'
 import { useSession } from '@/stores/session'
 import {
@@ -271,6 +272,7 @@ async function openSession(host: ClusterHost, retained = true): Promise<void> {
     })
   } catch (reason) {
     if (reason instanceof ApiError && reason.code === 'terminal_limit') limitReached.value = true
+    else if (reason instanceof ApiError && reason.code === 'host_script_migration_pending') errorMessage.value = localizeError(reason)
     else errorMessage.value = t('terminal.connectionFailed')
   } finally {
     openingRequest = undefined

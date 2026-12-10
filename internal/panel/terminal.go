@@ -33,6 +33,8 @@ const (
 	panelTerminalLaunchTTL  = 5 * time.Minute
 )
 
+var errHostScriptMigrationPending = errors.New("host script migration pending")
+
 type clusterTerminalSource struct {
 	agent agentAPI
 	// Request-scoped only; never cached across Agent restarts or opens.
@@ -225,6 +227,8 @@ func decodeTerminalAgentResponse(response AgentResponse, err error, target any) 
 		var problem contract.Problem
 		if json.Unmarshal(response.Body, &problem) == nil {
 			switch problem.Code {
+			case "host_script_migration_pending":
+				return errHostScriptMigrationPending
 			case "resource_conflict":
 				return dockerx.ErrResourceConflict
 			case "container_terminal_unavailable":
@@ -459,6 +463,9 @@ func (s *Server) openTerminalSession(w http.ResponseWriter, r *http.Request, use
 		_ = s.audit(r, userID, "terminal.open", auditType, auditTarget, "failure", nil)
 		s.rememberRemoteTerminalOpen(userID, host.ID, opened)
 		switch {
+		case errors.Is(err, errHostScriptMigrationPending):
+			s.writeProblem(w, r, http.StatusServiceUnavailable, "host_script_migration_pending", "宿主操作暂不可用", "共享脚本迁移被权限检查阻止。请查看 Agent 服务日志中的具体路径和权限原因，再由管理员修正后重试。")
+			return
 		case errors.Is(err, cluster.ErrTerminalRetentionUnavailable):
 			s.writeProblem(w, r, http.StatusConflict, "terminal_retention_unavailable", "This host does not support retained sessions", "Upgrade the node or explicitly open a temporary terminal")
 			return

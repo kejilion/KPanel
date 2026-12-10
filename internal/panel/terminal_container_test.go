@@ -122,6 +122,7 @@ func TestContainerTerminalPanelRejectsPartialTargetsAndMapsAdmissionErrors(t *te
 		{"shared-limit", strings.Repeat("a", 64), "v", "terminal_limit", 429, 429},
 		{"unsupported", strings.Repeat("a", 64), "v", "container_terminal_unavailable", 409, 409},
 		{"missing-shell", strings.Repeat("a", 64), "v", "container_shell_unavailable", 409, 409},
+		{"host-script-migration-pending", strings.Repeat("a", 64), "v", "host_script_migration_pending", 503, http.StatusServiceUnavailable},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			s, tokenPath := newTestServer(t)
@@ -134,9 +135,14 @@ func TestContainerTerminalPanelRejectsPartialTargetsAndMapsAdmissionErrors(t *te
 				t.Fatalf("open = %d %s", response.Code, response.Body.String())
 			}
 			if scenario.problem != "" {
-				var problem struct{ Code string }
+				var problem struct {
+					Code, Title, Detail string
+				}
 				if err := json.Unmarshal(response.Body.Bytes(), &problem); err != nil || problem.Code != scenario.problem {
 					t.Fatalf("Agent problem code was not preserved: %s", response.Body.String())
+				}
+				if scenario.problem == "host_script_migration_pending" && !strings.Contains(problem.Detail, "Agent 服务日志") {
+					t.Fatalf("host script migration warning did not reach the panel: %+v", problem)
 				}
 			}
 			if scenario.backend == 0 && len(stub.body) != 0 {
