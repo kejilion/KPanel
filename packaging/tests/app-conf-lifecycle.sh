@@ -636,6 +636,17 @@ EOF
 	# shellcheck source=/dev/null
 	. "$PROJECT_DIR/packaging/kejilion-app/kpanel.conf"
 	docker_port="18080"
+	(
+		local usr_mode
+		usr_mode="$(stat -c '%a' /usr)"
+		trap 'chmod "$usr_mode" /usr' EXIT
+		chmod 775 /usr
+		if docker_app_install >"$TEST_DIR/shared-script-install-preflight.txt" 2>&1; then return 1; fi
+		grep -Fx 'KPanel shared script path check: /usr: mode 775 allows group or other users to write' \
+			"$TEST_DIR/shared-script-install-preflight.txt"
+		test ! -e /home/docker/kpanel/.managed-by-kejilion-app
+		test "$(stat -c '%a' /usr)" = 775
+	)
 	KPANEL_MOCK_DOWNLOAD="${KPANEL_TEST_INITIAL_DOWNLOAD:-ok}" docker_app_install >"$TEST_DIR/install-output.txt"
 	grep -Fx '首次初始化 Token： test-bootstrap-token' \
 		"$TEST_DIR/install-output.txt" >/dev/null
@@ -782,6 +793,21 @@ EOF
 
 	local systemctl_lines_before=""
 	systemctl_lines_before="$(wc -l <"$KPANEL_MOCK_SYSTEMCTL_LOG")"
+	(
+		local usr_mode
+		usr_mode="$(stat -c '%a' /usr)"
+		trap 'chmod "$usr_mode" /usr' EXIT
+		chmod 775 /usr
+		kpanel_prepare_automatic_storage() {
+			echo "update reached mutable storage setup" >&2
+			return 1
+		}
+		if docker_app_update >"$TEST_DIR/shared-script-update-preflight.txt" 2>&1; then return 1; fi
+		grep -Fx 'KPanel shared script path check: /usr: mode 775 allows group or other users to write' \
+			"$TEST_DIR/shared-script-update-preflight.txt"
+		test "$(wc -l <"$KPANEL_MOCK_SYSTEMCTL_LOG")" = "$systemctl_lines_before"
+		test "$(stat -c '%a' /usr)" = 775
+	)
 	if KPANEL_MOCK_PORT_PUBLISH_FAIL=1 docker_app_update \
 		>"$TEST_DIR/network-preflight-output.txt" 2>&1; then
 		echo "KPanel update ignored a failed Docker port-publish preflight" >&2
