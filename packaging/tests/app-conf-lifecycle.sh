@@ -55,6 +55,13 @@ case "$1 ${2:-}" in
 		exit 0
 		;;
 	"pull "*)
+		if [ -n "${KPANEL_MOCK_PULL_ERROR:-}" ]; then
+			printf '%s\n' "$2" >>"$state/pulls"
+			if [ "$(wc -l <"$state/pulls")" -le "${KPANEL_MOCK_PULL_FAILURES:-3}" ]; then
+				printf '%s\n' "$KPANEL_MOCK_PULL_ERROR" >&2
+				exit 1
+			fi
+		fi
 		if [ "${KPANEL_MOCK_REAL_IMAGE_IDS:-0}" = 1 ]; then
 			printf '%s\n' 'sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' >"$state/target-id"
 			[ "$2" != docker.io/kjlion/kejilion-panel:latest ] || cp "$state/target-id" "$state/latest-id"
@@ -1047,14 +1054,33 @@ EOF
 
 	rm -f "$MOCK_STATE/automatic-target-started" "$MOCK_STATE/automatic-restored" \
 		"$MOCK_STATE/automatic-data-mutated" "$MOCK_STATE/automatic-crashed"
+	local pull_timeout='Get "https://auth.docker.io/token": context deadline exceeded (Client.Timeout exceeded while awaiting headers)'
+	local pull_error expected_pulls
+	for pull_error in 'unauthorized: access denied' "$pull_timeout"; do
+		: >"$MOCK_STATE/pulls"
+		expected_pulls=1
+		[ "$pull_error" != "$pull_timeout" ] || expected_pulls=3
+		if KJ_KPANEL_AUTOMATIC=1 KJ_KPANEL_TARGET_VERSION=10.0.0-rc.2 \
+			KJ_KPANEL_TARGET_IMAGE="docker.io/kjlion/kejilion-panel@${preview_digest}" \
+			KPANEL_MOCK_PULL_ERROR="$pull_error" docker_app_update >"$TEST_DIR/pull-error" 2>&1; then
+			return 1
+		fi
+		test "$(wc -l <"$MOCK_STATE/pulls")" -eq "$expected_pulls"
+		grep -F "$pull_error" "$TEST_DIR/pull-error" >/dev/null
+		test ! -e /home/docker/kpanel/update-state/transaction
+		test "$(/home/docker/kpanel/bin/kejilion-agent version)" = "$RELEASE_VERSION v1alpha1"
+	done
+	: >"$MOCK_STATE/pulls"
 	KJ_KPANEL_AUTOMATIC=1 \
 		KJ_KPANEL_TARGET_VERSION=10.0.0-rc.2 \
 		KJ_KPANEL_TARGET_IMAGE="docker.io/kjlion/kejilion-panel@${preview_digest}" \
+		KPANEL_MOCK_PULL_ERROR="$pull_timeout" KPANEL_MOCK_PULL_FAILURES=1 \
 		KPANEL_MOCK_IMAGE_VERSION=10.0.0-rc.2 \
 		KPANEL_MOCK_RELEASE_FILE_VERSION=10.0.0-rc.2 \
 		KPANEL_MOCK_AGENT_VERSION=10.0.0-rc.2 \
 		KPANEL_MOCK_RUNNING_VERSION=10.0.0-rc.2 \
 		docker_app_update >"$TEST_DIR/preview-update-output.txt"
+	test "$(grep -Fxc "docker.io/kjlion/kejilion-panel@${preview_digest}" "$MOCK_STATE/pulls")" -eq 2
 	grep -F "image: docker.io/kjlion/kejilion-panel@${preview_digest}" \
 		/home/docker/kpanel/docker-compose.yml >/dev/null
 	grep -Fx 'KPanel 自动更新完成 / Automatic Update Complete' \
