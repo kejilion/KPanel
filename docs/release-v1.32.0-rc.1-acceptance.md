@@ -16,8 +16,8 @@
 
 - 原分支 / 精确 tip / 处置分类：`release/v1.32.0-candidate @ b95672e4b3e0ed49cd8fbc2a350694da258c704c`，预览候选，按 `docs/release-channels.md` 保留。
 - 归档 ref 与 SHA / 远端复核结果：本次为 RC，不归档候选。远端候选 ref、远端 `main`、tag peeled commit 均为 `b95672e4b3e0ed49cd8fbc2a350694da258c704c`；GitHub Release run `49088350295` 原子提升并成功。
-- 本次来源任务分支：`fix/pull-retry @ d675ac30c29cc835e3a666ed8561cefa319eb79d` 已纳入候选；其独立 worktree 干净，仍保留在 `C:\Users\Administrator\.codex\worktrees\kpanel-pull-retry\kejilion-panel-codex-pull-retry`，尚未归档。分支处于独立 worktree，所有权释放未确认；发布维护者在下一次候选盘点或收到所有权释放后复核。
-- 本地分支 / upstream / worktree：候选分支跟踪 `origin/release/v1.32.0-candidate`，本地 worktree `C:\Users\Administrator\.codex\worktrees\kpanel-v1320-candidate\KPanel` 干净；来源分支 upstream 未设置并保留。`fix/issue-46-shared-script-preflight` 在独立 worktree 保持原样，未纳入本次更新。
+- 本次来源任务分支：`fix/pull-retry @ d675ac30c29cc835e3a666ed8561cefa319eb79d` 已纳入候选；独立 worktree `kpanel-pull-retry/kejilion-panel-codex-pull-retry` 干净并保留，尚未归档。分支处于独立 worktree，所有权释放未确认；发布维护者在下一次候选盘点或收到所有权释放后复核。
+- 本地分支 / upstream / worktree：候选分支跟踪 `origin/release/v1.32.0-candidate`，候选 worktree `kpanel-v1320-candidate/KPanel` 干净；来源分支 upstream 未设置并保留。`fix/issue-46-shared-script-preflight` 在独立 issue46 worktree 保持原样，未纳入本次更新。
 - 未完成归档项 / 责任人 / 下次复核触发条件：`fix/pull-retry` 来源分支归档待确认所有权；发布维护者在作者释放所有权或下一轮版本候选盘点时复核。预览候选在稳定版 `1.32.0` 成功发布前不归档。
 
 产物已发布，生产未部署。
@@ -34,7 +34,7 @@
 
 - 用户可见更新：Docker 镜像拉取的短暂网络错误重试；Go 工具链、`golang.org/x/net` 及其配套模块、Zstandard 解码器依赖安全升级。
 - 精确提交清单（`v1.31.2..b95672e4b3e0ed49cd8fbc2a350694da258c704c`）：`d675ac30`、`27f59fc`、`d3e8ad7`、`97bd138`、`aafc797`、`51fc185`、`80f149d`、`9ac598d`、`e537a87`、`881444a`、`3b92a88`、`022cf119`、`668b64d`、`b95672e`。主要内容为网络拉取重试、安全依赖升级、Go 漏洞扫描工具链同步、可信来源扫描和预览发布门禁。
-- 明确未纳入：生产部署；`C:\GitHub\kejilion-panel` 工作区中已有的 scene-pack 未提交改动；与本次无关的分支和工作树。
+- 明确未纳入：生产部署；原主工作区已有的 scene-pack 未提交改动；与本次无关的分支和工作树。
 - Issue #46：其修复提交 `74a8d06d8db896f62304fd583708b44901527381` 已包含在上一稳定版 `v1.31.2`，不属于本次新增修复；本次没有修改该 issue 状态或其独立 worktree。
 
 ## 外部审计与修复交付
@@ -146,7 +146,7 @@
 <!-- kpanel-release-metrics:end -->
 
 <!-- kpanel-release-process-metrics:start -->
-- 已记录发布流程异常或无效证据拦截次数：2
+- 已记录发布流程异常或无效证据拦截次数：3
 - 其中生产写操作开始后异常次数：0
 <!-- kpanel-release-process-metrics:end -->
 
@@ -169,11 +169,20 @@
     "recoveryEvidence": "失败 run 49083435755；最终候选 SHA `b95672e4b3e0ed49cd8fbc2a350694da258c704c` 的 candidate CI run 49087287989、Release run 49088350295 内 main CI 和公开验收均成功。",
     "permanentAction": "沿用 PROJECT_RULES.md 与 check-governance-candidate-ci 门禁；治理/验收提交先在专用候选分支取得同 SHA Linux CI，再快进 main 并验证 main CI。发布维护者在下一治理变更前核对该顺序。",
     "historicalReleases": []
+  },
+  {
+    "fingerprint": "candidate-ci/docs-acceptance/machine-specific-path",
+    "position": "before-production-write",
+    "count": 1,
+    "impact": "验收记录候选 CI 的 change-aware verification 因文档含机器专属 Windows worktree 路径失败关闭；同次 Windows node 检查通过，未更新 main。",
+    "recoveryEvidence": "候选 CI run 49095791502 保留失败日志，明确指出机器专属路径；文档改为稳定 worktree 名称后，将由新精确 SHA 的候选 CI 复验。",
+    "permanentAction": "验收记录只写稳定 worktree 标签，不写本机绝对路径；新候选 SHA 的完整 CI 成功作为关闭条件。",
+    "historicalReleases": []
   }
 ]
 <!-- kpanel-release-process-incidents:end -->
 
-已比对最近五份稳定验收记录 `v1.31.2`、`v1.31.1`、`v1.31.0`、`v1.30.0`、`v1.29.0` 的发布流程异常指纹；上述两项均无精确重复。run `49083825436` 是 Go 可达漏洞扫描发现产品安全问题，已按安全修复处理，不计作流程异常。
+已比对最近五份稳定验收记录 `v1.31.2`、`v1.31.1`、`v1.31.0`、`v1.30.0`、`v1.29.0` 的发布流程异常指纹；上述三项均无精确重复。run `49083825436` 是 Go 可达漏洞扫描发现产品安全问题，已按安全修复处理，不计作流程异常。
 
 ## 遗留风险与后续准入
 
