@@ -3,7 +3,7 @@
 ## [1.32.0-rc.1] - 2026-12-13
 
 ### Security
-- 产品镜像构建工具链升级至 Go 1.27.5；将 golang.org/x/net 升至 v0.64.0，并按其模块要求同步 x/crypto v0.60.0、x/sys v0.50.0、x/term v0.48.0、x/text v0.44.0 和 x/sync v0.25.0。CI 的 Go 可达漏洞扫描固定使用 Go 1.27.5。
+- 产品镜像构建工具链升级至 Go 1.27.5；将 golang.org/x/net 升至 v0.64.0，并按其模块要求同步 x/crypto v0.60.0、x/sys v0.50.0、x/term v0.48.0、x/text v0.44.0 和 x/sync v0.25.0。同步升级 `github.com/klauspost/compress` 至 v1.20.2，修复 CVE-2026-116591 中特制 Zstandard 数据可触发解码器 panic 的问题。CI 的 Go 可达漏洞扫描固定使用 Go 1.27.5。
 
 ### Changed
 - 更新 KPanel 镜像时，对网络超时、TLS 握手超时及连接重置采用 5 秒、15 秒递增等待后重试，最多拉取 3 次；目标镜像仍按既有流程校验并固定摘要，不重试认证、镜像校验或服务切换错误。
