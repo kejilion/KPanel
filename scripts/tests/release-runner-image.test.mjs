@@ -25,15 +25,23 @@ test('release runner never imports mutable host binaries or floating base tags',
   assert.doesNotMatch(dockerfile, /curl|wget|latest/);
 });
 
-test('Go toolchain stays aligned across modules, images, Runner and CI', () => {
+test('patched product builders use Go 1.27.5 while source inventory and release controls stay pinned', () => {
   const root = resolve(import.meta.dirname, '..', '..');
   const read = path => readFileSync(resolve(root, path), 'utf8');
   const goVersion = read('go.mod').match(/^go (\d+\.\d+\.\d+)$/m)?.[1];
   assert.equal(goVersion, '1.27.4');
   const goBase = dockerfile.match(/^FROM (golang:[^\s]+)$/m)?.[1];
   assert.ok(goBase?.startsWith(`golang:${goVersion}-alpine@sha256:`));
-  assert.ok(read('Dockerfile').includes(`FROM --platform=$BUILDPLATFORM ${goBase} AS go-build`));
-  assert.ok(read('packaging/browser/Dockerfile').includes(`FROM --platform=$BUILDPLATFORM ${goBase} AS build`));
+  const productGoBase = 'golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1';
+  assert.ok(read('Dockerfile').includes(`FROM --platform=$BUILDPLATFORM ${productGoBase} AS go-build`));
+  assert.ok(read('packaging/browser/Dockerfile').includes(`FROM --platform=$BUILDPLATFORM ${productGoBase} AS build`));
+  assert.ok(read('internal/browsercomponent/assets/tor.Dockerfile').includes(`FROM ${productGoBase} AS helper-toolchain`));
+  assert.ok(read('packaging/browser/tor.Dockerfile').includes(`FROM ${productGoBase} AS helper-toolchain`));
+  const torManifest = JSON.parse(read('packaging/browser/tor-helpers/manifest.json'));
+  assert.equal(torManifest.goVersion, '1.27.5');
+  assert.equal(torManifest.goImage, productGoBase);
+  assert.match(read('Makefile'), /GOTOOLCHAIN=go1\.27\.5 \$\(GO\) run golang\.org\/x\/vuln\/cmd\/govulncheck/);
+  assert.match(read('scripts/torrent-backport-baseline.mjs'), /GOVULN_GO_TOOLCHAIN = 'go1\.27\.5'/);
   assert.ok(dockerfile.includes(`org.opencontainers.image.base.golang="${goBase}"`));
   assert.ok(dockerfile.includes(`go version | grep -F 'go${goVersion}'`));
   assert.ok(read('scripts/run-release-gate.sh').includes(`grep -F 'go${goVersion} '`));
