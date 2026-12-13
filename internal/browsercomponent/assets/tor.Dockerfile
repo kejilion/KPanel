@@ -1,5 +1,5 @@
 # The optional Tor component is built locally; no unpublished image is required.
-FROM golang:1.27.4-alpine@sha256:0a5f7fe796599ff487605987432e7619ae45beeb2fba4c2ce0b907879932aebf AS helper-toolchain
+FROM golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS helper-toolchain
 
 FROM ubuntu:24.04@sha256:73b999393d07f2bf65a40373778a44dc9a6d54ad7718d29247d8ff9413c4d6a8 AS ubuntu-base
 # Bootstrap HTTPS for the official apt sources before installing Ubuntu's CA package.

@@ -23,7 +23,7 @@ source-check:
 	node scripts/run-source-checks.mjs
 
 security-audit-go:
-	$(GO) run golang.org/x/vuln/cmd/govulncheck@v1.6.0 ./...
+	GOTOOLCHAIN=go1.27.5 $(GO) run golang.org/x/vuln/cmd/govulncheck@v1.6.0 ./...
 	node scripts/torrent-backport-baseline.mjs govuln
 
 security-audit: security-audit-go
