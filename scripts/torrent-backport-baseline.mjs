@@ -18,6 +18,7 @@ const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const MAIN_MODULE = 'github.com/kejilion/kejilion-panel';
 const BUILD_FILES = ['Dockerfile', '.github/workflows/release.yml', 'scripts/build-mcp-clients.sh', 'Makefile'];
 const GO_VERSION = 'go1.27.4';
+const GOVULN_GO_TOOLCHAIN = 'go1.27.5';
 const PION_DTLS_MODULE = 'github.com/pion/dtls/v3';
 const PION_DTLS_ADVISORIES = new Map([
   ['CVE-2026-135388', 'CRITICAL'],
@@ -987,10 +988,11 @@ export async function main(argv) {
     if (pins.length !== 1) throw new Error('Expected one fixed govulncheck version in Makefile');
     const bin = join(directory, 'bin');
     mkdirSync(bin, { mode: 0o700 });
-    run('go', ['install', 'golang.org/x/vuln/cmd/govulncheck@' + pins[0]], repoRoot, { ...process.env, GOWORK: 'off', GOFLAGS: '', GOBIN: bin });
+    run('go', ['install', 'golang.org/x/vuln/cmd/govulncheck@' + pins[0]], repoRoot,
+      { ...process.env, GOWORK: 'off', GOFLAGS: '', GOTOOLCHAIN: GOVULN_GO_TOOLCHAIN, GOBIN: bin });
     const scanner = join(bin, 'govulncheck' + (process.platform === 'win32' ? '.exe' : ''));
     console.log('torrent_baseline_govuln=start tool=' + pins[0] + ' tool_sha256=' + hash(readFileSync(scanner)));
-    run(scanner, ['./...'], repoRoot, baseline.environment);
+    run(scanner, ['./...'], repoRoot, { ...baseline.environment, GOTOOLCHAIN: GOVULN_GO_TOOLCHAIN });
     baseline.unchanged();
     console.log('torrent_baseline_govuln=pass coverage=verified-upstream-version');
   } finally {

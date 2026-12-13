@@ -106,7 +106,7 @@ test('torrent provenance and scanner inventory retain the upstream module identi
   assert.equal(provenance.version, torrentVersion);
   assert.equal(provenance.sourceManifestSha256, createHash('sha256').update(`${provenance.module}@${provenance.version} ${provenance.moduleSum}`).digest('hex'));
   const makefile = readFileSync(join(repo, 'Makefile'), 'utf8');
-  assert.match(makefile, /security-audit-go:\s+\$\(GO\) run golang\.org\/x\/vuln\/cmd\/govulncheck@v1\.6\.0 \.\/\.\.\.\s+node scripts\/torrent-backport-baseline\.mjs govuln/);
+  assert.match(makefile, /security-audit-go:\s+GOTOOLCHAIN=go1\.27\.5 \$\(GO\) run golang\.org\/x\/vuln\/cmd\/govulncheck@v1\.6\.0 \.\/\.\.\.\s+node scripts\/torrent-backport-baseline\.mjs govuln/);
   for (const workflow of ['ci.yml', 'release.yml']) {
     const source = readFileSync(join(repo, '.github/workflows', workflow), 'utf8');
     assert.match(source, /run: make security-audit-go/);
