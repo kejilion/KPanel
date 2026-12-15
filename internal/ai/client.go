@@ -1576,7 +1576,7 @@ func (c *HTTPModelClient) streamGemini(ctx context.Context, provider Provider, a
 		for _, tool := range request.Tools {
 			var schema any
 			_ = json.Unmarshal(tool.Schema, &schema)
-			declarations = append(declarations, map[string]any{"name": tool.Name, "description": tool.Description, "parameters": schema})
+			declarations = append(declarations, map[string]any{"name": tool.Name, "description": tool.Description, "parametersJsonSchema": schema})
 		}
 		payload["tools"] = []map[string]any{{"functionDeclarations": declarations}}
 	}

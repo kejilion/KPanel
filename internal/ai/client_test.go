@@ -1006,7 +1006,8 @@ func TestGeminiThoughtSignatureRoundTrip(t *testing.T) {
 			return
 		}
 		payload := string(body)
-		for _, marker := range []string{`"text":"assistant-visible"`, `"functionCall":{"args":{"id":1},"id":"gemini_call_1"`, `"thoughtSignature":"opaque-gemini"`, `"functionResponse":{"id":"gemini_call_1"`} {
+		for _, marker := range []string{`"text":"assistant-visible"`, `"functionCall":{"args":{"id":1},"id":"gemini_call_1"`, `"thoughtSignature":"opaque-gemini"`,
+			`"functionResponse":{"id":"gemini_call_1","name":"host_read","response":{"content":"{\"ok\":true}"}}`} {
 			if !strings.Contains(payload, marker) {
 				t.Fatalf("Gemini continuation missing %s: %s", marker, payload)
 			}
@@ -1113,7 +1114,13 @@ func TestPortableToolSchemaIsPreservedForEveryProviderPayload(t *testing.T) {
 					declarations, _ := tool["functionDeclarations"].([]any)
 					if len(declarations) == 1 {
 						declaration, _ := declarations[0].(map[string]any)
-						schema, _ = declaration["parameters"].(map[string]any)
+						if _, exists := declaration["parameters"]; exists {
+							t.Error("Gemini JSON Schema must omit parameters")
+						}
+						schema, _ = declaration["parametersJsonSchema"].(map[string]any)
+						if schema["additionalProperties"] != false {
+							t.Errorf("Gemini must preserve additionalProperties: false, got %v", schema)
+						}
 					}
 				}
 				properties, _ := schema["properties"].(map[string]any)
