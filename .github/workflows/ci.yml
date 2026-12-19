@@ -59,13 +59,34 @@ jobs:
       - name: Fetch the pinned Go module graph for offline governance preflight
         run: go mod download
 
+      - name: Resolve source scan mode
+        id: scan_mode
+        env:
+          RELEASE_PUSH: ${{ github.event_name == 'push' && !inputs.candidate && startsWith(github.ref, 'refs/heads/release/') }}
+          FIRST_MAIN: ${{ github.event_name == 'push' && !inputs.candidate && github.ref == 'refs/heads/main' && github.event.before == '5a4e36e4abefda1a7f0883e3630a6df3b0c77c0a' }}
+        run: |
+          set -euo pipefail
+          mode=strict
+          if [[ "$RELEASE_PUSH" == true ]]; then
+            mode=observe
+          elif [[ "$FIRST_MAIN" == true ]]; then
+            # The updated standalone policy must reach the trusted controller before it can issue a receipt.
+            # Bind the one-time transition to every tracked input except this file containing its own digest.
+            policy="$(sha256sum scripts/torrent-backport-scan-scope.json | cut -d' ' -f1)"
+            inputs="$(git ls-files --stage -z -- . ':(exclude).github/workflows/ci.yml' | sha256sum | cut -d' ' -f1)"
+            if [[ "$policy" == e5682dfaaf30430a6b3dd6bc3b9b0ce83a855c3eab161e31bafaa96ddb90f9c7 && "$inputs" == d8dcc58ff67a8aee94a089a38f273caa2f3d18f5055d9dc71fa75350a0bf9289 ]]; then
+              mode=observe
+            fi
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+
       - name: Run change-aware verification
         env:
           GOVERNANCE_CI_TOKEN: ${{ github.token }}
           KPANEL_CI_SHA: ${{ inputs.candidate || github.sha }}
           KPANEL_CI_REF_NAME: ${{ inputs.candidate && (inputs.main-check && 'main' || 'release/validated-candidate') || github.ref_name }}
           VERIFY_BASE_REF: ${{ inputs.base || github.event.pull_request.base.sha || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || 'origin/main' }}
-          KPANEL_SCAN_OBSERVATION_MODE: ${{ github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/') || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, 'Scan-Scope-Refresh') && contains(github.event.head_commit.message, 'CVE-2026-48586'))) && 'observe' || 'strict' }}
+          KPANEL_SCAN_OBSERVATION_MODE: ${{ steps.scan_mode.outputs.mode || 'strict' }}
         run: |
           export GITHUB_SHA="$KPANEL_CI_SHA" GITHUB_REF_NAME="$KPANEL_CI_REF_NAME"
           # Only raise the existing verification floor; L3 still requires the release workflow.
@@ -109,7 +130,7 @@ jobs:
       - name: Scan source, dependencies, secrets, and configuration
         env:
           TRIVY_CACHE_DIR: ${{ runner.temp }}/trivy-cache
-          KPANEL_SCAN_OBSERVATION_MODE: ${{ github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/') || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, 'Scan-Scope-Refresh') && contains(github.event.head_commit.message, 'CVE-2026-48586'))) && 'observe' || 'strict' }}
+          KPANEL_SCAN_OBSERVATION_MODE: ${{ steps.scan_mode.outputs.mode || 'strict' }}
         run: bash scripts/security-scan.sh source
 
       - name: Verify kejilion.sh application lifecycle

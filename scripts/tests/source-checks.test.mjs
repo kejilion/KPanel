@@ -635,8 +635,8 @@ test('bounded scan scope expires, binds source and targets, and requires exact i
     assert.throws(() => validateScope(changed, identity, observed));
   }
   assert.equal(policy.findings.filter(f => f.scope === 'selected').length, 11);
-  assert.equal(policy.findings.length, 43);
-  assert.equal(policy.findings.filter(f => f.scope === 'standalone' && f.kind === 'vulnerability').length, 30);
+  assert.equal(policy.findings.length, 45);
+  assert.equal(policy.findings.filter(f => f.scope === 'standalone' && f.kind === 'vulnerability').length, 32);
   assert.equal(policy.findings.filter(f => f.scope === 'standalone' && f.kind === 'misconfiguration').length, 2);
   for (const id of ['CVE-2026-135388', 'CVE-2026-135389', 'CVE-2026-135390', 'CVE-2026-135392']) {
     const swapped = structuredClone(policy);
@@ -779,6 +779,83 @@ test('selected and standalone findings remain visible and cannot allow unknown I
   assert.equal(verifyScanReport(report, oldInventory, 1, 'standalone', policy, [], selected).findingsRetained.length, 2);
   configFinding.Status = 'PASS';
   assert.throws(() => verifyScanReport(report, oldInventory, 1, 'standalone', policy, [], selected), /configuration finding status/);
+});
+
+test('standalone x/net advisories require both audited effective graphs and fail on any production finding', () => {
+  const policy = scopePolicy(), module = 'golang.org/x/net';
+  const old = [{ Path: module, Version: 'v0.47.0' }], fixed = [{ Path: module, Version: 'v0.64.0' }];
+  for (const id of ['CVE-2026-97044', 'CVE-2026-97047']) {
+    const entry = policy.findings.find(f => f.id === id);
+    assert.equal(entry?.scope, 'standalone');
+    assert.equal(entry?.disposition, 'superseded-by-selected-version');
+    const report = scanReport(old, [{ VulnerabilityID: id, PkgName: module, InstalledVersion: old[0].Version, Severity: 'HIGH' }]);
+    assert.throws(() => verifyScanReport(report, old, 1, 'production', policy, old, fixed), /Production dependency vulnerabilities/);
+    assert.throws(() => verifyScanReport(report, old, 1, 'selected', policy, fixed, old), /Unreviewed scanner finding/);
+    report.Results.push({ Target: 'Dockerfile', Class: 'config', Type: 'dockerfile', Misconfigurations: [] });
+    const check = (production, selected) => verifyScanReport(report, old, 1, 'standalone', policy, production, selected);
+    assert.equal(check(fixed, fixed).findingsRetained[0].id, id);
+    for (const invalid of [[], old, [{ Path: module, Version: 'v0.63.0' }], [...fixed, ...old]]) {
+      assert.throws(() => check(invalid, fixed), /reviewed x\/net version/);
+      assert.throws(() => check(fixed, invalid), /reviewed x\/net version|not superseded/);
+    }
+    for (const patch of [{ module: 'example.net/other' }, { version: 'v0.63.0' }, { severity: 'CRITICAL' },
+      { id: 'CVE-2026-999999' }, { disposition: 'not-in-production' }]) {
+      const changed = structuredClone(policy);
+      Object.assign(changed.findings.find(f => f.id === id), patch);
+      assert.throws(() => validateScanScope(changed, scopeIdentity(changed), new Date(policy.observedAt), undefined,
+        { observationOnly: true }), /reviewed standalone x\/net/);
+    }
+  }
+});
+
+test('main scan renewal is limited to the reviewed predecessor, policy and tracked inputs', () => {
+  const ci = readFileSync(join(repo, '.github/workflows/ci.yml'), 'utf8').replaceAll('\r\n', '\n');
+  assert.ok(ci.includes("github.event_name == 'push' && !inputs.candidate && github.ref == 'refs/heads/main' && github.event.before == '5a4e36e4abefda1a7f0883e3630a6df3b0c77c0a'"));
+  assert.ok(ci.includes("github.event_name == 'push' && !inputs.candidate && startsWith(github.ref, 'refs/heads/release/')"));
+  assert.equal(ci.match(/KPANEL_SCAN_OBSERVATION_MODE: \$\{\{ steps\.scan_mode\.outputs\.mode \|\| 'strict' \}\}/g)?.length, 2);
+  assert.doesNotMatch(ci, /Scan-Scope-Refresh|github\.event\.head_commit\.message/);
+  const body = ci.split('      - name: Resolve source scan mode\n')[1].split('\n      - name:')[0].split('        run: |\n')[1];
+  const policy = body.match(/policy" == ([a-f0-9]{64})/)[1];
+  const inputs = body.match(/inputs" == ([a-f0-9]{64})/)[1];
+  const f = fixture();
+  try {
+    const git = (...args) => execFileSync('git', args, { cwd: f.root });
+    git('init', '-q');
+    mkdirSync(join(f.root, 'scripts'));
+    writeFileSync(join(f.root, 'scripts/torrent-backport-scan-scope.json'), '{}');
+    git('add', '.');
+    const hash = data => createHash('sha256').update(data).digest('hex');
+    const bounded = body.replace(policy, hash('{}')).replace(inputs, hash(git('ls-files', '--stage', '-z')));
+    const run = (release, firstMain) => {
+      const result = execFileSync(resolveBash(), ['--noprofile', '--norc', '-c', bounded + '\ncat "$GITHUB_OUTPUT"'], {
+        cwd: f.root, encoding: 'utf8', timeout: 10_000,
+        env: { ...process.env, GITHUB_OUTPUT: 'mode', RELEASE_PUSH: String(release), FIRST_MAIN: String(firstMain) },
+      });
+      unlinkSync(join(f.root, 'mode'));
+      return result.trim();
+    };
+    assert.equal(run(false, false), 'mode=strict');
+    assert.equal(run(true, false), 'mode=observe');
+    assert.equal(run(false, true), 'mode=observe');
+    writeFileSync(join(f.root, 'scripts/torrent-backport-scan-scope.json'), '[]');
+    assert.equal(run(false, true), 'mode=strict');
+    writeFileSync(join(f.root, 'scripts/torrent-backport-scan-scope.json'), '{}');
+    writeFileSync(join(f.root, 'new-input'), 'different');
+    git('add', 'new-input');
+    assert.equal(run(false, true), 'mode=strict');
+  } finally { f.cleanup(); }
+});
+
+test('every published Agent, Node and MCP binary must use the audited Go toolchain', () => {
+  const release = readFileSync(join(repo, '.github/workflows/release.yml'), 'utf8').replaceAll('\r\n', '\n');
+  const step = release.split('      - name: Build Agent and lightweight node release binaries\n')[1].split('\n      - name:')[0];
+  assert.match(step, /GOTOOLCHAIN: go1\.27\.5/);
+  assert.ok(step.includes('test "$(go env GOVERSION)" = "$GOTOOLCHAIN"'));
+  assert.ok(step.includes('binaries=(release/kejilion-agent-* release/kejilion-node-* release/kpanel-mcp-*)'));
+  assert.ok(step.includes('test "${#binaries[@]}" -eq 12'));
+  assert.ok(step.includes('for binary in "${binaries[@]}"'));
+  assert.ok(step.includes('test "$built" = "$binary: $GOTOOLCHAIN"'));
+  assert.ok(step.indexOf('built="$(go version "$binary")"') > step.lastIndexOf('go build -trimpath'));
 });
 
 test('scanner-only manifests include all exact modules and reject malformed identities', () => {
