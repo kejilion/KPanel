@@ -101,6 +101,15 @@ describe('OverviewView service status layout', () => {
     )
   })
 
+  it('keeps port addresses readable and confines long raw output to its details panel', () => {
+    const dialog = readFileSync(new URL('../components/overview/PortUsageDialog.vue', import.meta.url), 'utf8')
+    const sizes = [...dialog.matchAll(/font-size:\s*(\d+)px/g)].map((match) => Number(match[1]))
+    expect(Math.min(...sizes)).toBeGreaterThanOrEqual(12)
+    expect(dialog).toMatch(/\.port-usage-item code\s*\{[^}]*font-size: 13px/)
+    expect(dialog).toMatch(/\.port-usage-list\s*\{[^}]*overflow-wrap: anywhere/)
+    expect(dialog).toMatch(/\.port-usage-item__details code\s*\{[^}]*overflow: auto/)
+  })
+
   it('keeps system logs readable and responsive at tablet and narrow mobile widths', () => {
     const fontSizes = [...systemLogsSource.matchAll(/font-size:\s*(\d+)px/g)].map((match) => Number(match[1]))
     expect(Math.min(...fontSizes)).toBeGreaterThanOrEqual(12)

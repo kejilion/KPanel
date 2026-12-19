@@ -219,9 +219,19 @@ onBeforeUnmount(() => controller?.abort())
 </template>
 
 <style scoped>
+.system-resource-dialog__summary {
+  flex-wrap: wrap;
+}
+
+.system-resource-search input,
+.port-usage-list {
+  font-size: 14px;
+}
+
 .port-usage-list {
   display: grid;
   gap: 10px;
+  overflow-wrap: anywhere;
 }
 
 .port-usage-group {
@@ -235,8 +245,8 @@ onBeforeUnmount(() => controller?.abort())
 }
 
 .port-usage-group__header {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   padding: 10px 12px;
@@ -250,47 +260,52 @@ onBeforeUnmount(() => controller?.abort())
 
 .port-usage-group__header > div {
   display: grid;
+  flex: 1 1 150px;
   min-width: 0;
   gap: 2px;
 }
 
-.port-usage-group__header span,
-.port-usage-group__header small {
+.port-usage-group__header > div > span,
+.port-usage-group__header small,
+.port-usage-item__docker-meta,
+.port-usage-item__details {
   color: var(--muted);
-  font-size: 10px;
 }
 
-.port-usage-owner__name {
-  overflow: hidden;
-  font-size: 14px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.port-usage-group__header > div > span,
+.port-usage-group__header small,
+.port-usage-item__docker-meta,
+.port-usage-item code {
+  font-size: 13px;
 }
 
 .port-usage-group__count {
   padding: 5px 8px;
-  color: var(--text) !important;
   background: var(--surface);
   border-radius: 999px;
+  font-size: 12px;
 }
 
 .port-usage-group__ports {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
   gap: 8px;
 }
 
 .port-usage-item {
   display: grid;
   min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   padding: 10px;
   background: var(--surface-subtle);
   border-radius: 9px;
 }
 
-.port-usage-item__header {
+.port-usage-item__header,
+.port-usage-item__docker-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -305,9 +320,10 @@ onBeforeUnmount(() => controller?.abort())
 }
 
 .port-usage-item__port-label,
-.port-usage-item__facts dt {
+.port-usage-item__facts dt,
+.port-usage-item__docker-header span {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -318,16 +334,8 @@ onBeforeUnmount(() => controller?.abort())
   margin: 0;
 }
 
-.port-usage-item__facts div {
-  min-width: 0;
-}
-
 .port-usage-item__facts dd {
-  overflow: hidden;
   margin: 3px 0 0;
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .port-usage-item__docker {
@@ -340,42 +348,18 @@ onBeforeUnmount(() => controller?.abort())
   border-radius: 7px;
 }
 
-.port-usage-item__docker-header {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 8px;
-}
-
-.port-usage-item__docker-header span {
-  color: var(--muted);
-  font-size: 10px;
-  font-weight: 600;
-}
-
-.port-usage-item__docker-header strong {
-  overflow: hidden;
-  min-width: 0;
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .port-usage-item__docker-meta {
   display: flex;
-  min-width: 0;
   flex-wrap: wrap;
   gap: 4px 8px;
-  color: var(--muted);
-  font-size: 10px;
 }
 
 .port-usage-item__details {
-  color: var(--muted);
-  font-size: 10px;
+  min-width: 0;
 }
 
 .port-usage-item__details summary {
+  line-height: 24px;
   width: fit-content;
   cursor: pointer;
   user-select: none;
@@ -390,20 +374,5 @@ onBeforeUnmount(() => controller?.abort())
   background: var(--surface-subtle);
   border-radius: 7px;
   white-space: pre;
-}
-
-@media (max-width: 760px) {
-  .port-usage-group__ports {
-    grid-template-columns: 1fr;
-  }
-
-  .port-usage-group__header {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .port-usage-group__count {
-    grid-column: 1 / -1;
-    width: fit-content;
-  }
 }
 </style>
