@@ -59,17 +59,41 @@ func TestFilterAndSortProcessesSearchesIdentityAndSortsDeterministically(t *test
 		{PID: 20, Name: "nginx master", User: "root", CPUPercent: 7, MemoryBytes: 100, Threads: 2},
 		{PID: 10, Name: "postgres", User: "postgres", CPUPercent: 9, MemoryBytes: 900, Threads: 8},
 	}
-	result := filterAndSortProcesses(items, ProcessQuery{Search: "NGINX", Sort: "memory", Order: "desc"})
+	result, _ := filterAndSortProcesses(items, ProcessQuery{Search: "NGINX", Sort: "memory", Order: "desc", Limit: 2})
 	if len(result) != 2 || result[0].PID != 30 || result[1].PID != 20 {
 		t.Fatalf("filtered processes=%#v", result)
 	}
-	result = filterAndSortProcesses(items, ProcessQuery{Search: "root", Sort: "cpu", Order: "desc"})
+	result, _ = filterAndSortProcesses(items, ProcessQuery{Search: "root", Sort: "cpu", Order: "desc", Limit: 2})
 	if len(result) != 1 || result[0].PID != 20 {
 		t.Fatalf("user-filtered processes=%#v", result)
 	}
-	result = filterAndSortProcesses(items, ProcessQuery{Search: "10", Sort: "pid", Order: "asc"})
+	result, _ = filterAndSortProcesses(items, ProcessQuery{Search: "10", Sort: "pid", Order: "asc", Limit: 2})
 	if len(result) != 1 || result[0].PID != 10 {
 		t.Fatalf("pid-filtered processes=%#v", result)
+	}
+}
+
+func TestProcessRankingUsesPIDForQueryTiesAndSecondaryMetricForTopLists(t *testing.T) {
+	items := []ProcessMetric{
+		{PID: 4, CPUPercent: 5, MemoryBytes: 20, Name: "Beta"},
+		{PID: 3, CPUPercent: 5, MemoryBytes: 20, Name: "alpha"},
+		{PID: 2, CPUPercent: 5, MemoryBytes: 10, Name: "ALPHA"},
+		{PID: 1, CPUPercent: 4, MemoryBytes: 20, Name: "gamma"},
+	}
+	for _, test := range []struct {
+		query         ProcessQuery
+		first, second int
+	}{
+		{ProcessQuery{Sort: "cpu"}, 3, 4},
+		{ProcessQuery{Sort: "memory"}, 3, 4},
+		{ProcessQuery{Sort: "cpu", Order: "desc", Limit: 2}, 2, 3},
+		{ProcessQuery{Sort: "memory", Order: "desc", Limit: 2}, 1, 3},
+		{ProcessQuery{Sort: "name", Order: "asc", Limit: 2}, 2, 3},
+	} {
+		got, total := filterAndSortProcesses(items, test.query)
+		if total != len(items) || len(got) < 2 || got[0].PID != test.first || got[1].PID != test.second {
+			t.Fatalf("query=%+v total=%d items=%+v", test.query, total, got)
+		}
 	}
 }
 
@@ -84,8 +108,8 @@ func BenchmarkFilterAndSortProcesses8192(b *testing.B) {
 	query := ProcessQuery{Search: "worker", Sort: "cpu", Order: "desc", Limit: MaxProcessResults}
 	b.ResetTimer()
 	for range b.N {
-		result := filterAndSortProcesses(items, query)
-		if len(result) != len(items) {
+		result, total := filterAndSortProcesses(items, query)
+		if total != len(items) || len(result) != query.Limit {
 			b.Fatal("unexpected process count")
 		}
 	}

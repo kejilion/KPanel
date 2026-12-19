@@ -3,12 +3,13 @@
 package systeminfo
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -75,45 +76,15 @@ func (c *Collector) collectProcesses(ctx context.Context, query ProcessQuery) (P
 		summary.MemoryUsedBytes = memory.UsedBytes
 		summary.MemoryTotalBytes = memory.TotalBytes
 	}
-	var topCPU, topMemory []ProcessMetric
-	var queryItems []ProcessMetric
+	var topCPU, topMemory, queryItems []ProcessMetric
 	total := 0
 	if query.Limit > 0 {
-		queryItems = filterAndSortProcesses(items, query)
-		total = len(queryItems)
-		if len(queryItems) > query.Limit {
-			queryItems = queryItems[:query.Limit]
-			truncated = true
-		}
+		queryItems, total = filterAndSortProcesses(items, query)
+		truncated = truncated || total > len(queryItems)
 	} else {
-		sort.Slice(items, func(i, j int) bool {
-			if items[i].CPUPercent != items[j].CPUPercent {
-				return items[i].CPUPercent > items[j].CPUPercent
-			}
-			if items[i].MemoryBytes != items[j].MemoryBytes {
-				return items[i].MemoryBytes > items[j].MemoryBytes
-			}
-			return items[i].PID < items[j].PID
-		})
-		topCPU = append([]ProcessMetric(nil), items...)
-		if len(topCPU) > maxProcessItems {
-			topCPU = topCPU[:maxProcessItems]
-			truncated = true
-		}
-		topMemory = append([]ProcessMetric(nil), items...)
-		sort.Slice(topMemory, func(i, j int) bool {
-			if topMemory[i].MemoryBytes != topMemory[j].MemoryBytes {
-				return topMemory[i].MemoryBytes > topMemory[j].MemoryBytes
-			}
-			if topMemory[i].CPUPercent != topMemory[j].CPUPercent {
-				return topMemory[i].CPUPercent > topMemory[j].CPUPercent
-			}
-			return topMemory[i].PID < topMemory[j].PID
-		})
-		if len(topMemory) > maxProcessItems {
-			topMemory = topMemory[:maxProcessItems]
-			truncated = true
-		}
+		topCPU, _ = filterAndSortProcesses(items, ProcessQuery{Sort: "cpu"})
+		topMemory, _ = filterAndSortProcesses(items, ProcessQuery{Sort: "memory"})
+		truncated = truncated || len(items) > maxProcessItems
 	}
 	return ProcessSnapshot{
 		TopCPU: topCPU, TopMemory: topMemory, Items: queryItems, Total: total, Summary: summary,
@@ -154,63 +125,85 @@ func processSummary(items []ProcessMetric, before, after cpuTimes) ProcessSummar
 	return summary
 }
 
-func filterAndSortProcesses(items []ProcessMetric, query ProcessQuery) []ProcessMetric {
+func filterAndSortProcesses(items []ProcessMetric, query ProcessQuery) ([]ProcessMetric, int) {
+	// Only the legacy top lists use a zero limit and a secondary resource key.
+	top := query.Limit == 0
+	if top {
+		if len(items) == 0 {
+			return nil, 0
+		}
+		query.Limit = maxProcessItems
+	}
+	type row struct {
+		*ProcessMetric
+		text string
+	}
+	compare := func(a, b row) int {
+		var order int
+		switch query.Sort {
+		case "memory":
+			order = cmp.Compare(a.MemoryBytes, b.MemoryBytes)
+			if top && order == 0 {
+				order = cmp.Compare(a.CPUPercent, b.CPUPercent)
+			}
+		case "pid":
+			order = cmp.Compare(a.PID, b.PID)
+		case "name", "user":
+			order = strings.Compare(a.text, b.text)
+		case "state":
+			order = strings.Compare(a.State, b.State)
+		case "threads":
+			order = cmp.Compare(a.Threads, b.Threads)
+		default:
+			order = cmp.Compare(a.CPUPercent, b.CPUPercent)
+			if top && order == 0 {
+				order = cmp.Compare(a.MemoryBytes, b.MemoryBytes)
+			}
+		}
+		if order == 0 {
+			return cmp.Compare(a.PID, b.PID)
+		}
+		if query.Order == "asc" {
+			return order
+		}
+		return -order
+	}
+
 	search := strings.ToLower(query.Search)
-	result := make([]ProcessMetric, 0, len(items))
-	for _, item := range items {
+	var rows [MaxProcessResults]row
+	best := rows[:0]
+	total := 0
+	for i := range items {
+		item := row{ProcessMetric: &items[i]}
 		if search != "" && !strings.Contains(strings.ToLower(item.Name), search) &&
 			!strings.Contains(strings.ToLower(item.User), search) &&
 			!strings.Contains(strconv.Itoa(item.PID), search) {
 			continue
 		}
-		result = append(result, item)
-	}
-	sort.SliceStable(result, func(i, j int) bool {
-		comparison := compareProcess(result[i], result[j], query.Sort)
-		if comparison == 0 {
-			return result[i].PID < result[j].PID
+		total++
+		switch query.Sort {
+		case "name":
+			item.text = strings.ToLower(item.Name)
+		case "user":
+			item.text = strings.ToLower(item.User)
 		}
-		if query.Order == "asc" {
-			return comparison < 0
+		// Keep only the requested prefix, but count every matching process.
+		at := len(best)
+		if at > 0 && compare(item, best[at-1]) < 0 {
+			if at == query.Limit {
+				best = best[:at-1]
+			}
+			at, _ = slices.BinarySearchFunc(best, item, compare)
+		} else if at == query.Limit {
+			continue
 		}
-		return comparison > 0
-	})
-	return result
-}
-
-func compareProcess(left, right ProcessMetric, field string) int {
-	switch field {
-	case "memory":
-		return compareUint64(left.MemoryBytes, right.MemoryBytes)
-	case "pid":
-		return left.PID - right.PID
-	case "name":
-		return strings.Compare(strings.ToLower(left.Name), strings.ToLower(right.Name))
-	case "user":
-		return strings.Compare(strings.ToLower(left.User), strings.ToLower(right.User))
-	case "state":
-		return strings.Compare(left.State, right.State)
-	case "threads":
-		return left.Threads - right.Threads
-	default:
-		if left.CPUPercent < right.CPUPercent {
-			return -1
-		}
-		if left.CPUPercent > right.CPUPercent {
-			return 1
-		}
-		return 0
+		best = slices.Insert(best, at, item)
 	}
-}
-
-func compareUint64(left, right uint64) int {
-	if left < right {
-		return -1
+	result := make([]ProcessMetric, len(best))
+	for i, entry := range best {
+		result[i] = *entry.ProcessMetric
 	}
-	if left > right {
-		return 1
-	}
-	return 0
+	return result, total
 }
 
 func readProcessSamples(root string) (map[int]processSample, bool, error) {
@@ -225,7 +218,7 @@ func readProcessSamples(root string) (map[int]processSample, bool, error) {
 			pids = append(pids, pid)
 		}
 	}
-	sort.Ints(pids)
+	slices.Sort(pids)
 	truncated := len(pids) > maxProcessScan
 	if truncated {
 		pids = pids[:maxProcessScan]
@@ -295,7 +288,7 @@ func readProcessStatus(root string, pid int) (uint64, int) {
 	}
 	var memory uint64
 	userID := 0
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		switch {
 		case strings.HasPrefix(line, "VmRSS:"):
 			fields := strings.Fields(line)
