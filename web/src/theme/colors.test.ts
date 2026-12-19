@@ -182,6 +182,9 @@ describe('theme color input contract', () => {
   it('calculates canonical WCAG sRGB contrast and rejects non-colors', () => {
     expect(contrastRatio('#000', '#fff')).toBe(21)
     expect(contrastRatio('#777777', '#ffffff')).toBeCloseTo(4.478, 3)
+    expect(contrastRatio(' #F80 ', '#0a0b0c')).toBe(contrastRatio('#ff8800', '#0A0B0C'))
+    // 10 and 11 straddle the linear sRGB cutoff.
+    expect(contrastRatio('#00000a', '#00000b')).toBeCloseTo(1.00044750661, 10)
     expect(() => contrastRatio('red', '#fff')).toThrow(TypeError)
   })
 })
@@ -358,6 +361,18 @@ describe('derived custom theme', () => {
     { colors, mode: 'dark' as const },
   ]))('keeps extreme input accessible in $mode mode: $colors', ({ colors, mode }) => {
     expectAccessible(deriveThemeTokens(colors, mode))
+  })
+
+  it('keeps a shared accent legible when the preferred sidebar is too bright', () => {
+    for (const colors of [
+      { brand: '#bdfae0', neutral: '#e9f0bf', signatureLinked: false, signature: '#e34712' },
+      { brand: '#e47719', neutral: '#edf5a4', signatureLinked: true, signature: '#67c4b3' },
+    ]) {
+      const tokens = deriveThemeTokens(colors, 'light')
+      expectAccessible(tokens)
+      expect(contrastRatio(tokens['--theme-accent'], tokens['--sidebar'])).toBeGreaterThanOrEqual(4.55)
+      expect(contrastRatio(tokens['--theme-accent'], tokens['--surface'])).toBeGreaterThanOrEqual(3.05)
+    }
   })
 
   it('stays deterministic and accessible across a seeded random color sample', () => {

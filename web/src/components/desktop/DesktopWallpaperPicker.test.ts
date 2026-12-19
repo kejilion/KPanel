@@ -104,7 +104,8 @@ describe('DesktopWallpaperPicker uploaded wallpapers', () => {
     const modern = wrapper.get('.desktop-shell-style-options [role="radio"][aria-checked="true"]')
     expect(modern.text()).toContain('KPanel 原生')
 
-    await wrapper.get('.desktop-shell-style-options [role="radio"][aria-checked="false"]').trigger('click')
+    await modern.trigger('keydown', { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(wrapper.get('.desktop-shell-style-options [aria-checked="true"]').element)
     expect(useDesktopShellStyle().preference.value).toBe('xp')
     expect(window.localStorage.getItem('kpanel:desktop-shell-style:v1')).toBe('xp')
     expect(window.localStorage.getItem(DESKTOP_WALLPAPER_KEY)).toBe('xp')

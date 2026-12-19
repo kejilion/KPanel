@@ -50,7 +50,7 @@ import {
 import { usePanelState } from '@/stores/panel'
 import { useSession } from '@/stores/session'
 import { useTheme, type ThemePreference } from '@/stores/theme'
-import { useDesktopShellStyle, type DesktopShellStyle } from '@/stores/desktopShellStyle'
+import DesktopShellStyleOptions from '@/components/desktop/DesktopShellStyleOptions.vue'
 import {
   DEFAULT_THEME_COLORS,
   THEME_COLOR_PRESETS,
@@ -74,7 +74,6 @@ const router = useRouter()
 const session = useSession()
 const panel = usePanelState()
 const theme = useTheme()
-const desktopShellStyle = useDesktopShellStyle()
 const toast = useToast()
 const i18n = useI18n()
 const avatarInput = ref<HTMLInputElement>()
@@ -346,28 +345,6 @@ const themeModes: Array<{ id: ThemePreference; label: string; description: strin
   { id: 'dark', label: '深色', description: '始终使用低亮度界面', icon: Moon },
   { id: 'system', label: '跟随系统', description: '随设备设置自动切换', icon: Monitor },
 ]
-const desktopShellStyleOptions = computed(() => [
-  {
-    id: 'modern' as const,
-    label: i18n.t('desktop.shellStyleModern'),
-    description: i18n.t('desktop.shellStyleModernDescription'),
-  },
-  {
-    id: 'xp' as const,
-    label: i18n.t('desktop.shellStyleXP'),
-    description: i18n.t('desktop.shellStyleXPDescription'),
-  },
-  {
-    id: 'win98' as const,
-    label: i18n.t('desktop.shellStyleWin98'),
-    description: i18n.t('desktop.shellStyleWin98Description'),
-  },
-])
-
-function setDesktopShellStyle(value: DesktopShellStyle): void {
-  desktopShellStyle.setStyle(value)
-}
-
 const classicWallpaper = useClassicWallpaper()
 const desktopWallpaper = useDesktopWallpaper()
 desktopWallpaper.refresh()
@@ -403,7 +380,7 @@ const colorDraftDirty = computed(() => {
     || colorDraft.signatureLinked !== applied.signatureLinked
     || colorDraft.signature !== applied.signature
 })
-const colorPreviewTokens = computed(() => deriveThemeTokens(normalizeThemeColors(colorDraft), colorPreviewMode.value))
+const colorPreviewTokens = computed(() => deriveThemeTokens(colorDraft, colorPreviewMode.value))
 const colorPreviewStyle = computed(() => ({
   ...colorPreviewTokens.value,
   colorScheme: colorPreviewMode.value,
@@ -431,12 +408,13 @@ function selectThemeColorPreset(colors: Readonly<ThemeColorIntent>): void {
   syncColorDraft({ ...colors })
 }
 
-function themeColorPresetStyle(colors: Readonly<ThemeColorIntent>): CSSProperties {
-  return {
-    ...deriveThemeTokens({ ...colors }, colorPreviewMode.value),
+const colorPresets = computed(() => THEME_COLOR_PRESETS.map(preset => ({
+  ...preset,
+  style: {
+    ...deriveThemeTokens(preset.colors, colorPreviewMode.value),
     colorScheme: colorPreviewMode.value,
-  } as CSSProperties
-}
+  } as CSSProperties,
+})))
 
 watch(() => theme.colors.value, (next, previous) => {
   if (sameThemeColors(colorDraft, previous)) syncColorDraft(next)
@@ -1362,7 +1340,7 @@ onBeforeUnmount(stopKPanelReleaseRequest)
           </div>
           <div class="theme-color-presets" role="radiogroup" aria-label="推荐配色方案">
             <button
-              v-for="(preset, index) in THEME_COLOR_PRESETS"
+              v-for="(preset, index) in colorPresets"
               :key="preset.id"
               type="button"
               role="radio"
@@ -1372,7 +1350,7 @@ onBeforeUnmount(stopKPanelReleaseRequest)
               @keydown="moveRadioFocus"
               @click="selectThemeColorPreset(preset.colors)"
             >
-              <span class="theme-color-preset__sample" :style="themeColorPresetStyle(preset.colors)" :data-preview-theme="colorPreviewMode" aria-hidden="true">
+              <span class="theme-color-preset__sample" :style="preset.style" :data-preview-theme="colorPreviewMode" aria-hidden="true">
                 <i class="theme-color-preset__sidebar" />
                 <i class="theme-color-preset__canvas"><b /><b /><em /><u /></i>
               </span>
@@ -1493,32 +1471,7 @@ onBeforeUnmount(stopKPanelReleaseRequest)
           <h3>{{ i18n.t('desktop.shellStyleTitle') }}</h3>
           <p>{{ i18n.t('desktop.shellStyleDescription') }}</p>
         </div>
-        <div class="desktop-shell-style-options" role="radiogroup" :aria-label="i18n.t('desktop.shellStyleTitle')">
-          <button
-            v-for="option in desktopShellStyleOptions"
-            :key="option.id"
-            type="button"
-            role="radio"
-            :tabindex="desktopShellStyle.preference.value === option.id ? 0 : -1"
-            :aria-checked="desktopShellStyle.preference.value === option.id"
-            :class="{ 'is-active': desktopShellStyle.preference.value === option.id }"
-            @keydown="moveRadioFocus"
-            @click="setDesktopShellStyle(option.id)"
-          >
-            <span class="desktop-shell-style-options__preview" :class="`desktop-shell-style-options__preview--${option.id}`" aria-hidden="true">
-              <i class="desktop-shell-style-options__window">
-                <b />
-                <em />
-              </i>
-              <i class="desktop-shell-style-options__taskbar"><b /></i>
-            </span>
-            <span class="desktop-shell-style-options__copy">
-              <strong>{{ option.label }}</strong>
-              <small>{{ option.description }}</small>
-            </span>
-            <Check v-if="desktopShellStyle.preference.value === option.id" class="theme-options__check" :size="17" aria-hidden="true" />
-          </button>
-        </div>
+        <DesktopShellStyleOptions />
       </div>
     </section>
 

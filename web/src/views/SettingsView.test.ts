@@ -37,8 +37,6 @@ const mocks = vi.hoisted(() => {
     themeResetColors: vi.fn(),
     themePreference: { value: 'system' },
     themeResolved: { value: 'light' },
-    desktopShellStyleSet: vi.fn(),
-    desktopShellStylePreference: { value: 'modern' as 'modern' | 'xp' | 'win98' },
     themeColors: {
       value: {
         brand: '#2867b2',
@@ -122,13 +120,6 @@ vi.mock('@/stores/theme', () => ({
   }),
 }))
 
-vi.mock('@/stores/desktopShellStyle', () => ({
-  useDesktopShellStyle: () => ({
-    preference: mocks.desktopShellStylePreference,
-    setStyle: mocks.desktopShellStyleSet,
-  }),
-}))
-
 vi.mock('@/stores/toast', () => ({
   useToast: () => ({
     success: mocks.toastSuccess,
@@ -144,7 +135,6 @@ interface SettingsBindings {
   isSettingsSectionVisible: (id: 'help' | 'guides' | 'account-overview' | 'username' | 'password' | 'security-entrance' | 'totp' | 'language' | 'appearance' | 'wallpaper' | 'backup' | 'mcp' | 'version-updates' | 'agent' | 'license') => boolean
   settingsCategoryCount: (category: 'all' | 'account' | 'appearance' | 'data' | 'system' | 'support') => number
   selectSettingsCategory: (category: 'all' | 'account' | 'appearance' | 'data' | 'system' | 'support') => void
-  setDesktopShellStyle: (value: 'modern' | 'xp' | 'win98') => void
   clearSettingsSearch: () => void
   resetSettingsFilters: () => void
   usernameForm: { newUsername: string; currentPassword: string }
@@ -167,6 +157,7 @@ interface SettingsBindings {
   colorInputs: Record<ThemeColorKey, string>
   colorErrors: Record<ThemeColorKey, string>
   colorPreviewMode: Ref<ThemeMode>
+  colorPresets: ComputedRef<Array<{ style: Record<string, string> }>>
   colorPreviewTokens: ComputedRef<Record<string, string>>
   activeThemePresetId: ComputedRef<string | null>
   hasColorErrors: ComputedRef<boolean>
@@ -294,7 +285,6 @@ describe('SettingsView navigation', () => {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  mocks.desktopShellStylePreference.value = 'modern'
   vi.stubGlobal('confirm', vi.fn(() => true))
   vi.stubGlobal('requestAnimationFrame', vi.fn((callback: FrameRequestCallback) => {
     callback(0)
@@ -531,24 +521,30 @@ describe('SettingsView appearance', () => {
     expect(settingsSource).toContain(':aria-checked="classicWallpaper.level.value === option.id"')
     expect(settingsSource).toContain('<DesktopWallpaperPicker')
     expect(settingsSource).toContain('@select="(id, pack) => desktopWallpaper.select(id, pack)"')
-    expect(settingsSource.match(/@keydown="moveRadioFocus"/g)).toHaveLength(6)
+    expect(settingsSource.match(/@keydown="moveRadioFocus"/g)).toHaveLength(5)
   })
 
-  it('offers an independent accessible desktop shell style choice', () => {
-    expect(settingsSource).toContain('role="radiogroup" :aria-label="i18n.t(\'desktop.shellStyleTitle\')"')
-    expect(settingsSource).toContain(':aria-checked="desktopShellStyle.preference.value === option.id"')
-    expect(settingsSource).toContain('@click="setDesktopShellStyle(option.id)"')
-    expect(settingsSource).toContain('desktop.shellStyleXP')
-    expect(settingsSource).toContain('desktop.shellStyleWin98')
+  it('shares the independent accessible shell style choice with the wallpaper picker', () => {
+    expect(settingsSource).toContain('<DesktopShellStyleOptions />')
+    const selector = readFileSync(new URL('../components/desktop/DesktopShellStyleOptions.vue', import.meta.url), 'utf8')
+    expect(selector).toContain('role="radiogroup" :aria-label="t(\'desktop.shellStyleTitle\')"')
+    expect(selector).toContain(':aria-checked="preference === option.id"')
+    expect(selector).toContain('@keydown="moveRadioFocus"')
+    expect(selector).toContain('@click="setStyle(option.id)"')
+    expect(selector).toContain('desktop.shellStyleXP')
+    expect(selector).toContain('desktop.shellStyleWin98')
+    expect(selector).not.toContain("from '@/stores/theme'")
+  })
 
-    setupView().setDesktopShellStyle('xp')
-
-    expect(mocks.desktopShellStyleSet).toHaveBeenCalledWith('xp')
+  it('only rebuilds preset previews when their preview mode changes', () => {
+    const view = setupView()
+    const initial = view.colorPresets.value
+    view.updateThemeColor('brand', themeColorInput('#123456'))
+    expect(view.colorPresets.value).toBe(initial)
+    view.colorPreviewMode.value = 'dark'
+    expect(view.colorPresets.value[0]!.style['--surface']).not.toBe(initial[0]!.style['--surface'])
     expect(mocks.themeSetTheme).not.toHaveBeenCalled()
     expect(mocks.themeSetColors).not.toHaveBeenCalled()
-
-    setupView().setDesktopShellStyle('win98')
-    expect(mocks.desktopShellStyleSet).toHaveBeenLastCalledWith('win98')
   })
 
   it('validates and normalizes Hex input before applying a complete color intent', () => {

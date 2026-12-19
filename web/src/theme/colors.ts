@@ -188,8 +188,12 @@ export function contrastRatio(first: string, second: string): number {
   const left = normalizeHexColor(first)
   const right = normalizeHexColor(second)
   if (!left || !right) throw new TypeError('contrastRatio expects hexadecimal colors')
-  const leftLuminance = relativeLuminance(parseRgb(left))
-  const rightLuminance = relativeLuminance(parseRgb(right))
+  return hexContrast(left, right)
+}
+
+function hexContrast(first: string, second: string): number {
+  const leftLuminance = relativeLuminance(first)
+  const rightLuminance = relativeLuminance(second)
   return (Math.max(leftLuminance, rightLuminance) + 0.05)
     / (Math.min(leftLuminance, rightLuminance) + 0.05)
 }
@@ -299,7 +303,7 @@ export function deriveThemeTokens(colors: ThemeColorIntent, mode: ThemeMode): Th
     [surface, brandSoft],
     AA_CONTRAST,
     direction,
-    (candidate) => contrastRatio(onBrand, candidate) >= AA_CONTRAST,
+    (candidate) => hexContrast(onBrand, candidate) >= AA_CONTRAST,
   )
   const brandMuted = mix(surface, brand, mode === 'light' ? 0.30 : 0.38)
 
@@ -310,28 +314,28 @@ export function deriveThemeTokens(colors: ThemeColorIntent, mode: ThemeMode): Th
   const danger = deriveAccentPair(STATUS_SEEDS.danger, surface, mode, true)
   const onDanger = mode === 'light' ? WHITE : DARK_ON_COLOR
 
-  const sidebarSeed = neutralSeed
-  const sidebar = setLightness(sidebarSeed, (mode === 'light' ? 0.095 : 0.045) + foundationToneOffset / 2)
+  const preferredSidebar = setLightness(neutralSeed, (mode === 'light' ? 0.095 : 0.045) + foundationToneOffset / 2)
+  const signatureSeed = capSaturation(normalized.signatureLinked ? normalized.brand : normalized.signature, 0.72)
+  const accentAgainst = (background: string) => closestAccessibleColor(signatureSeed, [
+    { background, minimum: AA_CONTRAST },
+    { background: surface, minimum: UI_CONTRAST },
+    { background: surfaceRaised, minimum: UI_CONTRAST },
+  ])
+  // If no accent can span both surfaces, darken the sidebar only as far as needed.
+  const signature = accentAgainst(preferredSidebar) ?? accentAgainst('#000000')
+  if (!signature) throw new Error('Unable to derive an accessible theme accent')
+  const sidebar = accessibleColor(preferredSidebar, [signature], AA_CONTRAST, 'darker')
   const sidebarText = accessibleColor(
-    setLightness(sidebarSeed, 0.96),
+    setLightness(neutralSeed, 0.96),
     [sidebar],
     AA_CONTRAST,
     'lighter',
   )
   const sidebarMuted = accessibleColor(
-    setLightness(capSaturation(sidebarSeed, 0.16), mode === 'light' ? 0.70 : 0.66),
+    setLightness(capSaturation(neutralSeed, 0.16), mode === 'light' ? 0.70 : 0.66),
     [sidebar],
     AA_CONTRAST,
     'lighter',
-  )
-  const signatureIntent = normalized.signatureLinked ? normalized.brand : normalized.signature
-  const signature = closestAccessibleColor(
-    capSaturation(signatureIntent, 0.72),
-    [
-      { background: sidebar, minimum: AA_CONTRAST },
-      { background: surface, minimum: UI_CONTRAST },
-      { background: surfaceRaised, minimum: UI_CONTRAST },
-    ],
   )
   const sidebarBorder = mix(sidebar, sidebarText, mode === 'light' ? 0.10 : 0.09)
   const sidebarHover = mix(sidebar, brand, mode === 'light' ? 0.15 : 0.14)
@@ -448,11 +452,8 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function parseRgb(color: string): Rgb {
-  return {
-    r: Number.parseInt(color.slice(1, 3), 16),
-    g: Number.parseInt(color.slice(3, 5), 16),
-    b: Number.parseInt(color.slice(5, 7), 16),
-  }
+  const rgb = Number.parseInt(color.slice(1), 16)
+  return { r: rgb >> 16, g: (rgb >> 8) & 255, b: rgb & 255 }
 }
 
 function toHex({ r, g, b }: Rgb): string {
@@ -535,7 +536,7 @@ function accessibleColor(
   extraCheck: (candidate: string) => boolean = () => true,
 ): string {
   const passes = (candidate: string) => backgrounds.every(
-    (background) => contrastRatio(candidate, background) >= minimum,
+    (background) => hexContrast(candidate, background) >= minimum,
   ) && extraCheck(candidate)
   if (passes(seed)) return seed
   const hsl = rgbToHsl(parseRgb(seed))
@@ -556,9 +557,9 @@ function accessibleColor(
 function closestAccessibleColor(
   seed: string,
   requirements: ReadonlyArray<{ background: string; minimum: number }>,
-): string {
+): string | undefined {
   const passes = (candidate: string) => requirements.every(
-    ({ background, minimum }) => contrastRatio(candidate, background) >= minimum,
+    ({ background, minimum }) => hexContrast(candidate, background) >= minimum,
   )
   if (passes(seed)) return seed
   const hsl = rgbToHsl(parseRgb(seed))
@@ -585,7 +586,6 @@ function closestAccessibleColor(
       if (passes(candidate)) return candidate
     }
   }
-  throw new Error('Unable to derive an accessible theme accent')
 }
 
 function deriveActionColor(seed: string, surface: string, mode: ThemeMode): string {
@@ -597,8 +597,8 @@ function deriveActionColor(seed: string, surface: string, mode: ThemeMode): stri
     [surface],
     AA_CONTRAST,
     direction,
-    (candidate) => contrastRatio(candidate, mix(surface, candidate, softAmount)) >= AA_CONTRAST
-      && contrastRatio(onColor, candidate) >= AA_CONTRAST,
+    (candidate) => hexContrast(candidate, mix(surface, candidate, softAmount)) >= AA_CONTRAST
+      && hexContrast(onColor, candidate) >= AA_CONTRAST,
   )
 }
 
@@ -617,20 +617,21 @@ function deriveAccentPair(
     [surface],
     AA_CONTRAST,
     direction,
-    (candidate) => contrastRatio(candidate, mix(surface, candidate, softAmount)) >= AA_CONTRAST
-      && (!requireOnColor || contrastRatio(onColor, candidate) >= AA_CONTRAST),
+    (candidate) => hexContrast(candidate, mix(surface, candidate, softAmount)) >= AA_CONTRAST
+      && (!requireOnColor || hexContrast(onColor, candidate) >= AA_CONTRAST),
   )
   return { color, soft: mix(surface, color, softAmount) }
 }
 
-function relativeLuminance({ r, g, b }: Rgb): number {
-  const linear = [r, g, b].map((channel) => {
-    const normalized = channel / 255
-    return normalized <= 0.04045
-      ? normalized / 12.92
-      : ((normalized + 0.055) / 1.055) ** 2.4
-  })
-  return 0.2126 * (linear[0] ?? 0) + 0.7152 * (linear[1] ?? 0) + 0.0722 * (linear[2] ?? 0)
+// The contrast search only visits normalized 8-bit sRGB channels.
+const linear = Array.from({ length: 256 }, (_, channel) => {
+  const value = channel / 255
+  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+})
+
+function relativeLuminance(color: string): number {
+  const { r, g, b } = parseRgb(color)
+  return 0.2126 * linear[r]! + 0.7152 * linear[g]! + 0.0722 * linear[b]!
 }
 
 function composite(foreground: string, background: string, alpha: number): string {
@@ -642,8 +643,8 @@ function safeGlassAlpha(base: string, labels: readonly string[], initial: number
     const rounded = Math.min(1, Number(alpha.toFixed(2)))
     const againstBlack = composite(base, '#000000', rounded)
     const againstWhite = composite(base, '#ffffff', rounded)
-    if (labels.every((label) => contrastRatio(label, againstBlack) >= AA_CONTRAST
-      && contrastRatio(label, againstWhite) >= AA_CONTRAST)) return rounded
+    if (labels.every((label) => hexContrast(label, againstBlack) >= AA_CONTRAST
+      && hexContrast(label, againstWhite) >= AA_CONTRAST)) return rounded
   }
   return 1
 }
