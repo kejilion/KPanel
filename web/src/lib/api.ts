@@ -1331,6 +1331,10 @@ async function resizeAppTerminal(id: string, rows: number, columns: number): Pro
   }
 }
 
+function getAppInventory(signal?: AbortSignal) {
+  return request<AppMarketInventory>('/apps', { signal })
+}
+
 export const api = {
   cinema: {
     metadata: (query: import('./cinemaMetadata').CinemaQuery, signal?: AbortSignal) =>
@@ -1552,6 +1556,7 @@ export const api = {
     get: async (
       signal?: AbortSignal,
       onUpdate?: (overview: SystemOverview) => void,
+      readInventory = getAppInventory,
     ): Promise<SystemOverview> => {
       type Capability = { id: string; enabled: boolean; reason?: string; methods?: string[] }
       // Keep the CPU sample isolated from the optional requests triggered by this page.
@@ -1591,8 +1596,7 @@ export const api = {
         .catch(() => undefined)
       const publicNetworkRequest = request<RawPublicNetworkSummary>('/system/public-network', { signal })
         .catch(() => undefined)
-      const appsRequest = request<AppMarketInventory>('/apps', { signal })
-        .catch(() => undefined)
+      const appsRequest = readInventory(signal).catch(() => undefined)
       let agent: RawAgentHealth | undefined
       let capabilitiesResult: ApiList<Capability> | Capability[] | undefined
       let sitesResult: ApiList<RawSite> | RawSite[] | undefined
@@ -2310,8 +2314,7 @@ export const api = {
       buildUrl(`/web-environment/backups/${encodeURIComponent(id)}`),
   },
   apps: {
-    inventory: (signal?: AbortSignal): Promise<AppMarketInventory> =>
-      request<AppMarketInventory>('/apps', { signal }),
+    inventory: getAppInventory,
     localApp: (token: string, signal?: AbortSignal): Promise<LocalAppDocument> =>
       request<LocalAppDocument>(`/apps/local/${encodeURIComponent(token)}`, { signal }),
     createLocalApp: (body: LocalAppWriteInput): Promise<LocalAppDocument> =>
@@ -2825,7 +2828,7 @@ export const api = {
 	settings: {
     get: (signal?: AbortSignal) => request<PanelSettings>('/settings', { signal }),
 	automaticUpdate: {
-		get: () => request<AutomaticUpdateStatus>('/settings/automatic-update'),
+		get: (signal?: AbortSignal) => request<AutomaticUpdateStatus>('/settings/automatic-update', { signal }),
 		update: (input: { enabled: boolean; channel: 'stable' | 'preview'; expectedResourceVersion: string }) =>
 			request<AutomaticUpdateStatus>('/settings/automatic-update', { method: 'PUT', body: input }),
 		check: () => request<AutomaticUpdateStatus>('/settings/automatic-update/check', { method: 'POST' }),
@@ -2845,7 +2848,7 @@ export const api = {
 			request<PanelDomainCheck>('/settings/panel-access/domain-check', { method: 'POST', body: { domain }, signal }),
 	},
 	securityEntrance: {
-		get: () => request<SecurityEntranceSettings>('/settings/security-entry'),
+		get: (signal?: AbortSignal) => request<SecurityEntranceSettings>('/settings/security-entry', { signal }),
 		update: (input: {
 			enabled: boolean
 			path?: string
@@ -2854,7 +2857,7 @@ export const api = {
 		}) => request<SecurityEntranceSettings>('/settings/security-entry', { method: 'PUT', body: input }),
 	},
 	totp: {
-		status: () => request<TOTPStatus>('/settings/totp'),
+		status: (signal?: AbortSignal) => request<TOTPStatus>('/settings/totp', { signal }),
 		startEnrollment: (currentPassword: string) =>
 			request<TOTPEnrollment>('/settings/totp/enrollment', {
 				method: 'POST',

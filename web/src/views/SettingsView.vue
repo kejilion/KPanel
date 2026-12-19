@@ -232,6 +232,7 @@ const usernamePasswordUnlocked = ref(false)
 const capabilities = ref<Array<{ id: string; enabled: boolean; reason?: string }>>([])
 const securityEntry = ref<{ enabled: boolean; path?: string; resourceVersion: string }>()
 const securityEntryFailed = ref(false)
+const settingsReads = new AbortController()
 const securityEntryPath = ref('')
 const savingSecurityEntry = ref(false)
 const totpStatus = ref<TOTPStatus>()
@@ -891,7 +892,7 @@ async function copyRecoveryCodes(): Promise<void> {
 async function loadTOTPStatus(): Promise<void> {
   totpStatusError.value = ''
   try {
-    totpStatus.value = await api.settings.totp.status()
+    totpStatus.value = await api.settings.totp.status(settingsReads.signal)
   } catch (reason) {
     totpStatus.value = undefined
     totpStatusError.value = reason instanceof ApiError ? reason.message : '无法读取两步验证状态。'
@@ -925,7 +926,7 @@ async function endAuthenticatedSession(): Promise<void> {
 async function loadSecurityEntry(): Promise<void> {
   securityEntryFailed.value = false
   try {
-    const entry = await api.settings.securityEntrance.get()
+    const entry = await api.settings.securityEntrance.get(settingsReads.signal)
     securityEntry.value = entry
     securityEntryPath.value = entry.path || ''
   } catch {
@@ -935,15 +936,16 @@ async function loadSecurityEntry(): Promise<void> {
 
 // A slow optional panel must not block the other settings or the update link.
 async function loadInitialSettings(): Promise<void> {
-  void api.agent.capabilities().then((items) => { capabilities.value = items }).catch(() => undefined)
+  const { signal } = settingsReads
+  void api.agent.capabilities(signal).then((items) => { capabilities.value = items }).catch(() => undefined)
   void loadSecurityEntry()
   void loadTOTPStatus()
   try {
-    automaticUpdate.value = await api.settings.automaticUpdate.get()
+    automaticUpdate.value = await api.settings.automaticUpdate.get(signal)
   } catch (reason) {
     automaticUpdateError.value = reason instanceof ApiError ? reason.message : '无法读取自动更新状态。'
   }
-  await focusAutomaticUpdateSection()
+  if (!signal.aborted) await focusAutomaticUpdateSection()
 }
 
 onBeforeMount(loadInitialSettings)
@@ -951,7 +953,10 @@ watch(() => route.query.section, () => {
   void focusAutomaticUpdateSection()
 })
 
-onBeforeUnmount(stopKPanelReleaseRequest)
+onBeforeUnmount(() => {
+  settingsReads.abort()
+  stopKPanelReleaseRequest()
+})
 </script>
 
 <template>

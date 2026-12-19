@@ -51,6 +51,7 @@ import CountryFlagIcon from '@/components/overview/CountryFlagIcon.vue'
 import { ApiError, api } from '@/lib/api'
 import { mergeOverviewUpdate, pendingOverview } from '@/lib/overviewState'
 import { desktopWindowActiveKey } from '@/lib/desktopRouteKeys'
+import { pageInventoryKey } from '@/lib/kpanelUpdate'
 import {
   clampPercent,
   formatBytes,
@@ -92,6 +93,7 @@ const panel = usePanelState()
 const toast = useToast()
 const processManagerLabel = '进程管理器'
 const windowActive = inject(desktopWindowActiveKey, computed(() => true))
+const readInventory = inject(pageInventoryKey, undefined)
 let controller: AbortController | undefined
 let refreshTimer: number | undefined
 let maintenanceController: AbortController | undefined
@@ -1109,7 +1111,7 @@ async function load(silent = false): Promise<void> {
       if (current.signal.aborted || controller !== current) return
       acceptSnapshot(partial, true)
     }
-    const complete = await api.overview.get(current.signal, onPartial)
+    const complete = await api.overview.get(current.signal, onPartial, readInventory)
     if (current.signal.aborted || controller !== current) return
     acceptSnapshot(complete, false)
   } catch (reason) {

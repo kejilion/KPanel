@@ -19,6 +19,20 @@ const runtime = { hostname: 'fast-host', os: 'Debian', uptimeSeconds: 60, collec
 afterEach(() => { vi.unstubAllGlobals(); resetApiSecurityState() })
 
 describe('independent overview reads', () => {
+  it('starts just one page-owned inventory read after the CPU sample and forwards cancellation', async () => {
+    const sample = deferred<Response>()
+    const fetch = vi.fn((url: string) => url.endsWith('/runtime') ? sample.promise : Promise.resolve(response({}, 503)))
+    vi.stubGlobal('fetch', fetch)
+    const controller = new AbortController()
+    const readInventory = vi.fn().mockRejectedValue(new Error('offline'))
+    const pending = api.overview.get(controller.signal, undefined, readInventory)
+    expect(readInventory).not.toHaveBeenCalled()
+    sample.resolve(response(runtime))
+    expect((await pending).hostname).toBe('fast-host')
+    expect(readInventory.mock.calls).toEqual([[controller.signal]])
+    expect(fetch.mock.calls.some(([url]) => url.endsWith('/apps'))).toBe(false)
+  })
+
   it('emits metrics before slow health/config/probes and preserves out-of-order state and metric identity', async () => {
     const config = deferred<Response>()
     const defense = deferred<Response>()
