@@ -4,6 +4,7 @@ import {
   failRouteNavigation,
   finishRouteNavigation,
   loadClassicRoute,
+  loadPanelShell,
   panelPages,
 } from '@/lib/navigation'
 import { resolveNavigationScroll } from '@/lib/navigationScroll'
@@ -49,7 +50,7 @@ export const router = createRouter({
     },
     {
       path: '/',
-      component: () => import('@/components/layout/AppShell.vue'),
+      component: loadPanelShell,
       children: [
         { path: '', redirect: '/overview' },
         ...panelPages.map(({ path, name, titleKey }) => ({

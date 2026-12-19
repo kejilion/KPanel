@@ -10,7 +10,7 @@ import { ApiError, api } from '@/lib/api'
 import { getPasskey, passkeyError, passkeysSupported } from '@/lib/passkeys'
 import { useI18n } from '@/i18n'
 import { localizeError } from '@/i18n/errors'
-import { prefetchClassicRoute } from '@/lib/navigation'
+import { allowRouteWarmup, loadPanelShell, prefetchClassicRoute } from '@/lib/navigation'
 import { useSession } from '@/stores/session'
 
 const route = useRoute()
@@ -60,12 +60,17 @@ const canSubmit = computed(() =>
   ),
 )
 
+// Only static modules. Authentication and navigation stay on the submit path.
+function preparePanel(): void {
+  if (!allowRouteWarmup()) return
+  void loadPanelShell().catch(() => undefined)
+  void prefetchClassicRoute(destinationPath.value)
+}
+
 async function submit(): Promise<void> {
   if (!canSubmit.value || busy.value) return
   error.value = ''
   loginPhase.value = 'authenticating'
-  // Warm the destination during sign-in, leaving an idle login page lightweight.
-  void prefetchClassicRoute(destinationPath.value)
 
   try {
     if (passkeyMode.value) {
@@ -185,7 +190,7 @@ onBeforeUnmount(() => passkeyController.abort())
     <div v-if="error" class="inline-alert inline-alert--danger" role="alert">{{ error }}</div>
     <div v-if="route.query.passkeyChanged === '1'" class="inline-alert inline-alert--info" role="status">{{ i18n.t('passkey.changed') }}</div>
 
-    <form class="form-stack" @submit.prevent="submit">
+    <form class="form-stack" @input.once="preparePanel()" @submit.prevent="submit">
       <label class="field">
         <span>{{ i18n.t('auth.username') }}</span>
         <input v-model.trim="form.username" autocomplete="username" :autofocus="!isTouchPrimary()" required />

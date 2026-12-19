@@ -48,6 +48,7 @@ import { useToast } from '@/stores/toast'
 import { useDesktopMode } from '@/stores/desktopMode'
 import { api } from '@/lib/api'
 import {
+  allowRouteWarmup,
   prefetchClassicRoute as prefetchNavigation,
   routeNavigationState,
 } from '@/lib/navigation'
@@ -282,10 +283,9 @@ onMounted(() => {
   agentTimer = window.setInterval(refreshAgent, 30_000)
   // Bound idle work to the classic overview's file manager. Importing the whole menu
   // also retained the terminal and every management workspace for the full session.
-  const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection
-  if (!connection?.saveData && !desktopActive.value && route.path === '/overview') {
+  if (!desktopActive.value && route.path === '/overview') {
     filesWarmup = window.setTimeout(() => {
-      if (!document.hidden && !desktopActive.value && route.path === '/overview' && !routeNavigationState.pending) {
+      if (allowRouteWarmup() && !document.hidden && !desktopActive.value && route.path === '/overview' && !routeNavigationState.pending) {
         void prefetchNavigation('/files')
       }
     }, 2_000)

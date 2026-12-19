@@ -52,6 +52,13 @@ const routeViewLoaders = {
 
 export type NavigationRoutePath = keyof typeof routeViewLoaders
 
+export const loadPanelShell = () => import('@/components/layout/AppShell.vue')
+
+export function allowRouteWarmup(): boolean {
+  const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection
+  return !connection?.saveData
+}
+
 const routeViews = createLazyModuleLoader<NavigationRoutePath, RouteViewModule>(routeViewLoaders)
 // The classic split workspace imports FilesView itself. Load its graph once, in parallel.
 // Desktop windows continue to use the standalone FilesView.

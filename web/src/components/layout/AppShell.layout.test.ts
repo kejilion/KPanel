@@ -75,8 +75,7 @@ describe('responsive application shell comfort', () => {
     for (const event of ['pointerenter', 'focus', 'touchstart.passive']) {
       expect(appShellSource).toContain(`@${event}="prefetchNavigation(item.to)"`)
     }
-    expect(appShellSource).toContain("!connection?.saveData && !desktopActive.value && route.path === '/overview'")
-    expect(appShellSource).toContain("!document.hidden && !desktopActive.value && route.path === '/overview' && !routeNavigationState.pending")
+    expect(appShellSource).toContain("allowRouteWarmup() && !document.hidden && !desktopActive.value && route.path === '/overview' && !routeNavigationState.pending")
     expect(appShellSource.match(/void prefetchNavigation\([^)]+\)/g)).toEqual(["void prefetchNavigation('/files')"])
   })
 

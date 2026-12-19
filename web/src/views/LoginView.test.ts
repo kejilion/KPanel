@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => {
     getPasskey: vi.fn(),
     refresh: vi.fn(),
     replace: vi.fn(),
+    allowWarmup: vi.fn(() => true),
+    shell: vi.fn(async () => ({})),
     prefetch: vi.fn(),
     clipboardWriteText: vi.fn(),
     route: { query: {} as Record<string, unknown> },
@@ -40,6 +42,8 @@ vi.mock('@/components/layout/AuthLayout.vue', () => ({
 }))
 
 vi.mock('@/lib/navigation', () => ({
+  allowRouteWarmup: mocks.allowWarmup,
+  loadPanelShell: mocks.shell,
   prefetchClassicRoute: mocks.prefetch,
 }))
 
@@ -65,6 +69,7 @@ interface LoginBindings {
   recoveryCommand: string
   busy: ComputedRef<boolean>
   submitLabel: ComputedRef<string>
+  preparePanel: () => void
   submit: () => Promise<void>
   retryConnection: () => Promise<void>
   toggleRecoveryHelp: () => void
@@ -145,6 +150,27 @@ describe('LoginView console transition', () => {
     expect(view.passkeyMode.value).toBe(false)
   })
 
+  it('prepares only static resources on input and leaves login usable if the shell fails to load', async () => {
+    mocks.route.query = { redirect: '/files?path=%2Fhome#folder' }
+    const view = setupView()
+    expect(mocks.shell).not.toHaveBeenCalled()
+    expect(mocks.prefetch).not.toHaveBeenCalled()
+    mocks.allowWarmup.mockReturnValueOnce(false)
+    view.preparePanel()
+    expect(mocks.shell).not.toHaveBeenCalled()
+    expect(mocks.prefetch).not.toHaveBeenCalled()
+    mocks.shell.mockRejectedValueOnce(new Error('offline'))
+    view.preparePanel()
+    expect(mocks.shell).toHaveBeenCalledTimes(1)
+    expect(mocks.prefetch).toHaveBeenCalledWith('/files')
+    expect(mocks.login).not.toHaveBeenCalled()
+    expect(mocks.replace).not.toHaveBeenCalled()
+    view.form.username = 'admin'
+    view.form.password = 'StrongPassword123'
+    await view.submit()
+    expect(mocks.replace).toHaveBeenCalledWith('/files?path=%2Fhome#folder')
+  })
+
   it('keeps visible progress until the destination route finishes loading', async () => {
     let finishNavigation: (() => void) | undefined
     mocks.replace.mockImplementation(() => new Promise<void>((resolve) => {
@@ -155,8 +181,9 @@ describe('LoginView console transition', () => {
     view.form.password = 'StrongPassword123'
 
     expect(mocks.prefetch).not.toHaveBeenCalled()
-    const submission = view.submit()
+    view.preparePanel()
     expect(mocks.prefetch).toHaveBeenCalledWith('/overview')
+    const submission = view.submit()
     await vi.waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/overview'))
 
     expect(view.loginPhase.value).toBe('entering')
