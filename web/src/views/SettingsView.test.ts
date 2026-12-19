@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => {
 	installAutomaticUpdate: vi.fn(),
 	getKPanelRelease: vi.fn(),
     startTOTPEnrollment: vi.fn(),
+    renderQR: vi.fn(),
     confirmTOTPEnrollment: vi.fn(),
     rotateRecoveryCodes: vi.fn(),
     disableTOTP: vi.fn(),
@@ -95,7 +96,7 @@ vi.mock('@/lib/api', () => ({
   resetApiSecurityState: mocks.resetApiSecurityState,
 }))
 
-vi.mock('qrcode', () => ({ default: { toDataURL: vi.fn().mockResolvedValue('data:image/png;base64,test') } }))
+vi.mock('qrcode', () => ({ default: { toDataURL: mocks.renderQR } }))
 
 vi.mock('@/stores/panel', () => ({
   usePanelState: () => ({
@@ -178,6 +179,11 @@ interface SettingsBindings {
   totpAction: Ref<'idle' | 'enroll' | 'verify' | 'recovery' | 'rotate' | 'disable'>
   recoveryCodes: Ref<string[]>
   startTOTPEnrollment: () => Promise<void>
+  resetTOTPFlow: () => void
+  totpEnrollment: Ref<{ secret: string } | undefined>
+  totpQRCode: Ref<string>
+  totpQRFailed: Ref<boolean>
+  renderTOTPQRCode: () => Promise<void>
   confirmTOTPEnrollment: () => Promise<void>
   finishTOTPFlow: () => Promise<void>
 	automaticUpdate: Ref<{
@@ -363,6 +369,7 @@ beforeEach(() => {
   mocks.startTOTPEnrollment.mockResolvedValue({
     id: 'enrollment-1', secret: 'JBSWY3DPEHPK3PXP', otpauthUri: 'otpauth://totp/KPanel:admin', expiresAt: '2026-08-01T00:10:00Z',
   })
+  mocks.renderQR.mockResolvedValue('data:image/png;base64,test')
   mocks.confirmTOTPEnrollment.mockResolvedValue({ recoveryCodes: ['AAAAA-BBBBB-CCCCC', 'DDDDD-EEEEE-FFFFF'] })
   mocks.sessionState.authenticated = true
   mocks.sessionState.user = { id: 'admin', username: 'admin' }
@@ -728,6 +735,42 @@ describe('SettingsView security entrance', () => {
 })
 
 describe('SettingsView two-factor authentication', () => {
+  it('allows manual entry and retries only local QR generation after failure', async () => {
+    const view = setupView()
+    mocks.renderQR.mockRejectedValueOnce(new Error('offline'))
+    view.totpAction.value = 'enroll'
+    view.totpForm.currentPassword = 'CurrentPassword123'
+    await view.startTOTPEnrollment()
+    await vi.dynamicImportSettled()
+    expect(view.totpAction.value).toBe('verify')
+    expect(view.totpForm.currentPassword).toBe('')
+    expect(view.totpQRFailed.value).toBe(true)
+    expect(view.totpEnrollment.value?.secret).toBeTruthy()
+    await view.renderTOTPQRCode()
+    expect(view.totpQRCode.value).toBe('data:image/png;base64,test')
+    expect(mocks.startTOTPEnrollment).toHaveBeenCalledOnce()
+    expect(mocks.confirmTOTPEnrollment).not.toHaveBeenCalled()
+  })
+
+  it.each(['enrollment', 'image'])('ignores a late %s after cancel', async stage => {
+    let finish!: (result: unknown) => void
+    const delayed = stage === 'enrollment' ? mocks.startTOTPEnrollment : mocks.renderQR
+    delayed.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const view = setupView()
+    view.totpAction.value = 'enroll'
+    view.totpForm.currentPassword = 'CurrentPassword123'
+    const pending = view.startTOTPEnrollment()
+    await vi.waitFor(() => expect(delayed).toHaveBeenCalled())
+    view.resetTOTPFlow()
+    finish(stage === 'enrollment' ? { id: 'cancelled' } : 'late')
+    await pending
+    await vi.dynamicImportSettled()
+    expect(view.totpAction.value).toBe('idle')
+    expect(view.totpEnrollment.value).toBeUndefined()
+    expect(view.totpQRCode.value).toBe('')
+    expect(view.totpForm.currentPassword).toBe('')
+  })
+
   it('requires the current password, verifies TOTP, and shows recovery codes before logout', async () => {
     const view = setupView()
     view.totpAction.value = 'enroll'
@@ -741,6 +784,8 @@ describe('SettingsView two-factor authentication', () => {
     await view.confirmTOTPEnrollment()
     expect(mocks.confirmTOTPEnrollment).toHaveBeenCalledWith('enrollment-1', '123456')
     expect(view.totpAction.value).toBe('recovery')
+    expect(view.totpEnrollment.value).toBeUndefined()
+    expect(view.totpQRCode.value).toBe('')
     expect(view.recoveryCodes.value).toEqual(['AAAAA-BBBBB-CCCCC', 'DDDDD-EEEEE-FFFFF'])
     expect(mocks.replace).not.toHaveBeenCalled()
 

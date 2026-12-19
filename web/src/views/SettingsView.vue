@@ -5,7 +5,6 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { phrase, usePhraseCatalog } from '@/i18n/phrase'
 
 usePhraseCatalog('SettingsView')
-import QRCode from 'qrcode'
 import {
   Check,
   Clock3,
@@ -240,6 +239,8 @@ const totpStatus = ref<TOTPStatus>()
 const totpStatusError = ref('')
 const totpEnrollment = ref<TOTPEnrollment>()
 const totpQRCode = ref('')
+const totpQRFailed = ref(false)
+let enrollmentAttempt = 0
 const totpBusy = ref(false)
 const totpAction = ref<'idle' | 'enroll' | 'verify' | 'recovery' | 'rotate' | 'disable'>('idle')
 const totpError = ref('')
@@ -776,6 +777,7 @@ async function copyText(value: string): Promise<void> {
 }
 
 function resetTOTPFlow(): void {
+  enrollmentAttempt++
   totpAction.value = 'idle'
   totpEnrollment.value = undefined
   totpQRCode.value = ''
@@ -786,22 +788,40 @@ function resetTOTPFlow(): void {
   totpForm.secondFactor = ''
 }
 
-async function startTOTPEnrollment(): Promise<void> {
-  if (!totpForm.currentPassword || totpBusy.value) return
-  totpBusy.value = true
-  totpError.value = ''
+async function renderTOTPQRCode(): Promise<void> {
+  const attempt = enrollmentAttempt
+  const active = () => attempt === enrollmentAttempt && !settingsReads.signal.aborted && totpAction.value === 'verify'
+  totpQRFailed.value = false
   try {
-    const enrollment = await api.settings.totp.startEnrollment(totpForm.currentPassword)
-    totpEnrollment.value = enrollment
-    totpQRCode.value = await QRCode.toDataURL(enrollment.otpauthUri, {
+    const { default: QRCode } = await import('qrcode')
+    if (!active() || !totpEnrollment.value) return
+    const image = await QRCode.toDataURL(totpEnrollment.value.otpauthUri, {
       width: 220,
       margin: 1,
       errorCorrectionLevel: 'M',
       color: { dark: '#09231d', light: '#ffffff' },
     })
+    if (active()) totpQRCode.value = image
+  } catch {
+    if (active()) totpQRFailed.value = true
+  }
+}
+
+async function startTOTPEnrollment(): Promise<void> {
+  if (!totpForm.currentPassword || totpBusy.value) return
+  const attempt = ++enrollmentAttempt
+  totpBusy.value = true
+  totpError.value = ''
+  try {
+    const enrollment = await api.settings.totp.startEnrollment(totpForm.currentPassword)
+    if (attempt !== enrollmentAttempt || settingsReads.signal.aborted) return
     totpForm.currentPassword = ''
+    totpEnrollment.value = enrollment
     totpAction.value = 'verify'
+    // Manual entry is available even if the optional QR module is offline.
+    void renderTOTPQRCode()
   } catch (reason) {
+    if (attempt !== enrollmentAttempt || settingsReads.signal.aborted) return
     totpError.value = reason instanceof ApiError ? reason.message : '无法开始两步验证配置。'
   } finally {
     totpBusy.value = false
@@ -814,6 +834,8 @@ async function confirmTOTPEnrollment(): Promise<void> {
   totpError.value = ''
   try {
     const result = await api.settings.totp.confirmEnrollment(totpEnrollment.value.id, totpForm.code)
+    totpEnrollment.value = undefined
+    totpQRCode.value = ''
     recoveryCodes.value = result.recoveryCodes
     totpStatus.value = { enabled: true, enabledAt: new Date().toISOString(), recoveryCodesRemaining: result.recoveryCodes.length }
     totpAction.value = 'recovery'
@@ -1210,7 +1232,11 @@ onBeforeUnmount(() => settingsReads.abort())
 
       <form v-else-if="totpAction === 'verify' && totpEnrollment" class="totp-panel" @submit.prevent="confirmTOTPEnrollment">
         <div class="totp-enrollment">
-          <img :src="totpQRCode" width="190" height="190" alt="TOTP 配置二维码" />
+          <img v-if="totpQRCode" :src="totpQRCode" width="190" height="190" alt="TOTP 配置二维码" />
+          <button v-else-if="totpQRFailed" class="button button--secondary" type="button" @click="renderTOTPQRCode">
+            <RefreshCw :size="16" />{{ i18n.t('common.retry') }}
+          </button>
+          <span v-else role="status">{{ i18n.t('common.loading') }}</span>
           <div class="form-stack">
             <p>使用 Microsoft Authenticator、Google Authenticator、1Password 等应用扫描二维码。</p>
             <label class="field">
