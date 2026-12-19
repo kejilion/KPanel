@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 
@@ -495,15 +495,54 @@ test('readAcceptanceHistory treats an untagged target as newest and never loosen
     ['v1.16.0', 'v1.15.1', 'v1.15.0']);
 });
 
-test('readAcceptanceHistory reads release times from repository tags', () => {
-  const { directory, path } = rollbackPatchFixture();
-  const git = (args, date) => execFileSync('git', ['-C', directory, '-c', 'commit.gpgSign=false', '-c', 'tag.gpgSign=false', ...args], {
+function initReleaseRepo(directory) {
+  const git = (args, date = '2026-09-12T09:00:00+08:00') => execFileSync('git', [
+    '-C', directory, '-c', 'commit.gpgSign=false', '-c', 'tag.gpgSign=false', ...args,
+  ], {
     encoding: 'utf8',
-    env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date,
+    env: { ...gitEnvironment(directory), GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date,
       GIT_AUTHOR_NAME: 'KPanel Test', GIT_AUTHOR_EMAIL: 'kpanel-test@example.invalid',
       GIT_COMMITTER_NAME: 'KPanel Test', GIT_COMMITTER_EMAIL: 'kpanel-test@example.invalid' },
   });
-  git(['init', '--quiet'], '2026-09-12T09:00:00+08:00');
+  git(['init', '--quiet']);
+  return git;
+}
+
+test('report batches merged tags and reads UTF-8, missing and malformed records at the selected commit', (t) => {
+  const directory = mkdtempSync(resolve(tmpdir(), 'kpanel-metrics-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const git = initReleaseRepo(directory);
+  const report = (ref) => JSON.parse(execFileSync(process.execPath, [
+    resolve(import.meta.dirname, '../report-release-metrics.mjs'), '--repo', directory, '--ref', ref, '--format', 'json',
+  ], { encoding: 'utf8', stdio: 'pipe' }));
+  mkdirSync(resolve(directory, 'docs'));
+  const record = resolve(directory, 'docs/release-v1.0.0-acceptance.md');
+  writeFileSync(record, acceptanceDocument('v1.0.0', []));
+  git(['add', '.']);
+  git(['commit', '-qm', '验收记录']);
+  const base = git(['rev-parse', 'HEAD']).trim();
+  assert.deepEqual(report(base).releases, []);
+  git(['tag', 'v1.0.0-rc.1']);
+  git(['tag', '-a', 'v1.0.0', '-m', 'stable'], '2026-09-12T10:00:00+08:00');
+  const malformed = resolve(directory, 'docs/release-v1.1.0-acceptance.md');
+  mkdirSync(malformed);
+  writeFileSync(resolve(malformed, 'nested'), 'not a record');
+  writeFileSync(record, '');
+  git(['add', '.']);
+  git(['commit', '-qm', 'later changes']);
+  git(['tag', 'v1.1.0']);
+
+  const { releases, preview } = report(base);
+  assert.deepEqual(releases.map(({ tag, commit }) => [tag, commit]), [['v1.0.0', base]]);
+  assert.equal(releases[0].acceptance.metrics.processIncidentCount, 0);
+  assert.deepEqual(preview.releases.map(({ tag, commit, acceptance }) => [tag, commit, acceptance.exists]),
+    [['v1.0.0-rc.1', base, false]]);
+  assert.throws(() => report('HEAD'), /Invalid acceptance blob for v1\.1\.0/);
+});
+
+test('readAcceptanceHistory reads release times from repository tags', () => {
+  const { directory, path } = rollbackPatchFixture();
+  const git = initReleaseRepo(directory);
   git(['add', '.'], '2026-09-12T09:00:00+08:00');
   git(['commit', '--quiet', '-m', 'records'], '2026-09-12T09:00:00+08:00');
   git(['tag', '-a', 'v1.15.0', '-m', 'v1.15.0'], '2026-09-12T10:00:00+08:00');
