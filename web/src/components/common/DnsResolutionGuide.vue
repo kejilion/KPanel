@@ -91,7 +91,7 @@ async function copy(value: string): Promise<void> {
         <svg v-if="provider.icon" viewBox="0 0 24 24" aria-hidden="true">
           <path :d="provider.icon.path" :style="{ fill: `#${provider.icon.hex}` }" />
         </svg>
-        <i v-else aria-hidden="true">{{ provider.fallback }}</i>
+        <i v-else aria-hidden="true">{{ phrase(provider.fallback || '') }}</i>
         {{ phrase(provider.name) }}
         <ExternalLink :size="11" />
       </a>
