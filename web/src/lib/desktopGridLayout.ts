@@ -7,10 +7,8 @@
  */
 
 import {
-  clampDesktopIconPosition,
   desktopIconGrid,
   desktopIconGridSlotForPosition,
-  desktopIconPositionForGridSlot,
   desktopIconPositionToPixels,
   desktopIconPixelsToPosition,
   DEFAULT_DESKTOP_ICON_METRICS,
@@ -200,26 +198,30 @@ function firstFreeSlot(
     }
     return best
   }
-  const candidates: DesktopIconGridSlot[] = []
-  const pageCount = Math.ceil(MAX_DESKTOP_ICON_POSITIONS / grid.pageCapacity)
-  for (let page = 0; page < pageCount; page += 1) {
-    for (let column = 0; column <= grid.columns - item.columns; column += 1) {
-      for (let row = 0; row <= grid.rows - item.rows; row += 1) {
-        candidates.push({ column, row: page * grid.rows + row })
-      }
+  const columns = grid.columns - item.columns + 1
+  const rows = grid.rows - item.rows + 1
+  if (columns <= 0 || rows <= 0) return
+  const perPage = columns * rows
+  const count = Math.ceil(MAX_DESKTOP_ICON_POSITIONS / grid.pageCapacity) * perPage
+  const start = after + 1 < count ? after + 1 : 0
+  let nearest: DesktopIconGridSlot | undefined
+  let distance = Infinity
+  for (let i = 0; i < count; i++) {
+    const index = (start + i) % count
+    const slot = {
+      column: Math.floor(index / rows) % columns,
+      row: Math.floor(index / perPage) * grid.rows + index % rows,
     }
+    const score = requested ? Math.abs(slot.column - requested.column) + Math.abs(slot.row - requested.row) : 0
+    if (score > distance) continue
+    if (score === distance && nearest && (slot.column > nearest.column
+      || (slot.column === nearest.column && slot.row >= nearest.row))) continue
+    if (!canPlace(item, slot, grid, occupied)) continue
+    if (!score) return slot
+    nearest = slot
+    distance = score
   }
-  if (requested) {
-    candidates.sort((left, right) => (
-      Math.abs(left.column - requested.column) + Math.abs(left.row - requested.row)
-      - Math.abs(right.column - requested.column) - Math.abs(right.row - requested.row)
-      || left.column - right.column
-      || left.row - right.row
-    ))
-  }
-  const fits = (candidate: DesktopIconGridSlot) => canPlace(item, candidate, grid, occupied)
-  return candidates.find((candidate, index) => index > after && fits(candidate))
-    ?? (after >= 0 ? candidates.find(fits) : undefined)
+  return nearest
 }
 
 /** Find an unoccupied cell near a drop without moving any existing entry. */
@@ -245,17 +247,6 @@ function placementAt(
     ...(item.pixelSize ? { pixelSize: item.pixelSize } : {}) }
 }
 
-function contentHeight(placements: readonly DesktopGridPlacement[], items: Map<string, DesktopGridItem & { columns: number; rows: number }>, grid: DesktopIconGrid): number {
-  return Math.max(
-    grid.bounds.height,
-    ...placements.map((placement) => {
-      const item = items.get(placement.key)
-      if (!item) return 0
-      return rectForSlot(item, slotForPosition(placement.position, item, grid), grid).top + footprint(item, grid).height
-    }),
-  )
-}
-
 /**
  * Derive a mixed layout while preserving saved anchors and avoiding widget
  * rectangles. Missing items are allocated to the first available column-major
@@ -275,51 +266,54 @@ export function deriveDesktopGridLayout(
   const groupKeys = new Set(normalizedItems.filter(item => item.key.startsWith('group:')).map(item => item.key))
   let iconBudget = Math.max(0, MAX_DESKTOP_ICON_POSITIONS - groupKeys.size)
   const supportedItems = normalizedItems.filter(item => groupKeys.has(item.key) || iconBudget-- > 0)
-  const supportedKeys = new Set(supportedItems.map(item => item.key))
-  const byKey = new Map(supportedItems.map((item) => [item.key, item]))
   const savedByKey = new Map(savedPlacements.map((placement) => [placement.key, placement]))
   const placements: DesktopGridPlacement[] = []
   const pending: Array<DesktopGridItem & { columns: number; rows: number }> = []
   const occupied: DesktopGridRect[] = []
 
-  for (const item of supportedItems) {
-    const saved = savedByKey.get(item.key)
-    if (!saved) {
-      pending.push(item)
-      continue
-    }
-    const slot = slotForPosition(saved.position, item, grid)
-    if (!canPlace(item, slot, grid, occupied)) {
-      pending.push(item)
-      continue
-    }
+  let lastIcon = -1
+  let contentHeight = grid.bounds.height
+  const place = (item: typeof supportedItems[number], slot: DesktopIconGridSlot) => {
     const placement = placementAt(item, slot, grid)
     placements.push(placement)
-    occupied.push(rectForSlot(item, slot, grid))
+    const rect = rectForSlot(item, slot, grid)
+    occupied.push(rect)
+    // Pixel-sized groups must measure their persisted anchor, including fractional round trips.
+    const top = item.pixelSize ? rectForSlot(item, slotForPosition(placement.position, item, grid), grid).top : rect.top
+    contentHeight = Math.max(contentHeight, top + rect.height)
+    const { column, row } = item.pixelSize ? desktopIconGridSlotForPosition(placement.position, bounds, metrics) : slot
+    const index = Math.floor(row / grid.rows) * grid.pageCapacity + column * grid.rows + row % grid.rows
+    if (!item.key.startsWith('widget:')) lastIcon = Math.max(lastIcon, index)
+    return index
   }
 
+  for (const item of supportedItems) {
+    const saved = savedByKey.get(item.key)
+    const slot = saved && slotForPosition(saved.position, item, grid)
+    if (slot && canPlace(item, slot, grid, occupied)) place(item, slot)
+    else pending.push(item)
+  }
+
+  // Occupied rectangles never move during this pass. Only regular icons share a scan cursor.
+  let filledThrough = -1
   const unplaced: typeof pending = []
   for (const item of pending) {
-    const defaultSlot = !compact && item.defaultSlot
-      ? clampSlot(item.defaultSlot, item, grid)
-      : undefined
-    const after = item.append ? placements.reduce((last, placement) => {
-      if (placement.key.startsWith('widget:')) return last
-      const { column, row } = desktopIconGridSlotForPosition(placement.position, bounds, metrics)
-      const page = Math.floor(row / grid.rows)
-      return Math.max(last, page * grid.pageCapacity + column * grid.rows + row % grid.rows)
-    }, -1) : -1
-    const slot = (defaultSlot && canPlace(item, defaultSlot, grid, occupied))
-      ? defaultSlot
-      : firstFreeSlot(item, grid, occupied, item.key.startsWith('group:') && savedByKey.has(item.key)
-        ? slotForPosition(savedByKey.get(item.key)!.position, item, grid) : undefined, after)
+    const preferred = !compact && item.defaultSlot && clampSlot(item.defaultSlot, item, grid)
+    if (preferred && canPlace(item, preferred, grid, occupied)) {
+      place(item, preferred)
+      continue
+    }
+    const group = item.key.startsWith('group:')
+    const saved = group && savedByKey.get(item.key)
+    const regular = !group && !item.pixelSize && !item.append && item.columns === 1 && item.rows === 1
+    const after = item.append ? lastIcon : regular ? filledThrough : -1
+    const slot = firstFreeSlot(item, grid, occupied, saved ? slotForPosition(saved.position, item, grid) : undefined, after)
     if (!slot) {
       unplaced.push(item)
       continue
     }
-    const placement = placementAt(item, slot, grid)
-    placements.push(placement)
-    occupied.push(rectForSlot(item, slot, grid))
+    const index = place(item, slot)
+    if (regular) filledThrough = index
   }
 
   const order = new Map(supportedItems.map((item, index) => [item.key, index]))
@@ -328,10 +322,10 @@ export function deriveDesktopGridLayout(
     placements,
     overflowKeys: [
       ...unplaced.map((item) => item.key),
-      ...normalizedItems.filter(item => !supportedKeys.has(item.key)).map((item) => item.key),
+      ...normalizedItems.filter(item => !order.has(item.key)).map((item) => item.key),
     ],
     grid,
-    contentHeight: contentHeight(placements, byKey, grid),
+    contentHeight,
   }
 }
 
@@ -558,20 +552,8 @@ export function moveDesktopGridItemByKeyboard(
   )
 }
 
-export function desktopGridPositionForSlot(
-  slot: DesktopIconGridSlot,
-  bounds: DesktopIconBounds,
-  metrics: DesktopIconMetrics = DEFAULT_DESKTOP_ICON_METRICS,
-): DesktopIconPosition {
-  return desktopIconPositionForGridSlot(slot, bounds, metrics)
-}
-
-export function desktopGridSlotForPosition(
-  position: DesktopIconPosition,
-  bounds: DesktopIconBounds,
-  metrics: DesktopIconMetrics = DEFAULT_DESKTOP_ICON_METRICS,
-): DesktopIconGridSlot {
-  return desktopIconGridSlotForPosition(position, bounds, metrics)
-}
-
-export { clampDesktopIconPosition }
+export {
+  clampDesktopIconPosition,
+  desktopIconPositionForGridSlot as desktopGridPositionForSlot,
+  desktopIconGridSlotForPosition as desktopGridSlotForPosition,
+} from '@/lib/desktopIconLayout'

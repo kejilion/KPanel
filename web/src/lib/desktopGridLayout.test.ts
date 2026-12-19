@@ -58,6 +58,21 @@ describe('desktop mixed grid layout', () => {
     assertNoOverlap(layout.placements, area)
   })
 
+  it('keeps gaps available to regular icons and wraps appends after the last page', () => {
+    const area = { width: 185, height: 196 }
+    const position = (column: number, row: number) => desktopIconPositionForGridSlot({ column, row }, area)
+    const layout = deriveDesktopGridLayout([
+      { key: 'icon:saved' },
+      { key: 'icon:first' },
+      { key: 'icon:paste', append: true },
+      { key: 'icon:preferred', defaultSlot: { column: 1, row: 1 } },
+      { key: 'icon:second' },
+    ], [{ key: 'icon:saved', position: position(1, 255) }], area, false)
+    expect(layout.placements.map(item => item.position)).toEqual([
+      position(1, 255), position(0, 0), position(0, 1), position(1, 1), position(1, 0),
+    ])
+  })
+
   it('places variable-size widgets in the same collision-free grid as icons', () => {
     const layout = deriveDesktopGridLayout(items, [], bounds, false)
     expect(layout.placements).toHaveLength(4)
