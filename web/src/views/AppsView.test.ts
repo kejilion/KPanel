@@ -138,7 +138,7 @@ interface AppsBindings {
   lifecycle: (action: 'start' | 'stop' | 'restart') => Promise<void>
   checkUpdate: () => Promise<void>
   confirmMutation: () => Promise<void>
-  refreshJob: (id: string) => Promise<void>
+  jobPolling: ReturnType<typeof import('@/composables/useJobPolling').useJobPolling>
   startJobPolling: (job: AppInstallJob) => void
   syncJobPollingForWindow: (active: boolean) => void
   revealInstalledApp: (appID: string) => Promise<void>
@@ -1084,7 +1084,7 @@ describe('AppsView script management', () => {
     window.localStorage.setItem('kpanel:active-app-job', job.id)
     mocks.job.mockRejectedValueOnce(new ApiError('Panel restarting', 503, 'request_failed'))
 
-    await view.refreshJob(job.id)
+    await view.jobPolling.refresh(job.id)
 
     expect(view.activeJob.value).toEqual(job)
     expect(window.localStorage.getItem('kpanel:active-app-job')).toBe(job.id)
@@ -1134,7 +1134,7 @@ describe('AppsView script management', () => {
     window.localStorage.setItem('kpanel:active-app-job', job.id)
     mocks.job.mockRejectedValueOnce(new ApiError('job not found', 404, 'not_found'))
 
-    await view.refreshJob(job.id)
+    await view.jobPolling.refresh(job.id)
 
     expect(view.activeJob.value).toBeUndefined()
     expect(window.localStorage.getItem('kpanel:active-app-job')).toBeNull()
@@ -1243,7 +1243,7 @@ describe('AppsView script management', () => {
     view.activeJob.value = runningTerminalJob
     view.jobDetailsOpen.value = true
 
-    await view.refreshJob(runningTerminalJob.id)
+    await view.jobPolling.refresh(runningTerminalJob.id)
 
     expect(view.activeJob.value?.status).toBe('failed')
     expect(view.jobDetailsOpen.value).toBe(true)
@@ -1467,13 +1467,25 @@ describe('AppsView parallel shells', () => {
   const job = (index: number): AppInstallJob => ({ id: String(index).repeat(32), appId: 'builtin-' + index, appName: 'App ' + index,
     action: 'manage', interactive: true, inputOpen: true, status: 'running', stage: 'interactive', progress: 5, logs: [], createdAt: '' })
 
+  it('refreshes the catalog once when the selected and background shells finish together', async () => {
+    const view = setupView(ref(false))
+    const a = job(1), b = job(2)
+    view.startJobPolling(a)
+    view.startJobPolling(b)
+    mocks.job.mockImplementation(async id => ({ ...(id === a.id ? a : b), status: 'succeeded' }))
+    await view.jobPolling.refresh(b.id)
+    expect(view.runningJobs.value).toHaveLength(0)
+    expect(view.jobPolling.id).toBe('')
+    expect(mocks.inventory).toHaveBeenCalledOnce()
+  })
+
   it('keeps all tabs stable while polling and refreshes background completion', async () => {
     const view = setupView(ref(false))
     const a = job(1), b = job(2)
     view.startJobPolling(a)
     view.startJobPolling(b)
     mocks.job.mockImplementation(async id => id === a.id ? { ...a, status: 'failed' } : b)
-    await view.refreshJob(b.id)
+    await view.jobPolling.refresh(b.id)
     expect(view.applicationJobs.value.map(item => item.id)).toEqual([a.id, b.id])
     expect(view.runningJobs.value.map(item => item.id)).toEqual([b.id])
     expect(view.applicationJobs.value[0]?.status).toBe('failed')
@@ -1507,7 +1519,7 @@ describe('AppsView parallel shells', () => {
     view.startJobPolling(a)
     view.startJobPolling(b)
     mocks.job.mockImplementation(async id => { if (id === a.id) throw new ApiError('gone', 404); return b })
-    await view.refreshJob(b.id)
+    await view.jobPolling.refresh(b.id)
     expect(view.runningJobs.value.map(item => item.id)).toEqual([b.id])
     expect(view.activeJob.value?.id).toBe(b.id)
   })

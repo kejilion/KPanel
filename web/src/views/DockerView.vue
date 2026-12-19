@@ -49,6 +49,7 @@ import DockerUsageMeter from '@/components/docker/DockerUsageMeter.vue'
 import ImageUpdateBadge from '@/components/docker/ImageUpdateBadge.vue'
 import { localizeError } from '@/i18n/errors'
 import { ApiError, api } from '@/lib/api'
+import { useJobPolling } from '@/composables/useJobPolling'
 import { closeTerminalForOwner, terminalCleanupOwner } from '@/lib/terminalClose'
 import { useDockerImageUpdates } from '@/lib/dockerImageUpdate'
 import {
@@ -294,13 +295,7 @@ let logController: AbortController | undefined
 let statsController: AbortController | undefined
 let statsTimer: number | undefined
 let statsPollGeneration = 0
-let jobTimer: number | undefined
-let jobController: AbortController | undefined
-let jobPollGeneration = 0
-let pollingJobID = ''
 const activeDockerJobKey = 'kpanel.active-docker-job'
-const activeJobPollDelay = 1_500
-const backgroundJobPollDelay = 15_000
 const statsPollDelay = 3_000
 
 const tabs = computed(() => [
@@ -1003,101 +998,52 @@ async function loadPublicIPv4(): Promise<void> {
   }
 }
 
-function stopJobPolling(): void {
-  jobPollGeneration += 1
-  pollingJobID = ''
-  if (jobTimer) window.clearTimeout(jobTimer)
-  jobTimer = undefined
-  jobController?.abort()
-  jobController = undefined
-}
+const jobPolling = useJobPolling({
+  windowActive,
+  activeDelay: 1_500,
+  storageKey: activeDockerJobKey,
+  read: readJob,
+  missing() {
+    activeJob.value = undefined
+  },
+})
 
-function scheduleJobPoll(id: string, generation: number, delay: number): void {
-  if (generation !== jobPollGeneration || pollingJobID !== id) return
-  if (jobTimer) window.clearTimeout(jobTimer)
-  jobTimer = window.setTimeout(() => {
-    jobTimer = undefined
-    void refreshJob(id, generation)
-  }, delay)
-}
-
-async function refreshJob(id: string, generation = jobPollGeneration): Promise<void> {
-  if (jobController) return
-  const requestController = new AbortController()
-  jobController = requestController
-  try {
-    const job = await api.docker.job(id, requestController.signal)
-    if (generation !== jobPollGeneration || jobController !== requestController) return
-    activeJob.value = job
-    if (job.status === 'queued' || job.status === 'running') return
-    stopJobPolling()
-    window.localStorage.removeItem(activeDockerJobKey)
-    if (job.status === 'succeeded') {
-      toast.success(
-        'Docker 后台任务完成',
-        job.resultPath ? `结果：${job.resultPath}` : job.message || job.target || '资源状态已更新。',
-      )
-      await Promise.all([load(true), loadBackups(), loadEnvironment()])
-    } else {
-      toast.danger('Docker 后台任务失败', job.message || '请刷新资源后重试。')
-    }
-  } catch (reason) {
-    if (reason instanceof DOMException && reason.name === 'AbortError') return
-    if (generation !== jobPollGeneration || jobController !== requestController) return
-    if (reason instanceof ApiError && reason.status === 404) {
-      stopJobPolling()
-      activeJob.value = undefined
-      window.localStorage.removeItem(activeDockerJobKey)
-    }
-  } finally {
-    if (jobController === requestController) jobController = undefined
-    if (
-      generation === jobPollGeneration &&
-      pollingJobID === id
-    ) {
-      scheduleJobPoll(
-        id,
-        generation,
-        windowActive.value ? activeJobPollDelay : backgroundJobPollDelay,
-      )
-    }
+async function readJob(id: string, signal: AbortSignal): Promise<void> {
+  const job = await api.docker.job(id, signal)
+  if (signal.aborted) return
+  activeJob.value = job
+  if (job.status === 'queued' || job.status === 'running') return
+  jobPolling.stop()
+  jobPolling.forget(id)
+  if (job.status === 'succeeded') {
+    toast.success(
+      'Docker 后台任务完成',
+      job.resultPath ? `结果：${job.resultPath}` : job.message || job.target || '资源状态已更新。',
+    )
+    await Promise.all([load(true), loadBackups(), loadEnvironment()])
+  } else {
+    toast.danger('Docker 后台任务失败', job.message || '请刷新资源后重试。')
   }
-}
-
-function beginJobPolling(id: string, immediate = windowActive.value): void {
-  stopJobPolling()
-  window.localStorage.setItem(activeDockerJobKey, id)
-  pollingJobID = id
-  const generation = jobPollGeneration
-  if (immediate) void refreshJob(id, generation)
-  else scheduleJobPoll(id, generation, backgroundJobPollDelay)
 }
 
 function startJobPolling(job: DockerMaintenanceJob, immediate = windowActive.value): void {
   activeJob.value = job
-  beginJobPolling(job.id, immediate)
+  jobPolling.start(job.id, immediate)
 }
 
 async function restoreBackgroundJob(): Promise<void> {
-  const saved = window.localStorage.getItem(activeDockerJobKey)
-  if (saved) {
-    try {
-      const job = await api.docker.job(saved)
-      activeJob.value = job
-      if (job.status === 'queued' || job.status === 'running') startJobPolling(job)
-      else window.localStorage.removeItem(activeDockerJobKey)
-      return
-    } catch (reason) {
-      if (reason instanceof ApiError && reason.status === 404) {
-        window.localStorage.removeItem(activeDockerJobKey)
-      } else {
-        beginJobPolling(saved)
-        return
-      }
-    }
+  const signal = jobPolling.restoreSignal
+  const job = await jobPolling.restore(api.docker.job)
+  if (signal.aborted) return
+  if (job) {
+    activeJob.value = job
+    if (job.status === 'queued' || job.status === 'running') startJobPolling(job)
+    else jobPolling.forget(job.id)
+    return
   }
   try {
-    const jobs = await api.docker.jobs()
+    const jobs = await api.docker.jobs(signal)
+    if (signal.aborted) return
     const running = jobs.items.find((job) => job.status === 'queued' || job.status === 'running')
     if (running) startJobPolling(running)
   } catch {
@@ -1830,9 +1776,9 @@ watch(windowActive, (active) => {
   const job = activeJob.value
   const jobID = job && (job.status === 'queued' || job.status === 'running')
     ? job.id
-    : pollingJobID
+    : jobPolling.id
   if (jobID) {
-    beginJobPolling(jobID, active)
+    jobPolling.start(jobID, active)
   }
 
   if (!active) {
@@ -1859,7 +1805,6 @@ onBeforeUnmount(() => {
   batchController?.abort()
   stopStatsPolling()
   stopMonitorInventoryRefresh()
-  stopJobPolling()
 })
 </script>
 

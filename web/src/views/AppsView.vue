@@ -47,6 +47,7 @@ import SiteDeleteDialog from '@/components/sites/SiteDeleteDialog.vue'
 import KPanelUpdateDialog from '@/components/update/KPanelUpdateDialog.vue'
 import { useKPanelRelease } from '@/composables/useKPanelRelease'
 import { ApiError, api } from '@/lib/api'
+import { useJobPolling } from '@/composables/useJobPolling'
 import { appAccessURL, matchingAppProxySites } from '@/lib/appAccess'
 import { desktopWindowActiveKey } from '@/lib/desktopRouteKeys'
 import {
@@ -100,7 +101,6 @@ const operation = ref('')
 const confirmAction = ref<ConfirmAction>()
 const activeJob = ref<AppInstallJob>()
 const applicationJobs = ref<AppInstallJob[]>([])
-let jobsDisposed = false
 let jobListController: AbortController | undefined
 const runningJobs = computed(() => applicationJobs.value.filter(isActiveJob))
 const jobDetailsOpen = ref(false)
@@ -142,10 +142,6 @@ function hasImageUpdate(item: AppMarketItem): boolean {
     && imageUpdateEntries.value[item.runtime.containerId]?.status === 'available')
 }
 let controller: AbortController | undefined
-let jobController: AbortController | undefined
-let jobTimer: number | undefined
-let jobPollGeneration = 0
-let pollingJobID = ''
 let installPortController: AbortController | undefined
 let installPortTimer: number | undefined
 let recentInstalledTimer: number | undefined
@@ -153,8 +149,6 @@ const {
   kpanelRelease, kpanelReleaseLoading, kpanelReleaseError, requestKPanelRelease, stopKPanelReleaseRequest,
 } = useKPanelRelease()
 const activeJobStorageKey = 'kpanel:active-app-job'
-const activeJobPollDelay = 2_000
-const backgroundJobPollDelay = 15_000
 const millisecondsPerDay = 86_400_000
 const newAppWindowDays = 60
 
@@ -586,7 +580,7 @@ async function clearAppIntent(): Promise<void> {
 }
 
 async function consumeRouteIntent(): Promise<void> {
-  if (jobsDisposed) return
+  if (jobPolling.disposed) return
   const appIntent = routeQueryValue(route.query.app)
   const actionIntent = routeQueryValue(route.query.action)
   if (
@@ -648,150 +642,95 @@ function refreshAfterSelfUpdate(job: AppInstallJob): boolean {
   return true
 }
 
-function stopJobPolling(): void {
-  jobPollGeneration += 1
-  pollingJobID = ''
-  if (jobTimer) window.clearTimeout(jobTimer)
-  jobTimer = undefined
-  jobController?.abort()
-  jobController = undefined
-}
+const jobPolling = useJobPolling({
+  windowActive,
+  activeDelay: 2_000,
+  storageKey: activeJobStorageKey,
+  read: readJob,
+  missing(id) {
+    activeJob.value = undefined
+    applicationJobs.value = applicationJobs.value.filter((item) => item.id !== id)
+    const next = runningJobs.value[0]
+    if (next) startJobPolling(next)
+  },
+})
 
-function scheduleJobPoll(id: string, generation: number, delay: number): void {
-  if (generation !== jobPollGeneration || pollingJobID !== id) return
-  if (jobTimer) window.clearTimeout(jobTimer)
-  jobTimer = window.setTimeout(() => {
-    jobTimer = undefined
-    void refreshJob(id, generation)
-  }, delay)
-}
-
-async function refreshJob(id: string, generation = jobPollGeneration): Promise<void> {
-  if (jobController) return
-  const requestController = new AbortController()
-  jobController = requestController
-  try {
-    const job = await api.apps.job(id, requestController.signal)
-    if (generation !== jobPollGeneration || jobController !== requestController) return
-    // A single bounded scheduler refreshes all known live jobs. Terminal output
-    // is still read only by the selected/visible terminal component.
-    const others = runningJobs.value.filter((item) => item.id !== id).slice(0, 4)
-    const updates = await Promise.allSettled(others.map((item) => api.apps.job(item.id, requestController.signal)))
-    if (generation !== jobPollGeneration || jobController !== requestController) return
-    let completedAnotherJob = false
-    for (const [index, update] of updates.entries()) {
-      if (update.status !== 'fulfilled') {
-        if (update.reason instanceof ApiError && update.reason.status === 404) {
-          applicationJobs.value = applicationJobs.value.filter((item) => item.id !== others[index]?.id)
-          completedAnotherJob = true
-        }
-        continue
+async function readJob(id: string, signal: AbortSignal): Promise<void> {
+  const job = await api.apps.job(id, signal)
+  if (signal.aborted) return
+  // A single bounded scheduler refreshes all known live jobs. Terminal output
+  // is still read only by the selected/visible terminal component.
+  const others = runningJobs.value.filter((item) => item.id !== id).slice(0, 4)
+  const updates = await Promise.allSettled(others.map((item) => api.apps.job(item.id, signal)))
+  if (signal.aborted) return
+  let completedAnotherJob = false
+  for (const [index, update] of updates.entries()) {
+    if (update.status !== 'fulfilled') {
+      if (update.reason instanceof ApiError && update.reason.status === 404) {
+        applicationJobs.value = applicationJobs.value.filter((item) => item.id !== others[index]?.id)
+        completedAnotherJob = true
       }
-      rememberApplicationJob(update.value)
-      if (isActiveJob(others[index]) && !isActiveJob(update.value)) completedAnotherJob = true
+      continue
     }
-    rememberApplicationJob(job)
-    const previousStatus = activeJob.value?.status
-    activeJob.value = job
-    if (completedAnotherJob) await load(true)
-    if (isActiveJob(job)) return
-    if (!runningJobs.value.length) stopJobPolling()
-    window.localStorage.removeItem(activeJobStorageKey)
-    if (previousStatus === 'queued' || previousStatus === 'running') {
-      if (job.status === 'succeeded') {
-        toast.success(`后台${jobActionLabel(job.action)}完成`, `${job.appName} 已完成状态核对。`)
-        if (job.action === 'uninstall' && selectedID.value === job.appId) selectedID.value = ''
-        if (refreshAfterSelfUpdate(job)) return
-        await load(true)
-        if (job.action === 'install') await revealInstalledApp(job.appId)
-      } else if (job.status === 'cancelled') {
-        toast.success('交互任务已结束', `${job.appName} 已释放应用管理锁，状态已重新读取。`)
-        await load(true)
-      } else {
-        toast.danger(`后台${jobActionLabel(job.action)}失败`, job.message || '请查看任务日志后重试。')
-      }
-    }
-    if (job.status === 'cancelled' && closeAfterCancelID === job.id) {
-      closeAfterCancelID = ''
-      dismissJob()
-    }
-  } catch (reason) {
-    if (reason instanceof DOMException && reason.name === 'AbortError') return
-    if (generation !== jobPollGeneration || jobController !== requestController) return
-    if (reason instanceof ApiError && reason.status === 404) {
-      stopJobPolling()
-      activeJob.value = undefined
-      applicationJobs.value = applicationJobs.value.filter((item) => item.id !== id)
-      window.localStorage.removeItem(activeJobStorageKey)
-      const next = runningJobs.value[0]
-      if (next) startJobPolling(next)
-    }
-  } finally {
-    if (jobController === requestController) jobController = undefined
-    if (
-      generation === jobPollGeneration &&
-      pollingJobID === id
-    ) {
-      scheduleJobPoll(
-        id,
-        generation,
-        windowActive.value ? activeJobPollDelay : backgroundJobPollDelay,
-      )
+    rememberApplicationJob(update.value)
+    if (isActiveJob(others[index]) && !isActiveJob(update.value)) completedAnotherJob = true
+  }
+  rememberApplicationJob(job)
+  const wasActive = isActiveJob(activeJob.value)
+  activeJob.value = job
+  const reloadSelected = wasActive && (job.status === 'succeeded' || job.status === 'cancelled')
+  if (completedAnotherJob && !reloadSelected) await load(true)
+  if (signal.aborted) return
+  if (isActiveJob(job)) return
+  if (!runningJobs.value.length) jobPolling.stop()
+  jobPolling.forget(id)
+  if (wasActive) {
+    if (job.status === 'succeeded') {
+      toast.success(`后台${jobActionLabel(job.action)}完成`, `${job.appName} 已完成状态核对。`)
+      if (job.action === 'uninstall' && selectedID.value === job.appId) selectedID.value = ''
+      if (refreshAfterSelfUpdate(job)) return
+      await load(true)
+      if (job.action === 'install' && !jobPolling.disposed && activeJob.value?.id === id) await revealInstalledApp(job.appId)
+    } else if (job.status === 'cancelled') {
+      toast.success('交互任务已结束', `${job.appName} 已释放应用管理锁，状态已重新读取。`)
+      await load(true)
+    } else {
+      toast.danger(`后台${jobActionLabel(job.action)}失败`, job.message || '请查看任务日志后重试。')
     }
   }
-}
-
-function beginJobPolling(id: string, immediate = windowActive.value): void {
-  stopJobPolling()
-  window.localStorage.setItem(activeJobStorageKey, id)
-  pollingJobID = id
-  const generation = jobPollGeneration
-  if (immediate) void refreshJob(id, generation)
-  else scheduleJobPoll(id, generation, backgroundJobPollDelay)
+  if (job.status === 'cancelled' && closeAfterCancelID === job.id && activeJob.value?.id === id) {
+    closeAfterCancelID = ''
+    dismissJob()
+  }
 }
 
 function startJobPolling(job: AppInstallJob): void {
   rememberApplicationJob(job)
   activeJob.value = job
-  beginJobPolling(job.id)
+  jobPolling.start(job.id)
 }
 
 async function restoreBackgroundJob(): Promise<void> {
+  const signal = jobPolling.restoreSignal
   try {
-    const result = await api.apps.jobs()
-    if (jobsDisposed) return
+    const result = await api.apps.jobs(signal)
+    if (signal.aborted) return
     applicationJobs.value = result.items.filter(isActiveJob).slice(0, 100)
   } catch {
     // Reattach to the selected job even when listing is temporarily unavailable.
   }
-  if (jobsDisposed) return
-  const savedID = window.localStorage.getItem(activeJobStorageKey)
-  if (savedID) {
-    try {
-      const job = await api.apps.job(savedID)
-      if (jobsDisposed) return
-      activeJob.value = job
-      rememberApplicationJob(job)
-      if (isActiveJob(job)) startJobPolling(job)
-      else {
-        window.localStorage.removeItem(activeJobStorageKey)
-        if (runningJobs.value.length) beginJobPolling(job.id)
-      }
-      return
-    } catch (reason) {
-      if (reason instanceof ApiError && reason.status === 404) {
-        window.localStorage.removeItem(activeJobStorageKey)
-      } else {
-        beginJobPolling(savedID)
-        return
-      }
-    }
-  }
-  try {
+  const job = await jobPolling.restore(api.apps.job)
+  if (signal.aborted) return
+  if (!job) {
     const running = runningJobs.value[0]
     if (running) startJobPolling(running)
-  } catch {
-    // The catalog remains usable when an older Agent has no job endpoint.
+  } else if (isActiveJob(job)) {
+    startJobPolling(job)
+  } else {
+    activeJob.value = job
+    rememberApplicationJob(job)
+    jobPolling.forget(job.id)
+    if (runningJobs.value.length) jobPolling.start(job.id)
   }
 }
 
@@ -829,10 +768,10 @@ async function confirmCancelJob(): Promise<void> {
     cancelJobPending.value = false
     if (isActiveJob(next)) {
       closeAfterCancelID = next.id
-      beginJobPolling(next.id)
+      jobPolling.start(next.id)
     } else {
-      if (!runningJobs.value.length) stopJobPolling()
-      window.localStorage.removeItem(activeJobStorageKey)
+      if (!runningJobs.value.length) jobPolling.stop()
+      jobPolling.forget(job.id)
       await load(true)
       if (next.status === 'cancelled') dismissJob()
     }
@@ -840,7 +779,7 @@ async function confirmCancelJob(): Promise<void> {
   } catch (reason) {
     if (reason instanceof ApiError && reason.code === 'app_job_not_active') {
       cancelJobPending.value = false
-      await refreshJob(job.id)
+      await jobPolling.refresh(job.id)
       return
     }
     toast.danger(
@@ -855,10 +794,10 @@ async function confirmCancelJob(): Promise<void> {
 function dismissJob(): void {
   if (isActiveJob(activeJob.value)) return
   applicationJobs.value = applicationJobs.value.filter((job) => job.id !== activeJob.value?.id)
-  stopJobPolling()
+  jobPolling.stop()
+  jobPolling.forget(activeJob.value?.id)
   activeJob.value = undefined
   jobDetailsOpen.value = false
-  window.localStorage.removeItem(activeJobStorageKey)
   const next = runningJobs.value[0]
   if (next) startJobPolling(next)
 }
@@ -1202,16 +1141,16 @@ function openURL(item: AppMarketItem): string {
 }
 
 async function syncApplicationJobs(): Promise<void> {
-  if (jobsDisposed) return
+  if (jobPolling.disposed) return
   jobListController?.abort()
   const requestController = new AbortController()
   jobListController = requestController
   try {
     const result = await api.apps.jobs(requestController.signal)
-    if (jobsDisposed || jobListController !== requestController) return
+    if (jobPolling.disposed || jobListController !== requestController) return
     for (const job of result.items.filter(isActiveJob).slice(0, 100)) rememberApplicationJob(job)
     const next = runningJobs.value[0]
-    if (next && !pollingJobID) startJobPolling(next)
+    if (next && !jobPolling.id) startJobPolling(next)
   } catch { /* Retry on the next window activation or task notification. */ }
   finally { if (jobListController === requestController) jobListController = undefined }
 }
@@ -1226,13 +1165,11 @@ onMounted(() => {
   void Promise.all([load(), restoreBackgroundJob()]).then(() => consumeRouteIntent())
 })
 onBeforeUnmount(() => {
-  jobsDisposed = true
   jobListController?.abort()
   window.removeEventListener('storage', onApplicationJobStorage)
   document.removeEventListener('visibilitychange', updateDocumentVisibility)
   controller?.abort()
   controller = undefined
-  stopJobPolling()
   installPortController?.abort()
   if (installPortTimer) window.clearTimeout(installPortTimer)
   if (recentInstalledTimer) window.clearTimeout(recentInstalledTimer)
@@ -1255,9 +1192,9 @@ watch([kpanelUpdateConfirmOpen, selectedUpdateDigest], ([open]) => {
 function syncJobPollingForWindow(active: boolean): void {
   if (active) void syncApplicationJobs()
   const job = activeJob.value
-  const jobID = job && isActiveJob(job) ? job.id : pollingJobID
+  const jobID = job && isActiveJob(job) ? job.id : jobPolling.id
   if (!jobID) return
-  beginJobPolling(jobID, active)
+  jobPolling.start(jobID, active)
 }
 
 watch(windowActive, syncJobPollingForWindow)

@@ -37,7 +37,7 @@ interface DockerBindings {
   toggleContainerGroup: (key: string) => void
   startJobPolling: (job: DockerMaintenanceJob) => void
   restoreBackgroundJob: () => Promise<void>
-  refreshJob: (id: string) => Promise<void>
+  jobPolling: ReturnType<typeof import('@/composables/useJobPolling').useJobPolling>
   showStats: (container: DockerContainer) => void
   refreshStats: () => Promise<void>
 }
@@ -270,6 +270,23 @@ describe('Docker container group collapse preference', () => {
 })
 
 describe('Docker desktop polling', () => {
+  it('never restores a stale maintenance job after a fresh selection has ended', async () => {
+    const job = runningJob()
+    window.localStorage.setItem('kpanel.active-docker-job', job.id)
+    let finish!: (job: DockerMaintenanceJob) => void
+    mocks.job.mockReturnValueOnce(new Promise<DockerMaintenanceJob>(resolve => { finish = resolve }))
+    const view = setupView(ref(false))
+    const restoring = view.restoreBackgroundJob()
+    const signal = mocks.job.mock.calls[0]?.[1] as AbortSignal
+    view.startJobPolling({ ...job, id: 'new' })
+    view.jobPolling.stop()
+    expect(signal.aborted).toBe(true)
+    finish(job)
+    await restoring
+    expect(view.jobPolling.id).toBe('')
+    expect(window.localStorage.getItem('kpanel.active-docker-job')).toBe('new')
+  })
+
   it('throttles a running maintenance job while the window is inactive', async () => {
     const job = runningJob()
     const windowActive = ref(false)
@@ -298,7 +315,7 @@ describe('Docker desktop polling', () => {
     const job = runningJob()
 
     view.startJobPolling(job)
-    await view.refreshJob(job.id)
+    await view.jobPolling.refresh(job.id)
 
     expect(mocks.job).toHaveBeenCalledOnce()
     resolveJob?.(job)
