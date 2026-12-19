@@ -5,7 +5,6 @@ import { ExternalLink, LayoutDashboard, Search, ShieldCheck } from '@lucide/vue'
 import { api } from '@/lib/api'
 import { usePhraseCatalog } from '@/i18n/phrase'
 import type { TutorialVideoFeed } from '@/types/api'
-import PageHeader from '@/components/common/PageHeader.vue'
 import { useI18n } from '@/i18n'
 
 usePhraseCatalog((locale) => locale === 'en-US'
@@ -104,8 +103,6 @@ const quickSteps = computed(() => [
 
 <template>
   <div class="page page--narrow guide-page">
-    <PageHeader :title="i18n.t('route.guides')" :description="i18n.t('tutorials.description')" />
-
     <header class="guide-intro panel-card">
       <div>
         <span class="guide-eyebrow">{{ i18n.t('tutorials.eyebrow') }}</span>

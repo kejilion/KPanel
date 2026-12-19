@@ -160,7 +160,6 @@ describe('remaining portal dialog localization', () => {
       attachTo: document.body,
       global: {
         stubs: {
-          PageHeader: true,
           EmptyState: true,
           ErrorState: true,
           LoadingState: true,
@@ -196,7 +195,6 @@ describe('remaining portal dialog localization', () => {
       attachTo: document.body,
       global: {
         stubs: {
-          PageHeader: true,
           FileShareDialog: true,
           FileShareManagerDialog: true,
           CodeEditor: true,

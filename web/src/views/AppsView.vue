@@ -35,7 +35,6 @@ import {
   UnlockKeyhole,
   Wrench,
 } from '@lucide/vue'
-import PageHeader from '@/components/common/PageHeader.vue'
 import SiteBindingProgress from '@/components/sites/SiteBindingProgress.vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
 import DnsResolutionGuide from '@/components/common/DnsResolutionGuide.vue'
@@ -1297,11 +1296,6 @@ watch(windowActive, syncJobPollingForWindow)
 
 <template>
   <div class="page app-market">
-    <PageHeader
-      title="应用市场"
-      description="发现、安装和管理服务器应用。"
-    />
-
     <section v-if="inventory" class="market-hero" aria-label="应用概况与操作">
       <div class="market-stats">
         <div><strong>{{ inventory.items.length }}</strong><span>全部应用</span></div>

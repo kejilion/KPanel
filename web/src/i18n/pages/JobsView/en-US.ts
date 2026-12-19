@@ -6,7 +6,6 @@ export default [
   ['任务不存在或已超出来源保留期', 'The task does not exist or is no longer retained by its source.'],
   ['无法确认任务详情，请稍后刷新或返回业务页面查看', 'Unable to confirm task details. Refresh later or return to the resource page.'],
   ['刷新任务详情', 'Refresh task details'],
-  ['集中查看后台任务进度与操作记录。', 'Track background tasks and recorded operations in one place.'],
   ['执行操作后，任务进度与操作记录会显示在这里。', 'Task progress and operation records will appear here after you perform an action.'],
   ['等待执行', 'Queued'], ['执行中', 'Executing'], ['执行完成', 'Completed'], ['执行失败', 'Failed'],
   ['执行中断', 'Interrupted'], ['尚未执行', 'Not started'], ['状态待保存', 'State awaiting persistence'],

@@ -7,7 +7,6 @@ export default [
   ["操作者", "Operator"],
   ["当前显示", "Currently shown"],
   ["关闭", "Close"],
-  ["记录登录、Web、CLI 与外部变更，敏感信息在保存前完成脱敏。", "Review sign-ins and changes made through the Web, CLI, or external tools. Sensitive information is redacted before it is saved."],
   ["结果", "Result"],
   ["来源地址", "Source address"],
   ["请求 ID", "Request ID"],

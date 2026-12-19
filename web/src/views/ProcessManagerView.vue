@@ -22,7 +22,6 @@ import {
   Skull,
 } from '@lucide/vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
-import PageHeader from '@/components/common/PageHeader.vue'
 import EmptyState from '@/components/feedback/EmptyState.vue'
 import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingState from '@/components/feedback/LoadingState.vue'
@@ -36,7 +35,6 @@ const processLimit = 200
 const refreshIntervalMilliseconds = 2_000
 const searchDebounceMilliseconds = 250
 const labels = {
-  title: '进程管理器',
   paused: '已暂停',
   resume: '继续',
   pause: '暂停',
@@ -266,11 +264,6 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="page process-page">
-    <PageHeader
-      :title="labels.title"
-      description="实时查看服务器进程的 CPU 与内存占用，并按实际状态管理进程。"
-    />
-
     <LoadingState v-if="loading && !snapshot" :rows="5" cards />
     <ErrorState v-else-if="error && !snapshot" :message="error" @retry="load()" />
 

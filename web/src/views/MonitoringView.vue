@@ -8,7 +8,6 @@ usePhraseCatalog((locale) => locale === 'en-US'
   : import('@/i18n/pages/MonitoringView/zh-TW').then((module) => module.default))
 import { ArrowLeft, Box, Cpu, Database, HardDrive, MemoryStick, Network, RadioTower, RefreshCw, RotateCcw, Search, Settings2 } from '@lucide/vue'
 import HostSwitcher from '@/components/common/HostSwitcher.vue'
-import PageHeader from '@/components/common/PageHeader.vue'
 import EmptyState from '@/components/feedback/EmptyState.vue'
 import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingState from '@/components/feedback/LoadingState.vue'
@@ -919,8 +918,6 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="monitoring-page" :class="{ 'is-updating': updating }">
-    <PageHeader title="历史监控" description="选择主机，查看资源变化与历史趋势。" />
-
     <div class="monitoring-host-bar">
       <HostSwitcher
         ref="hostSwitcher"

@@ -97,7 +97,6 @@ export default [
   ["目录读取失败", "Directory Reading Failed"],
   ["批量文件操作", "Batch File Operations"],
   ["切换自动换行", "Toggle automatic line breaks"],
-  ["浏览、编辑和传输服务器文件；KPanel 凭据与状态目录保持隔离。", "Browse, edit, and transfer server files while KPanel credentials and state directories remain isolated."],
   ["清除搜索", "Clear Search"],
   ["清空回收站", "Empty Wastebin"],
   ["清空回收站中的 {0} 项？此操作不可恢复。", "Permanently delete {0} item(s) from the recycle bin? This cannot be undone."],

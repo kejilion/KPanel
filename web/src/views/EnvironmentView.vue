@@ -28,7 +28,6 @@ import {
 } from '@lucide/vue'
 import AppInteractiveTerminal from '@/components/apps/AppInteractiveTerminal.vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
-import PageHeader from '@/components/common/PageHeader.vue'
 import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingState from '@/components/feedback/LoadingState.vue'
 import StatusBadge from '@/components/feedback/StatusBadge.vue'
@@ -485,8 +484,6 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="page environment-page">
-    <PageHeader title="LDNMP 环境管理" description="与 kejilion.sh 共用 /home/web、Docker 和现有网站环境，直接管理服务器真实状态。" />
-
     <div class="page-command-bar">
       <SitesSectionTabs />
       <button ref="refreshButton" class="button button--secondary" type="button" :disabled="refreshing" @click="load(true)">

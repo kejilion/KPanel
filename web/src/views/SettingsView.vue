@@ -33,7 +33,6 @@ import {
   UserRound,
   X,
 } from '@lucide/vue'
-import PageHeader from '@/components/common/PageHeader.vue'
 import BackupCenter from '@/components/settings/BackupCenter.vue'
 import PasskeySettings from '@/components/settings/PasskeySettings.vue'
 import PanelAccessSettings from '@/components/settings/PanelAccessSettings.vue'
@@ -982,8 +981,6 @@ onBeforeUnmount(stopKPanelReleaseRequest)
 
 <template>
   <div class="page page--narrow">
-    <PageHeader title="设置" description="管理账户、安全验证和当前设备偏好；宿主机策略仍由 Agent 统一执行。" />
-
     <section ref="settingsBrowser" class="settings-browser panel-card" aria-label="设置导航">
       <label class="settings-browser__search">
         <Search :size="18" aria-hidden="true" />

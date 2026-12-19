@@ -59,7 +59,6 @@ export default [
   ["状态核对失败", "State check failed"],
   ["成熟中文社区论坛", "Mature Chinese community forum"],
   ["创建数据库", "Create Database"],
-  ["发现并管理服务器上的现有网站；新建站点继续使用 kejilion.sh 的 /home/web 结构。", "Discover and manage websites already on this server. New sites continue to use the kejilion.sh /home/web layout."],
   ["搭建失败", "Deployment failed"],
   ["搭建完成", "Deployment completed"],
   ["代理本机、内网或 Docker 服务", "Proxy a local, private-network, or Docker service"],

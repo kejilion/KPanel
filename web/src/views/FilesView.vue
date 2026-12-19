@@ -54,7 +54,6 @@ import {
 import HostSwitcher from '@/components/common/HostSwitcher.vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
 import ModalWindowControls from '@/components/common/ModalWindowControls.vue'
-import PageHeader from '@/components/common/PageHeader.vue'
 import FileShareDialog from '@/components/files/FileShareDialog.vue'
 import FileShareManagerDialog from '@/components/files/FileShareManagerDialog.vue'
 import FileMediaMenu from '@/components/files/FileMediaMenu.vue'
@@ -3309,8 +3308,6 @@ onBeforeUnmount(() => {
     tabindex="-1"
     @pointerdown="focusFilesPage"
   >
-    <PageHeader title="文件管理" description="浏览、编辑和传输服务器文件；KPanel 凭据与状态目录保持隔离。" />
-
     <div class="file-command-bar">
       <nav class="file-shortcuts" aria-label="常用目录">
         <button v-for="item in fileShortcuts" :key="item" type="button" @click="navigateDirectory(item)">

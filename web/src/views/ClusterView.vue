@@ -40,7 +40,6 @@ import {
   ShieldCheck,
   Trash2,
 } from '@lucide/vue'
-import PageHeader from '@/components/common/PageHeader.vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
 import ClusterNotificationsDialog from '@/components/cluster/ClusterNotificationsDialog.vue'
 import ClusterSettingsTabs from '@/components/cluster/ClusterSettingsTabs.vue'
@@ -1505,11 +1504,6 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="page cluster-page">
-    <PageHeader
-      title="集群监控"
-      description="在一个视图中查看本机与已接入节点；管理接入关系，或打开对应 KPanel 继续操作。"
-    />
-
     <section class="cluster-hero" aria-label="集群概况与操作">
       <div class="cluster-stats">
         <div><strong>{{ inventory?.total || 0 }}</strong><span>全部节点</span></div>

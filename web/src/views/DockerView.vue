@@ -42,7 +42,6 @@ import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingState from '@/components/feedback/LoadingState.vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
 import HostTerminal from '@/components/terminal/HostTerminal.vue'
-import PageHeader from '@/components/common/PageHeader.vue'
 import StatusBadge from '@/components/feedback/StatusBadge.vue'
 import DockerBatchBar, { type DockerBatchBarAction, type DockerBatchBarProgress } from '@/components/docker/DockerBatchBar.vue'
 import DockerBatchDialog from '@/components/docker/DockerBatchDialog.vue'
@@ -1868,11 +1867,6 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="page docker-page" :class="{ 'docker-page--batch': batchBarVisible }">
-    <PageHeader
-      title="Docker 管理"
-      description="直接管理服务器上的容器、镜像、网络与存储；与 kejilion.sh 共用同一 Docker 实际状态。"
-    />
-
     <div
       v-if="activeJob && (activeJob.status === 'queued' || activeJob.status === 'running')"
       class="inline-alert inline-alert--info docker-job"

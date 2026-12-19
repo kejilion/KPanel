@@ -25,7 +25,6 @@ export default [
   ["采样间隔：主机 {0} 秒", "Sampling interval: host {0} seconds"],
   ["，容器 {0} 秒", ", containers {0} seconds"],
   ["查询读取 {0}，跳过 {1} 条异常记录。", "Query read {0}; skipped {1} invalid records."],
-  ["选择主机，查看资源变化与历史趋势。", "Select a host to view resource usage and historical trends."],
   ["所选主机（未在列表中）", "Selected host (not in inventory)"],
   ["轻量节点", "Lightweight node"],
   ["集群主机", "Cluster host"],

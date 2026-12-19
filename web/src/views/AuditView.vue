@@ -11,7 +11,6 @@ import EmptyState from '@/components/feedback/EmptyState.vue'
 import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingState from '@/components/feedback/LoadingState.vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
-import PageHeader from '@/components/common/PageHeader.vue'
 import StatusBadge from '@/components/feedback/StatusBadge.vue'
 import { ApiError, api } from '@/lib/api'
 import { formatDateTime, shortId } from '@/lib/format'
@@ -86,8 +85,6 @@ onBeforeUnmount(() => controller?.abort())
 
 <template>
   <div class="page">
-    <PageHeader title="审计记录" description="记录登录、Web、CLI 与外部变更，敏感信息在保存前完成脱敏。" />
-
     <div class="audit-assurance">
       <span><ShieldCheck :size="20" /></span>
       <div>

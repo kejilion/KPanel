@@ -13,7 +13,6 @@ import EmptyState from '@/components/feedback/EmptyState.vue'
 import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingState from '@/components/feedback/LoadingState.vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
-import PageHeader from '@/components/common/PageHeader.vue'
 import StatusBadge from '@/components/feedback/StatusBadge.vue'
 import ProblemReportButton from '@/components/problem-report/ProblemReportButton.vue'
 import type { ReportError } from '@/components/problem-report/report'
@@ -269,8 +268,6 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="page">
-    <PageHeader title="变更记录" description="集中查看后台任务进度与操作记录。" />
-
     <section class="toolbar-card toolbar-card--search-tabs">
       <div class="search-field">
         <Search :size="17" />

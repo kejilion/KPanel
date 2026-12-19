@@ -42,7 +42,6 @@ import {
   Timer,
   Wrench,
 } from '@lucide/vue'
-import PageHeader from '@/components/common/PageHeader.vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
 import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingState from '@/components/feedback/LoadingState.vue'
@@ -1171,13 +1170,6 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="pageElement" class="page">
-    <PageHeader
-      :title="props.systemCenterOnly ? '系统中心' : '服务器概览'"
-      :description="props.systemCenterOnly
-        ? '集中管理系统维护、日志、基础设置、网络与性能工具。'
-        : '实时查看服务器资源与服务状态，并快速进入常用系统管理工具。'"
-    />
-
     <LoadingState v-if="!runtimeReady && !props.systemCenterOnly && loading" :rows="4" cards />
     <ErrorState v-if="error && !runtimeReady" :message="error" @retry="load()" />
 

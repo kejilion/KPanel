@@ -18,7 +18,6 @@ export default [
   ["信号已发送", "Signal sent"],
   ["结束进程失败", "Failed to end process"],
   ["进程管理器", "Process manager"],
-  ["实时查看服务器进程的 CPU 与内存占用，并按实际状态管理进程。", "See CPU and memory use for server processes in real time and manage them based on their current state."],
   ["继续", "Resume"],
   ["自动刷新暂时失败，正在显示上一次观测结果。", "Automatic refresh failed. Showing the last observation."],
   ["资源概要", "Resource summary"],

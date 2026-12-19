@@ -26,7 +26,6 @@ import {
   TriangleAlert,
   X,
 } from '@lucide/vue'
-import PageHeader from '@/components/common/PageHeader.vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
 import AppInteractiveTerminal from '@/components/apps/AppInteractiveTerminal.vue'
 import EmptyState from '@/components/feedback/EmptyState.vue'
@@ -915,11 +914,6 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="diagnostics-page">
-    <PageHeader
-      title="体检"
-      description="KPanel 原生探针负责核心跑分，第三方脚本作为可选增值服务补充线路与解锁测试。"
-    />
-
     <LoadingState v-if="loading" title="正在读取体检项目" description="正在准备 KPanel 原生探针与可选脚本目录。" />
     <ErrorState v-else-if="error" title="体检功能暂不可用" :message="error" @retry="load()" />
 

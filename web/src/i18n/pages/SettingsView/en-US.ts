@@ -264,7 +264,6 @@ export default [
   ["已开放能力", "Open Capacity"],
   ["隐藏常规登录路径，减少公网扫描与撞库噪声", "Hide the regular sign-in path to reduce public scanning and credential-stuffing noise"],
   ["账户安全设置由 KPanel 本机保存，不依赖 Agent 或 kejilion.sh。", "Account security settings are saved by KPanel, which does not depend on Agent or kejilion.sh."],
-  ["管理账户、安全验证和当前设备偏好；宿主机策略仍由 Agent 统一执行。", "Manage the account, security verification, and preferences for this device. The Agent continues to enforce host policies."],
   ["正常", "Healthy"],
   ["正在读取安全入口状态…", "Reading security access status..."],
   ["正在读取两步验证状态…", "Reading two-step authentication state..."],

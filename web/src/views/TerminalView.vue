@@ -10,7 +10,6 @@ import TerminalWorkspace from '@/components/terminal/TerminalWorkspace.vue'
 import TerminalLayoutSelector from '@/components/terminal/TerminalLayoutSelector.vue'
 import TerminalQuickCommands from '@/components/terminal/TerminalQuickCommands.vue'
 import TerminalToolbar from '@/components/terminal/TerminalToolbar.vue'
-import PageHeader from '@/components/common/PageHeader.vue'
 import OperatingSystemIcon from '@/components/overview/OperatingSystemIcon.vue'
 import { useTerminalFullscreen } from '@/composables/useTerminalFullscreen'
 import { api, ApiError } from '@/lib/api'
@@ -577,8 +576,6 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="page terminal-page" :data-locale="locale">
-    <PageHeader title="多主机终端" description="通过集群加密通道连接本机、已授权 KPanel 节点和轻量节点，无需开放额外 SSH 或公网端口。" />
-
     <div v-if="errorMessage" class="terminal-alert" role="alert">
       {{ errorMessage }}
     </div>

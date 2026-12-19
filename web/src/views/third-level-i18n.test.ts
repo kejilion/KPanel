@@ -121,7 +121,6 @@ vi.mock('@/lib/pageLifecycle', () => ({
 }))
 
 const viewStubs = {
-  PageHeader: true,
   RouterLink: true,
   LoadingState: true,
   ErrorState: true,

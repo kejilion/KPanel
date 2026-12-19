@@ -117,7 +117,6 @@ export default [
   ['真实结果已汇总', 'Real results summarized'],
   ['以下指标来自脚本原始输出；未识别项目仍保留在终端中。', 'These metrics come from the raw script output; unrecognized items remain available in the terminal.'],
   ['查看完整报告', 'View full report'],
-  ['KPanel 原生探针负责核心跑分，第三方脚本作为可选增值服务补充线路与解锁测试。', 'KPanel native probes handle core benchmarks; third-party scripts are optional add-ons for route and access checks.'],
   ['正在准备 KPanel 原生探针与可选脚本目录。', 'Preparing KPanel native probes and the optional script catalog.'],
   ['KPanel Core', 'KPanel Core'],
   ['KPanel', 'KPanel'],

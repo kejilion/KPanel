@@ -94,7 +94,6 @@ export default [
   ["卸载", "Uninstall"],
   ["卸载失败", "Uninstall failed"],
   ["行", "lines"],
-  ["发现、安装和管理服务器应用。", "Discover, install, and manage server apps."],
   ["已放行 IP + 端口访问", "Direct IP + port access allowed"],
   ["已是最新", "It's the latest."],
   ["已有应用任务运行中", "An application task is already running"],

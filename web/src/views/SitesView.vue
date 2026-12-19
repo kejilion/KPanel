@@ -37,7 +37,6 @@ import ModalDialog from '@/components/common/ModalDialog.vue'
 import DnsResolutionGuide from '@/components/common/DnsResolutionGuide.vue'
 import AppInteractiveTerminal from '@/components/apps/AppInteractiveTerminal.vue'
 import ShortcutCommandTerminal from '@/components/terminal/ShortcutCommandTerminal.vue'
-import PageHeader from '@/components/common/PageHeader.vue'
 import StatusBadge from '@/components/feedback/StatusBadge.vue'
 import SitesSectionTabs from '@/components/sites/SitesSectionTabs.vue'
 import SiteAccessPasswordRules from '@/components/sites/SiteAccessPasswordRules.vue'
@@ -1160,11 +1159,6 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="page sites-page">
-    <PageHeader
-      title="网站管理"
-      description="发现并管理服务器上的现有网站；新建站点继续使用 kejilion.sh 的 /home/web 结构。"
-    />
-
     <div class="page-command-bar">
       <SitesSectionTabs />
       <div class="page-command-bar__actions">
