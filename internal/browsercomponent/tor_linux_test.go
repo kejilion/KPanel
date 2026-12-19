@@ -47,10 +47,12 @@ func TestTorSelectionRequiresUninstallAndSurvivesRuntimeRecovery(t *testing.T) {
 	if _, err = s.Start(ctx, contract.BrowserComponentRequest{Action: "install", Kind: "chromium", ExpectedResourceVersion: v.ResourceVersion}); !errors.Is(err, ErrConflict) {
 		t.Fatal(err)
 	}
-	f.imageOverride = "kpanel-browser-tor:16.0.1-kpanel.3"
-	v, err = s.Snapshot(ctx)
-	if err != nil || v.Kind != "tor" || v.Image != f.imageOverride || !v.NeedsUpgrade {
-		t.Fatalf("legacy image must remain visible until repair: %+v, %v", v, err)
+	for _, image := range []string{"kpanel-browser-tor:16.0.1-kpanel.3", "kpanel-browser-tor:16.0.1-kpanel.4"} {
+		f.imageOverride = image
+		v, err = s.Snapshot(ctx)
+		if err != nil || v.Kind != "tor" || v.Image != f.imageOverride || !v.NeedsUpgrade {
+			t.Fatalf("legacy image must remain visible until repair: %+v, %v", v, err)
+		}
 	}
 	run("install", "") // Repair retains the actual installed kind for legacy clients.
 	v, err = s.Snapshot(ctx)
