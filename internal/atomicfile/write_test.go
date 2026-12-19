@@ -8,6 +8,20 @@ import (
 	"testing"
 )
 
+func TestEnsurePrivateDirectoryRejectsSymlink(t *testing.T) {
+	target := t.TempDir()
+	link := filepath.Join(t.TempDir(), "state")
+	if err := os.Symlink(target, link); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skip(err)
+		}
+		t.Fatal(err)
+	}
+	if err := EnsurePrivateDirectory(link); err == nil {
+		t.Fatal("accepted a symlink as the state directory")
+	}
+}
+
 func TestWritePrivateSeparatesFileSyncFailureFromCommittedDirectorySyncFailure(t *testing.T) {
 	for _, stage := range []string{"file", "directory", "none"} {
 		t.Run(stage, func(t *testing.T) {
@@ -30,7 +44,7 @@ func TestWritePrivateSeparatesFileSyncFailureFromCommittedDirectorySyncFailure(t
 					if stage == "directory" {
 						return injected
 					}
-					return syncParentDirectory(path)
+					return SyncParentDirectory(path)
 				},
 			}
 			result, err := writer.WritePrivate(directory, target, ".state-*", []byte("new"))

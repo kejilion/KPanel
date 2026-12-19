@@ -11,11 +11,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"sync"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/kejilion/kejilion-panel/internal/atomicfile"
 )
 
 const (
@@ -76,6 +77,7 @@ type Store struct {
 	root        string
 	path        string
 	state       persistedState
+	version     string
 	available   bool
 	writeAtomic atomicWriter
 }
@@ -85,7 +87,7 @@ func Open(root string) (*Store, error) {
 	if root == "." || !filepath.IsAbs(root) {
 		return nil, errors.New("terminal commands root must be absolute")
 	}
-	if err := ensurePrivateDirectory(root); err != nil {
+	if err := atomicfile.EnsurePrivateDirectory(root); err != nil {
 		return nil, fmt.Errorf("initialize terminal commands directory: %w", err)
 	}
 	store := &Store{
@@ -111,6 +113,7 @@ func Open(root string) (*Store, error) {
 	default:
 		return nil, err
 	}
+	store.version = resourceVersion(store.state)
 	return store, nil
 }
 
@@ -139,7 +142,7 @@ func (s *Store) Replace(input ReplaceInput) (Snapshot, error) {
 			Field: "expectedResourceVersion", Detail: "a valid resourceVersion is required",
 		}
 	}
-	if input.ExpectedResourceVersion != resourceVersion(s.state) {
+	if input.ExpectedResourceVersion != s.version {
 		return Snapshot{}, ErrConflict
 	}
 	next, err := buildState(input.Items)
@@ -149,7 +152,7 @@ func (s *Store) Replace(input ReplaceInput) (Snapshot, error) {
 	if err := s.persistLocked(next); err != nil {
 		return Snapshot{}, err
 	}
-	s.state = next
+	s.state, s.version = next, resourceVersion(next)
 	return s.snapshotLocked(), nil
 }
 
@@ -159,7 +162,7 @@ func (s *Store) snapshotLocked() Snapshot {
 		state = emptyState()
 	}
 	result := Snapshot{
-		SchemaVersion: SchemaVersion, ResourceVersion: resourceVersion(state),
+		SchemaVersion: SchemaVersion, ResourceVersion: s.version,
 		Available: s.available, Items: cloneCommands(state.Items),
 	}
 	if !s.available {
@@ -289,71 +292,7 @@ func resourceVersion(state persistedState) string {
 	return "sha256:" + hex.EncodeToString(digest[:])
 }
 
-func ensurePrivateDirectory(path string) error {
-	if err := os.MkdirAll(path, 0o700); err != nil {
-		return err
-	}
-	info, err := os.Lstat(path)
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return errors.New("path must be a non-symlink directory")
-	}
-	return os.Chmod(path, 0o700)
-}
-
 func writeAtomicPrivateFile(directory, target string, data []byte) error {
-	file, err := os.CreateTemp(directory, ".terminal-commands-*")
-	if err != nil {
-		return err
-	}
-	temporary := file.Name()
-	defer func() { _ = os.Remove(temporary) }()
-	if err := file.Chmod(0o600); err != nil {
-		_ = file.Close()
-		return err
-	}
-	if _, err := file.Write(data); err != nil {
-		_ = file.Close()
-		return err
-	}
-	if err := file.Sync(); err != nil {
-		_ = file.Close()
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(temporary, target); err == nil {
-		_ = syncDirectory(directory)
-		return nil
-	} else if runtime.GOOS != "windows" {
-		return err
-	}
-
-	backup := target + ".previous"
-	_ = os.Remove(backup)
-	if err := os.Rename(target, backup); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	if err := os.Rename(temporary, target); err != nil {
-		_ = os.Rename(backup, target)
-		return err
-	}
-	_ = os.Remove(backup)
-	_ = syncDirectory(directory)
-	return nil
-}
-
-func syncDirectory(path string) error {
-	if runtime.GOOS == "windows" {
-		return nil
-	}
-	directory, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer directory.Close()
-	return directory.Sync()
+	_, err := (atomicfile.Writer{}).WritePrivate(directory, target, ".terminal-commands-*", data)
+	return err
 }

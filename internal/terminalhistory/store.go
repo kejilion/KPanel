@@ -12,13 +12,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/kejilion/kejilion-panel/internal/atomicfile"
 	"github.com/kejilion/kejilion-panel/internal/redact"
 )
 
@@ -98,7 +98,7 @@ func Open(root string) (*Store, error) {
 	if root == "." || !filepath.IsAbs(root) {
 		return nil, errors.New("terminal history root must be absolute")
 	}
-	if err := ensurePrivateDirectory(root); err != nil {
+	if err := atomicfile.EnsurePrivateDirectory(root); err != nil {
 		return nil, fmt.Errorf("initialize terminal history directory: %w", err)
 	}
 	store := &Store{
@@ -366,71 +366,7 @@ func cloneEntries(source []Entry) []Entry {
 	return cloned
 }
 
-func ensurePrivateDirectory(path string) error {
-	if err := os.MkdirAll(path, 0o700); err != nil {
-		return err
-	}
-	info, err := os.Lstat(path)
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return errors.New("path must be a non-symlink directory")
-	}
-	return os.Chmod(path, 0o700)
-}
-
 func writeAtomicPrivateFile(directory, target string, data []byte) error {
-	file, err := os.CreateTemp(directory, ".terminal-history-*")
-	if err != nil {
-		return err
-	}
-	temporary := file.Name()
-	defer func() { _ = os.Remove(temporary) }()
-	if err := file.Chmod(0o600); err != nil {
-		_ = file.Close()
-		return err
-	}
-	if _, err := file.Write(data); err != nil {
-		_ = file.Close()
-		return err
-	}
-	if err := file.Sync(); err != nil {
-		_ = file.Close()
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(temporary, target); err == nil {
-		_ = syncDirectory(directory)
-		return nil
-	} else if runtime.GOOS != "windows" {
-		return err
-	}
-
-	backup := target + ".previous"
-	_ = os.Remove(backup)
-	if err := os.Rename(target, backup); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	if err := os.Rename(temporary, target); err != nil {
-		_ = os.Rename(backup, target)
-		return err
-	}
-	_ = os.Remove(backup)
-	_ = syncDirectory(directory)
-	return nil
-}
-
-func syncDirectory(path string) error {
-	if runtime.GOOS == "windows" {
-		return nil
-	}
-	directory, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer directory.Close()
-	return directory.Sync()
+	_, err := (atomicfile.Writer{}).WritePrivate(directory, target, ".terminal-history-*", data)
+	return err
 }

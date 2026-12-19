@@ -10,6 +10,21 @@ import (
 	"runtime"
 )
 
+// EnsurePrivateDirectory creates or protects a private directory and rejects a symlink at path.
+func EnsurePrivateDirectory(path string) error {
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		return err
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return errors.New("path must be a non-symlink directory")
+	}
+	return os.Chmod(path, 0o700)
+}
+
 // Result describes the visible replacement. An error returned by WritePrivate
 // means the new file was not committed. Once Committed is true, callers must
 // adopt the new state even if directory sync or backup cleanup failed.
@@ -65,7 +80,7 @@ func (w Writer) WritePrivate(directory, target, pattern string, data []byte) (Re
 	}
 	syncDirectory := w.SyncDirectory
 	if syncDirectory == nil {
-		syncDirectory = syncParentDirectory
+		syncDirectory = SyncParentDirectory
 	}
 	result.DurabilityErr = syncDirectory(directory)
 	return result, nil
@@ -102,7 +117,8 @@ func replace(source, target string, windows bool, rename func(string, string) er
 	return Result{Committed: true, CleanupErr: remove(backup)}, nil
 }
 
-func syncParentDirectory(path string) error {
+// SyncParentDirectory flushes directory changes where the platform supports it.
+func SyncParentDirectory(path string) error {
 	if runtime.GOOS == "windows" {
 		// Preserve the existing Windows development behavior; nil means the
 		// platform-supported sync steps succeeded, not a power-loss guarantee.

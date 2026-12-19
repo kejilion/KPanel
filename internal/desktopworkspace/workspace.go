@@ -18,7 +18,6 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,6 +26,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/kejilion/kejilion-panel/internal/atomicfile"
 	"github.com/kejilion/kejilion-panel/internal/redact"
 	"golang.org/x/image/webp"
 )
@@ -182,6 +182,7 @@ type Store struct {
 	workspacePath string
 	iconsDir      string
 	state         persistedWorkspace
+	version       string
 	available     bool
 	iconVersions  map[string]string
 	now           func() time.Time
@@ -194,10 +195,10 @@ func Open(root string) (*Store, error) {
 		return nil, errors.New("desktop workspace root must be absolute")
 	}
 	iconsDir := filepath.Join(root, "icons")
-	if err := ensurePrivateDirectory(root); err != nil {
+	if err := atomicfile.EnsurePrivateDirectory(root); err != nil {
 		return nil, fmt.Errorf("initialize desktop workspace directory: %w", err)
 	}
-	if err := ensurePrivateDirectory(iconsDir); err != nil {
+	if err := atomicfile.EnsurePrivateDirectory(iconsDir); err != nil {
 		return nil, fmt.Errorf("initialize desktop icon directory: %w", err)
 	}
 	store := &Store{
@@ -237,6 +238,7 @@ func Open(root string) (*Store, error) {
 			return nil, fmt.Errorf("inspect desktop icons: %w", err)
 		}
 	}
+	store.version = resourceVersion(store.state)
 	return store, nil
 }
 
@@ -274,7 +276,7 @@ func (s *Store) Replace(input ReplaceInput) (Workspace, error) {
 			Field: "expectedResourceVersion", Detail: "a valid resourceVersion is required",
 		}
 	}
-	if input.ExpectedResourceVersion != resourceVersion(s.state) {
+	if input.ExpectedResourceVersion != s.version {
 		return Workspace{}, ErrConflict
 	}
 	next, err := buildPersistedWorkspace(input, s.state, s.now().UTC())
@@ -284,7 +286,7 @@ func (s *Store) Replace(input ReplaceInput) (Workspace, error) {
 	if err := s.persistLocked(next); err != nil {
 		return Workspace{}, err
 	}
-	s.state = next
+	s.state, s.version = next, resourceVersion(next)
 	// The metadata rename is the commit point. Icon cleanup is deliberately
 	// best-effort so an orphan cannot turn a committed workspace update into an
 	// ambiguous failure.
@@ -366,7 +368,7 @@ func (s *Store) DeleteIcon(id string) error {
 		return fmt.Errorf("remove desktop shortcut icon: %w", err)
 	}
 	delete(s.iconVersions, id)
-	_ = syncDirectory(s.iconsDir)
+	_ = atomicfile.SyncParentDirectory(s.iconsDir)
 	return nil
 }
 
@@ -384,7 +386,7 @@ func (s *Store) workspaceLocked() Workspace {
 		})
 	}
 	result := Workspace{
-		SchemaVersion: SchemaVersion, ResourceVersion: resourceVersion(state), Groups: cloneGroups(state.Groups),
+		SchemaVersion: SchemaVersion, ResourceVersion: s.version, Groups: cloneGroups(state.Groups),
 		Available: s.available, HiddenEntryKeys: append([]string{}, state.HiddenEntryKeys...),
 		HiddenWidgetKeys: append([]string{}, state.HiddenWidgetKeys...),
 		Positions:        clonePositions(state.Positions), Labels: cloneLabels(state.Labels),
@@ -504,7 +506,7 @@ func (s *Store) gcIconsLocked() error {
 			s.iconVersions[id] = icon.Version
 		}
 	}
-	_ = syncDirectory(s.iconsDir)
+	_ = atomicfile.SyncParentDirectory(s.iconsDir)
 	return nil
 }
 
@@ -1051,77 +1053,9 @@ func validateDecodedBounds(bounds image.Rectangle, expectedWidth, expectedHeight
 	return validateIconDimensions(width, height)
 }
 
-func ensurePrivateDirectory(path string) error {
-	if err := os.MkdirAll(path, 0o700); err != nil {
-		return err
-	}
-	info, err := os.Lstat(path)
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return errors.New("path must be a non-symlink directory")
-	}
-	return os.Chmod(path, 0o700)
-}
-
 func writeAtomicPrivateFile(directory, target string, data []byte) error {
-	file, err := os.CreateTemp(directory, ".desktop-workspace-*")
-	if err != nil {
-		return err
-	}
-	temporary := file.Name()
-	defer func() { _ = os.Remove(temporary) }()
-	if err := file.Chmod(0o600); err != nil {
-		_ = file.Close()
-		return err
-	}
-	if _, err := file.Write(data); err != nil {
-		_ = file.Close()
-		return err
-	}
-	if err := file.Sync(); err != nil {
-		_ = file.Close()
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	renameErr := os.Rename(temporary, target)
-	if renameErr == nil {
-		_ = syncDirectory(directory)
-		return nil
-	}
-	if runtime.GOOS != "windows" {
-		return renameErr
-	}
-
-	// Production Linux replaces atomically above. This fallback preserves the
-	// same logical commit behavior for local Windows development.
-	backup := target + ".previous"
-	_ = os.Remove(backup)
-	if err := os.Rename(target, backup); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	if err := os.Rename(temporary, target); err != nil {
-		_ = os.Rename(backup, target)
-		return err
-	}
-	_ = os.Remove(backup)
-	_ = syncDirectory(directory)
-	return nil
-}
-
-func syncDirectory(path string) error {
-	if runtime.GOOS == "windows" {
-		return nil
-	}
-	directory, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer directory.Close()
-	return directory.Sync()
+	_, err := (atomicfile.Writer{}).WritePrivate(directory, target, ".desktop-workspace-*", data)
+	return err
 }
 
 // Commands are inert workspace data; execution uses the authenticated terminal API.
