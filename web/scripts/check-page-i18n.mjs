@@ -64,7 +64,7 @@ function templateExpression(node) {
 function extractScriptPhrases(source, fileName, target) {
   // Directives without CJK or Unicode escapes cannot contribute a translatable literal.
   if (!source || (!chinesePattern.test(source) && !source.includes('\\u'))) return
-  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
+  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS)
   function visit(node) {
     if (ts.isStringLiteralLike(node)) addPhrase(target, node.text)
     else if (ts.isTemplateExpression(node)) addPhrase(target, templateExpression(node))
@@ -114,12 +114,16 @@ function walkTemplate(node, target) {
 
 function extractFile(relativeFile) {
   const source = fs.readFileSync(path.join(sourceRoot, relativeFile), 'utf8')
-  const { descriptor } = parse(source, { filename: relativeFile })
   const phrases = new Set()
+  if (!chinesePattern.test(source) && !source.includes('\\u') && !source.includes('&#')) return phrases
+  const { descriptor } = parse(source, { filename: relativeFile, sourceMap: false })
   extractScriptPhrases(descriptor.script?.content, relativeFile, phrases)
   extractScriptPhrases(descriptor.scriptSetup?.content, relativeFile, phrases)
   if (descriptor.template?.content) {
-    const result = compileTemplate({ source: descriptor.template.content, filename: relativeFile, id: relativeFile })
+    const result = compileTemplate({
+      source: descriptor.template.content, filename: relativeFile, id: relativeFile,
+      compilerOptions: { sourceMap: false },
+    })
     walkTemplate(result.ast, phrases)
   }
   return phrases
@@ -172,11 +176,22 @@ const rawRuntimeSources = fs.readdirSync(sourceRoot, { recursive: true })
 // translated columns or the page dictionaries themselves as source text.
 rawRuntimeSources.push(...Object.values(coreMessages).map(([source]) => normalizePhrase(source)))
 
-const sourceMatches = new Map()
+// Index candidates by the first Chinese character. The ordered parts must still
+// match within one source, even when a phrase contains multiple placeholders.
+const byCharacter = new Map()
+const chineseCharacters = new RegExp(chinesePattern, 'g')
+for (const source of rawRuntimeSources) {
+  for (const char of new Set(source.match(chineseCharacters))) {
+    if (!byCharacter.has(char)) byCharacter.set(char, [])
+    byCharacter.get(char).push(source)
+  }
+}
+
 function phraseExistsInSource(phrase) {
-  if (sourceMatches.has(phrase)) return sourceMatches.get(phrase)
   const parts = phrase.split(/\{\d+\}/).map(normalizePhrase).filter(Boolean)
-  const found = parts.length > 0 && rawRuntimeSources.some((source) => {
+  const char = phrase.match(chinesePattern)?.[0]
+  const candidates = char ? byCharacter.get(char) ?? [] : rawRuntimeSources
+  return parts.length > 0 && candidates.some((source) => {
     let cursor = 0
     for (const part of parts) {
       const index = source.indexOf(part, cursor)
@@ -185,8 +200,6 @@ function phraseExistsInSource(phrase) {
     }
     return true
   })
-  sourceMatches.set(phrase, found)
-  return found
 }
 
 const groups = new Map()
