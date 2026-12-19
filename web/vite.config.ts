@@ -6,10 +6,18 @@ export default defineConfig({
   plugins: [
     vue(),
     {
-      name: 'kpanel-page-phrases',
+      name: 'kpanel-locale-catalogs',
       enforce: 'pre',
       transform(source, id) {
         const [file, query] = id.split('?')
+        if (file?.endsWith('/src/i18n/messages/labels.json')) {
+          const locale = new URLSearchParams(query).get('messages')
+          const column = ['zh-CN', 'en-US', 'zh-TW'].indexOf(locale ?? '')
+          if (column < 0) throw new Error(`Missing message locale in ${id}`)
+          const labels: Record<string, string[]> = JSON.parse(source)
+          const selected = Object.fromEntries(Object.entries(labels).map(([key, row]) => [key, row[column]]))
+          return { code: JSON.stringify(selected), moduleType: 'json' }
+        }
         if (!file?.includes('/src/i18n/pages/') || !file.endsWith('/phrases.json')) return
         // Select one language before Vite emits the JSON module, including in dev.
         const locale = new URLSearchParams(query).get('locale')

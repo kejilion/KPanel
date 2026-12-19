@@ -125,12 +125,35 @@ function extractFile(relativeFile) {
   return phrases
 }
 
+function validRow(row) {
+  return Array.isArray(row) && row.length === 3 && row.every(value => typeof value === 'string' && value.trim())
+}
+
+function checkMessages() {
+  const file = path.join(sourceRoot, 'i18n', 'messages', 'labels.json')
+  const source = fs.readFileSync(file, 'utf8')
+  const labels = JSON.parse(source)
+  const object = ts.parseJsonText(file, source).statements[0]?.expression
+  if (!object || !ts.isObjectLiteralExpression(object) || !object.properties.length ||
+      object.properties.length !== Object.keys(labels).length) {
+    throw new Error('Expected a non-empty message catalog with unique keys')
+  }
+  const params = value => [...value.matchAll(/\{([A-Za-z0-9_]+)\}/g)].map(match => match[1]).sort().join(',')
+  for (const [key, row] of Object.entries(labels)) {
+    if (!key.trim() || !validRow(row) || new Set(row.map(params)).size !== 1) {
+      throw new Error(`Invalid message ${key}, expected [zh-CN, en-US, zh-TW] with matching parameters`)
+    }
+  }
+  return labels
+}
+
+const coreMessages = checkMessages()
+
 function readCatalog(group) {
   const fileName = path.join(catalogRoot, group, 'phrases.json')
   if (!fs.existsSync(fileName)) return []
   const rows = JSON.parse(fs.readFileSync(fileName, 'utf8'))
-  if (!Array.isArray(rows) || rows.some(row => !Array.isArray(row) || row.length !== 3 ||
-    row.some(value => typeof value !== 'string' || !value.trim()))) {
+  if (!Array.isArray(rows) || !rows.every(validRow)) {
     throw new Error(`Invalid phrase row in ${group}, expected [source, en-US, zh-TW]`)
   }
   return rows
@@ -145,6 +168,9 @@ const rawRuntimeSources = fs.readdirSync(sourceRoot, { recursive: true })
   .filter((file) => !file.includes('i18n\\pages') && !file.includes('i18n/pages'))
   .filter((file) => !/\.test\.ts$/.test(file))
   .map((file) => normalizePhrase(fs.readFileSync(path.join(sourceRoot, file), 'utf8')))
+// Core Chinese messages are also localized in shared components. Never count
+// translated columns or the page dictionaries themselves as source text.
+rawRuntimeSources.push(...Object.values(coreMessages).map(([source]) => normalizePhrase(source)))
 
 const sourceMatches = new Map()
 function phraseExistsInSource(phrase) {
@@ -247,4 +273,5 @@ if (errors.length) {
   process.exitCode = 1
 } else {
   console.log(`Verified ${phraseCount} localized phrases across ${groups.size} lazy catalogs.`)
+  console.log(`Verified ${Object.keys(coreMessages).length} core messages in three languages.`)
 }

@@ -1,4 +1,7 @@
 import { readFileSync } from 'node:fs'
+import { zhCNMessages as zhCN, type LocaleMessages } from '@/i18n/messages/zh-CN'
+import { zhTWMessages as zhTW } from '@/i18n/messages/zh-TW'
+import { enUSMessages as enUS } from '@/i18n/messages/en-US'
 import { createSSRApp, nextTick, reactive, ssrContextKey } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import FilesView from './FilesView.vue'
@@ -684,32 +687,29 @@ describe('FilesView remote download', () => {
   })
 
   it('presents the feature as a regular remote download in every locale', () => {
-    const remoteDownloadCopy = (locale: string) => locale
-      .split('\n')
-      .filter((line) => line.includes('files.remoteDownload.'))
+    const remoteDownloadCopy = (messages: LocaleMessages) => Object.entries(messages)
+      .filter(([key]) => key.startsWith('files.remoteDownload.'))
+      .map(([, value]) => value)
       .join('\n')
-    const zhCN = remoteDownloadCopy(readFileSync(new URL('../i18n/messages/zh-CN.ts', import.meta.url), 'utf8'))
-    const zhTW = remoteDownloadCopy(readFileSync(new URL('../i18n/messages/zh-TW.ts', import.meta.url), 'utf8'))
-    const enUS = remoteDownloadCopy(readFileSync(new URL('../i18n/messages/en-US.ts', import.meta.url), 'utf8'))
 
-    expect(zhCN).toContain("'files.remoteDownload.label': '远程下载'")
-    expect(zhCN).toContain("'files.remoteDownload.tooltip': '从链接下载，关闭页面后仍会继续'")
-    expect(zhCN).toContain("'files.remoteDownload.dialogDescription': '从链接下载到 {target}，关闭页面后仍会继续。'")
-    expect(zhCN).toContain("'files.remoteDownload.note': '支持公开 HTTP/HTTPS、.torrent 和公开 btih 磁力，最多 10 GiB。私有任务请导入种子。BT 需要额外磁盘暂存；重启后任务中断。完整链接不保存。'")
-    expect(zhCN).toContain("'files.remoteDownload.tasksDescription': '关闭页面后仍会继续。'")
-    expect(zhCN).not.toMatch(/离线下载|后台任务|后台下载/)
-    expect(zhTW).toContain('"files.remoteDownload.label": "遠端下載"')
-    expect(zhTW).toContain('"files.remoteDownload.tooltip": "從連結下載，關閉頁面後仍會繼續"')
-    expect(zhTW).toContain('"files.remoteDownload.dialogDescription": "從連結下載到 {target}，關閉頁面後仍會繼續。"')
-    expect(zhTW).toContain('"files.remoteDownload.note": "支援公開 HTTP/HTTPS、.torrent 與公開 btih 磁力，最多 10 GiB。私有任務請匯入種子。BT 需要額外磁碟暫存；重新啟動後任務中斷。完整連結不儲存。"')
-    expect(zhTW).toContain('"files.remoteDownload.tasksDescription": "關閉頁面後仍會繼續。"')
-    expect(zhTW).not.toMatch(/離線下載|背景任務|背景下載/)
-    expect(enUS).toContain("'files.remoteDownload.label': 'Remote download'")
-    expect(enUS).toContain("'files.remoteDownload.tooltip': 'Download from a link; it continues after you close this page'")
-    expect(enUS).toContain("'files.remoteDownload.dialogDescription': 'Download from a link to {target}; it continues after you close this page.'")
-    expect(enUS).toContain("'files.remoteDownload.note': 'Supports public HTTP/HTTPS, .torrent and public btih magnets, up to 10 GiB. Import the torrent for private downloads. BT needs extra temporary disk space. Restart interrupts tasks. Full links are not saved.'")
-    expect(enUS).toContain("'files.remoteDownload.tasksDescription': 'Downloads continue after you close this page.'")
-    expect(enUS).not.toMatch(/offline download|background task|background download/i)
+    expect(zhCN['files.remoteDownload.label']).toBe('远程下载')
+    expect(zhCN['files.remoteDownload.tooltip']).toBe('从链接下载，关闭页面后仍会继续')
+    expect(zhCN['files.remoteDownload.dialogDescription']).toBe('从链接下载到 {target}，关闭页面后仍会继续。')
+    expect(zhCN['files.remoteDownload.note']).toBe('支持公开 HTTP/HTTPS、.torrent 和公开 btih 磁力，最多 10 GiB。私有任务请导入种子。BT 需要额外磁盘暂存；重启后任务中断。完整链接不保存。')
+    expect(zhCN['files.remoteDownload.tasksDescription']).toBe('关闭页面后仍会继续。')
+    expect(remoteDownloadCopy(zhCN)).not.toMatch(/离线下载|后台任务|后台下载/)
+    expect(zhTW['files.remoteDownload.label']).toBe('遠端下載')
+    expect(zhTW['files.remoteDownload.tooltip']).toBe('從連結下載，關閉頁面後仍會繼續')
+    expect(zhTW['files.remoteDownload.dialogDescription']).toBe('從連結下載到 {target}，關閉頁面後仍會繼續。')
+    expect(zhTW['files.remoteDownload.note']).toBe('支援公開 HTTP/HTTPS、.torrent 與公開 btih 磁力，最多 10 GiB。私有任務請匯入種子。BT 需要額外磁碟暫存；重新啟動後任務中斷。完整連結不儲存。')
+    expect(zhTW['files.remoteDownload.tasksDescription']).toBe('關閉頁面後仍會繼續。')
+    expect(remoteDownloadCopy(zhTW)).not.toMatch(/離線下載|背景任務|背景下載/)
+    expect(enUS['files.remoteDownload.label']).toBe('Remote download')
+    expect(enUS['files.remoteDownload.tooltip']).toBe('Download from a link; it continues after you close this page')
+    expect(enUS['files.remoteDownload.dialogDescription']).toBe('Download from a link to {target}; it continues after you close this page.')
+    expect(enUS['files.remoteDownload.note']).toBe('Supports public HTTP/HTTPS, .torrent and public btih magnets, up to 10 GiB. Import the torrent for private downloads. BT needs extra temporary disk space. Restart interrupts tasks. Full links are not saved.')
+    expect(enUS['files.remoteDownload.tasksDescription']).toBe('Downloads continue after you close this page.')
+    expect(remoteDownloadCopy(enUS)).not.toMatch(/offline download|background task|background download/i)
   })
 
   it('creates a background job for the snapshotted target and clears the signed URL from view state', async () => {
