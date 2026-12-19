@@ -106,6 +106,8 @@ describe('isolated public theme', () => {
       data: expect.objectContaining({ counts: expect.objectContaining({ total: 0 }) }) }), '*')
     expect(JSON.stringify(post.mock.calls[0]![0])).not.toContain('secret')
     // Flags, system marks and region anchors arrive in a follow-up snapshot once the lazy asset chunk resolves.
-    await vi.waitFor(() => expect(post.mock.calls.length).toBeGreaterThan(1))
+    await vi.dynamicImportSettled()
+    expect(post.mock.calls.length).toBeGreaterThan(1)
+    expect(post).toHaveBeenNthCalledWith(2, expect.objectContaining({ source: 'kpanel-share', type: 'snapshot', schema: 2 }), '*')
   })
 })
