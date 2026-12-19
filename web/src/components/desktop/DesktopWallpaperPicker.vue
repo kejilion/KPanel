@@ -252,10 +252,10 @@ watch(() => props.visible, (visible) => {
         :data-wallpaper-option="wallpaper.id"
         @click="emit('select', wallpaper.id)"
       >
-        <span
+        <img
           class="desktop-wallpaper-picker__preview"
-          :style="{ backgroundImage: `url('${wallpaper.src}')` }"
-          aria-hidden="true"
+          :src="wallpaper.src"
+          alt="" loading="lazy" decoding="async" draggable="false"
         />
         <span class="desktop-wallpaper-picker__copy">
           <strong>{{ i18n.t(wallpaper.nameKey) }}</strong>
@@ -330,10 +330,11 @@ watch(() => props.visible, (visible) => {
             :aria-label="wallpaper.name"
             @click="emit('select', customWallpaperID(wallpaper.id), wallpaper)"
           >
-            <span
+            <img
               class="desktop-wallpaper-picker__preview"
-              :style="{ backgroundImage: `url('${api.desktop.wallpaperThumbURL(wallpaper.id)}')`, backgroundPosition: wallpaperFocusPosition(wallpaper) }"
-              aria-hidden="true"
+              :src="api.desktop.wallpaperThumbURL(wallpaper.id)"
+              :style="{ objectPosition: wallpaperFocusPosition(wallpaper) }"
+              alt="" loading="lazy" decoding="async" draggable="false"
             />
           </button>
           <span class="desktop-custom-wallpapers__footer">

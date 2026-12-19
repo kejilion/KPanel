@@ -143,6 +143,11 @@ describe('DesktopWallpaperPicker uploaded wallpapers', () => {
 
     const item = wrapper.get(`[data-custom-wallpaper="${uploaded.id}"]`)
     expect(item.text()).toContain('晚霞山谷')
+    const preview = item.get('img')
+    expect(preview.attributes('src')).toBe(api.desktop.wallpaperThumbURL(uploaded.id))
+    expect(preview.element.style.objectPosition).toBe('70% 35%')
+    expect(preview.attributes('loading')).toBe('lazy')
+    expect(wrapper.get('[data-wallpaper-option] img').attributes('loading')).toBe('lazy')
     await item.get('button[aria-pressed]').trigger('click')
     expect(wrapper.emitted('select')?.[0]).toEqual([`custom:${uploaded.id}`, uploaded])
 

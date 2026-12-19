@@ -2229,7 +2229,7 @@ watch(windowActive, syncJobPollingForWindow)
   border-radius: 999px;
   color: var(--text-tertiary);
   background: var(--surface-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .app-grid {
@@ -2292,7 +2292,7 @@ watch(windowActive, syncJobPollingForWindow)
   color: var(--brand);
   background: var(--brand-soft);
   border-radius: 999px;
-  font-size: 10px;
+  font-size: 12px;
   font-style: normal;
   font-weight: 700;
 }
@@ -2390,7 +2390,7 @@ watch(windowActive, syncJobPollingForWindow)
   border-radius: 999px;
   color: var(--text-tertiary);
   background: var(--surface-muted);
-  font-size: 10px;
+  font-size: 12px;
   font-style: normal;
 }
 
@@ -2431,7 +2431,7 @@ watch(windowActive, syncJobPollingForWindow)
   align-items: center;
   overflow: hidden;
   color: var(--text-tertiary);
-  font-size: 11px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2588,7 +2588,7 @@ watch(windowActive, syncJobPollingForWindow)
 
 .app-detail-section > header small {
   color: var(--text-tertiary);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .app-detail-section--domain {
@@ -2735,7 +2735,7 @@ watch(windowActive, syncJobPollingForWindow)
 
 .access-card small {
   color: var(--text-tertiary);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .danger-zone {
@@ -3141,7 +3141,6 @@ watch(windowActive, syncJobPollingForWindow)
 
   .market-result {
     gap: 5px;
-    font-size: 11px;
   }
 
   .app-job-banner__percent {
