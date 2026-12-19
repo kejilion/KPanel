@@ -6037,7 +6037,7 @@ div.resource-name {
   border: 0;
   border-radius: calc(var(--radius-sm) - 2px);
   cursor: pointer;
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .theme-color-preview__modes button.is-active {

@@ -1706,6 +1706,16 @@ onBeforeUnmount(() => settingsReads.abort())
   .settings-browser ~ .wallpaper-section { contain-intrinsic-block-size: auto 100rem; }
 }
 
+.page--narrow,
+.settings-browser {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.settings-section .field {
+  min-width: 0;
+  font-size: 14px;
+}
+
 .settings-browser {
   display: grid;
   gap: 13px;
@@ -1872,6 +1882,7 @@ onBeforeUnmount(() => settingsReads.abort())
 
 .security-entry-input input {
   flex: 1;
+  min-width: 0;
 }
 
 .security-entry-actions {

@@ -1912,14 +1912,9 @@ watch(windowActive, syncJobPollingForWindow)
 
 <style scoped>
 .app-onboarding-trigger { min-height: 36px; font-size: 14px; }
-.market-segment.market-source-filter button,
-.market-categories button.market-category--local,
 .app-card--local .button,
-.app-card--local .app-card__description,
 .app-card--local :deep(.status-badge),
 .app-local-warning { font-size: 14px; }
-.market-categories .market-category--local span { font-size: 12px; }
-.app-card--local .app-card__recent { font-size: 12px; }
 .app-card--local .app-card__meta em,
 .app-card--local .app-card__runtime,
 .app-detail-head--local .source-pill { font-size: 13px; }
@@ -1963,6 +1958,7 @@ watch(windowActive, syncJobPollingForWindow)
   --market-accent-soft: color-mix(in srgb, var(--market-accent) 12%, transparent);
   --success: var(--brand);
   container: app-market / inline-size;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .market-hero {
@@ -2040,8 +2036,8 @@ watch(windowActive, syncJobPollingForWindow)
 }
 
 .market-toolbar {
-  display: grid;
-  grid-template-columns: minmax(240px, 1fr) auto auto;
+  display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   align-items: center;
   padding: 14px;
@@ -2053,6 +2049,7 @@ watch(windowActive, syncJobPollingForWindow)
 
 .market-search {
   display: flex;
+  flex: 1 1 15rem;
   align-items: center;
   gap: 10px;
   min-width: 0;
@@ -2069,6 +2066,7 @@ watch(windowActive, syncJobPollingForWindow)
 }
 
 .market-search input {
+  min-width: 0;
   width: 100%;
   height: 42px;
   border: 0;
@@ -2079,6 +2077,8 @@ watch(windowActive, syncJobPollingForWindow)
 
 .market-segment {
   display: flex;
+  max-width: 100%;
+  overflow-x: auto;
   gap: 4px;
   padding: 4px;
   border-radius: 12px;
@@ -2087,6 +2087,7 @@ watch(windowActive, syncJobPollingForWindow)
 
 .market-segment button,
 .market-categories button {
+  font-size: 14px;
   border: 0;
   color: var(--text-secondary);
   background: transparent;
@@ -2094,9 +2095,8 @@ watch(windowActive, syncJobPollingForWindow)
 }
 
 .market-segment button {
-  padding: 8px 11px;
+  padding: 8px 10px;
   border-radius: 9px;
-  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -2123,7 +2123,6 @@ watch(windowActive, syncJobPollingForWindow)
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--surface);
-  font-size: 13px;
 }
 
 .market-categories button span {
@@ -2142,6 +2141,10 @@ watch(windowActive, syncJobPollingForWindow)
 }
 
 @container app-market (max-width: 67.5rem) {
+  .market-search {
+    flex-basis: 100%;
+  }
+
   .app-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -2312,7 +2315,7 @@ watch(windowActive, syncJobPollingForWindow)
   display: -webkit-box;
   overflow: hidden;
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.65;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
@@ -2554,13 +2557,13 @@ watch(windowActive, syncJobPollingForWindow)
   gap: 7px;
   align-items: center;
   color: var(--text-primary);
-  font-size: 12px;
+  font-size: 14px;
   text-decoration: none;
 }
 
 .domain-form {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
   align-items: end;
 }
@@ -2878,15 +2881,12 @@ watch(windowActive, syncJobPollingForWindow)
   background: var(--terminal-wallpaper-background, var(--terminal-shell-background, #0b1214));
 }
 
+.domain-form .field {
+  min-width: 0;
+  font-size: 14px;
+}
+
 @media (max-width: 980px) {
-  .market-toolbar {
-    grid-template-columns: 1fr;
-  }
-
-  .market-segment {
-    overflow-x: auto;
-  }
-
   .app-detail-grid {
     grid-template-columns: 1fr;
   }

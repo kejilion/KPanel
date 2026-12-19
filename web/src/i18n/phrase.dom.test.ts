@@ -49,7 +49,11 @@ it('restores only translated values and leaves editor, terminal and business dat
   }
 })
 
-it.each(['active', 'switched', 'closed'])('handles a failed page catalog when %s', async state => {
+it.each([
+  ['active', 'zh-CN'],
+  ['switched', 'zh-TW'],
+  ['closed', 'en-US'],
+])('handles a failed page catalog when %s', async (state, expected) => {
   const preference = 'kejilion-panel-locale'
   const previous = localStorage.getItem(preference)
   let fail!: (error: Error) => void
@@ -67,7 +71,6 @@ it.each(['active', 'switched', 'closed'])('handles a failed page catalog when %s
     if (state === 'closed') wrapper.unmount()
     fail(new Error('offline'))
     await flushPromises()
-    const expected = state === 'active' ? 'zh-CN' : state === 'switched' ? 'zh-TW' : 'en-US'
     expect(getLocale()).toBe(expected)
     expect(document.documentElement.lang).toBe(expected)
     expect(localStorage.getItem(preference)).toBe(previous)

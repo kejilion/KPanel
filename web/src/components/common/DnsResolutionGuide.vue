@@ -102,6 +102,7 @@ async function copy(value: string): Promise<void> {
 <style scoped>
 .dns-guide {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 11px;
   padding: 14px;
   border: 1px solid color-mix(in srgb, var(--blue) 22%, var(--border));
@@ -117,6 +118,7 @@ async function copy(value: string): Promise<void> {
 
 .dns-guide header > div {
   display: grid;
+  min-width: 0;
   gap: 3px;
 }
 
@@ -124,8 +126,12 @@ async function copy(value: string): Promise<void> {
 .dns-guide p,
 .dns-guide nav > span {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.5;
+}
+
+.dns-guide code {
+  font-size: inherit;
 }
 
 .dns-guide p {
@@ -154,6 +160,7 @@ async function copy(value: string): Promise<void> {
 .dns-guide__records button,
 .dns-guide nav a {
   display: inline-flex;
+  font-size: 14px;
   min-width: 0;
   align-items: center;
   gap: 7px;
@@ -172,20 +179,18 @@ async function copy(value: string): Promise<void> {
 
 .dns-guide__records b {
   color: var(--blue);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .dns-guide__records code {
   min-width: 0;
   flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
   text-align: left;
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .dns-guide nav a {
-  font-size: 11px;
   font-weight: 600;
 }
 
@@ -203,7 +208,7 @@ async function copy(value: string): Promise<void> {
   border-radius: 4px;
   color: #fff;
   background: #1766d2;
-  font-size: 9px;
+  font-size: 12px;
   font-style: normal;
 }
 
@@ -226,6 +231,7 @@ async function copy(value: string): Promise<void> {
 .dns-guide--compact .dns-guide__records,
 .dns-guide--compact nav {
   grid-column: 2;
+  gap: 4px;
 }
 
 .dns-guide--compact .dns-guide__records button,
@@ -234,31 +240,13 @@ async function copy(value: string): Promise<void> {
   padding: 2px 5px;
 }
 
-.dns-guide--compact .dns-guide__records,
-.dns-guide--compact nav {
-  flex-wrap: nowrap;
-  gap: 4px;
-}
-
-.dns-guide--compact nav > span,
-.dns-guide--compact nav a {
-  font-size: 10px;
-  white-space: nowrap;
-}
-
-.dns-guide--compact nav svg,
-.dns-guide--compact nav i {
-  width: 13px;
-  height: 13px;
-}
-
 .dns-guide--compact nav a {
   gap: 4px;
 }
 
 @media (max-width: 640px) {
   .dns-guide--compact {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .dns-guide--compact header,
@@ -266,7 +254,6 @@ async function copy(value: string): Promise<void> {
   .dns-guide--compact nav {
     grid-column: 1;
     grid-row: auto;
-    flex-wrap: wrap;
   }
 
   .dns-guide__records button {
