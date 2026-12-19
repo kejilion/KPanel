@@ -1,29 +1,27 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { Power, RefreshCw } from '@lucide/vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
 import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingState from '@/components/feedback/LoadingState.vue'
 import { phrase, translatePhrase } from '@/i18n/phrase'
-import { ApiError, api } from '@/lib/api'
+import { api } from '@/lib/api'
+import { reasonMessage, useSystemSnapshot, type SystemDialogProps } from '@/composables/useSystemSnapshot'
 import { formatBytes } from '@/lib/format'
 import { useToast } from '@/stores/toast'
-import type { TrafficShutdownSnapshot } from '@/types/api'
 
-const props = withDefaults(defineProps<{ open: boolean; readable: boolean; writable: boolean; unavailableReason?: string }>(), {
-  unavailableReason: '',
-})
+const props = withDefaults(defineProps<SystemDialogProps>(), { unavailableReason: '' })
 const emit = defineEmits<{ close: [] }>()
 const toast = useToast()
-const snapshot = ref<TrafficShutdownSnapshot>()
-const loading = ref(false)
-const refreshing = ref(false)
 const running = ref(false)
-const error = ref('')
 const rxThresholdGiB = ref(100)
 const txThresholdGiB = ref(100)
 const resetDay = ref(1)
-let controller: AbortController | undefined
+const { snapshot, loading, refreshing, error, load } = useSystemSnapshot(props, api.system.trafficShutdown, '无法读取限流关机状态。', value => {
+  if (value.rxThresholdGiB > 0) rxThresholdGiB.value = value.rxThresholdGiB
+  if (value.txThresholdGiB > 0) txThresholdGiB.value = value.txThresholdGiB
+  if (value.resetDay > 0) resetDay.value = value.resetDay
+})
 
 const formValid = computed(() =>
   Number.isInteger(rxThresholdGiB.value) && rxThresholdGiB.value >= 1 && rxThresholdGiB.value <= 8_388_607 &&
@@ -34,27 +32,6 @@ const formValid = computed(() =>
 const healthLabel = computed(() => ({
   ready: phrase('运行正常'), disabled: phrase('未启用'), inconsistent: phrase('配置不完整'),
 }[snapshot.value?.health || 'disabled']))
-
-async function load(silent = false): Promise<void> {
-  if (!props.open || !props.readable) return
-  controller?.abort()
-  controller = new AbortController()
-  if (silent) refreshing.value = true
-  else loading.value = true
-  error.value = ''
-  try {
-    snapshot.value = await api.system.trafficShutdown(controller.signal)
-    if (snapshot.value.rxThresholdGiB > 0) rxThresholdGiB.value = snapshot.value.rxThresholdGiB
-    if (snapshot.value.txThresholdGiB > 0) txThresholdGiB.value = snapshot.value.txThresholdGiB
-    if (snapshot.value.resetDay > 0) resetDay.value = snapshot.value.resetDay
-  } catch (reason) {
-    if (reason instanceof DOMException && reason.name === 'AbortError') return
-    error.value = reason instanceof ApiError ? reason.message : '无法读取限流关机状态。'
-  } finally {
-    loading.value = false
-    refreshing.value = false
-  }
-}
 
 async function execute(action: 'enable' | 'disable'): Promise<void> {
   if (!props.writable || running.value || !snapshot.value?.resourceVersion || (action === 'enable' && !formValid.value)) return
@@ -76,19 +53,12 @@ async function execute(action: 'enable' | 'disable'): Promise<void> {
     toast.success(result.changed ? '限流关机配置已更新' : '限流关机配置无需变更', result.message)
     await load(true)
   } catch (reason) {
-    toast.danger('限流关机操作失败', reason instanceof ApiError ? reason.message : 'Agent 未能完成限流关机操作。')
+    toast.danger('限流关机操作失败', reasonMessage(reason, 'Agent 未能完成限流关机操作。'))
     await load(true)
   } finally {
     running.value = false
   }
 }
-
-watch(() => [props.open, props.readable] as const, ([open, readable]) => {
-  if (open && readable) void load()
-  else controller?.abort()
-}, { immediate: true })
-
-onBeforeUnmount(() => controller?.abort())
 </script>
 
 <template>

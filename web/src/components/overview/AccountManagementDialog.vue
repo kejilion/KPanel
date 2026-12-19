@@ -1,24 +1,19 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { KeyRound, RefreshCw, ShieldCheck, UserPlus, Users } from '@lucide/vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
 import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingState from '@/components/feedback/LoadingState.vue'
 import { phrase, translatePhrase } from '@/i18n/phrase'
-import { ApiError, api } from '@/lib/api'
+import { api } from '@/lib/api'
+import { reasonMessage, useSystemSnapshot, type SystemDialogProps } from '@/composables/useSystemSnapshot'
 import { useToast } from '@/stores/toast'
 import type { AccountManagementActionInput, AccountManagementSnapshot, SystemAccount } from '@/types/api'
 
-const props = withDefaults(defineProps<{ open: boolean; readable: boolean; writable: boolean; unavailableReason?: string }>(), {
-  unavailableReason: '',
-})
+const props = withDefaults(defineProps<SystemDialogProps>(), { unavailableReason: '' })
 const emit = defineEmits<{ close: [] }>()
 const toast = useToast()
-const snapshot = ref<AccountManagementSnapshot>()
-const loading = ref(false)
-const refreshing = ref(false)
 const running = ref(false)
-const error = ref('')
 const activeTab = ref<'accounts' | 'ssh' | 'migration'>('accounts')
 const search = ref('')
 const showSystem = ref(false)
@@ -36,7 +31,10 @@ const rootLogin = ref<'enabled' | 'key-only' | 'disabled'>('key-only')
 const migrationUsername = ref('operator')
 const migrationCredential = ref<'password' | 'key'>('key')
 const migrationSecret = ref('')
-let controller: AbortController | undefined
+const { snapshot, loading, refreshing, error, load } = useSystemSnapshot(props, api.system.accounts, '无法读取系统账户。', value => {
+  passwordAuthentication.value = value.sshPolicy.passwordAuthentication
+  if (value.sshPolicy.rootLogin !== 'custom') rootLogin.value = value.sshPolicy.rootLogin
+})
 
 function validSecretFrame(value: string, minimum: number, maximum: number): boolean {
   if (value.includes('\n') || value.includes('\r') || value.includes('\0')) return false
@@ -78,26 +76,6 @@ function rootLoginLabel(value: AccountManagementSnapshot['sshPolicy']['rootLogin
   return phrase(({ enabled: '密码或密钥', 'key-only': '仅密钥', disabled: '禁止登录', custom: '自定义配置' } as const)[value])
 }
 
-async function load(silent = false): Promise<void> {
-  if (!props.open || !props.readable) return
-  controller?.abort()
-  controller = new AbortController()
-  if (silent) refreshing.value = true
-  else loading.value = true
-  error.value = ''
-  try {
-    snapshot.value = await api.system.accounts(controller.signal)
-    passwordAuthentication.value = snapshot.value.sshPolicy.passwordAuthentication
-    if (snapshot.value.sshPolicy.rootLogin !== 'custom') rootLogin.value = snapshot.value.sshPolicy.rootLogin
-  } catch (reason) {
-    if (reason instanceof DOMException && reason.name === 'AbortError') return
-    error.value = reason instanceof ApiError ? reason.message : '无法读取系统账户。'
-  } finally {
-    loading.value = false
-    refreshing.value = false
-  }
-}
-
 async function execute(input: AccountManagementActionInput, confirmation = ''): Promise<boolean> {
   if (!props.writable || running.value || !snapshot.value?.resourceVersion) return false
   if (confirmation && typeof window !== 'undefined' && !window.confirm(translatePhrase(confirmation))) return false
@@ -108,7 +86,7 @@ async function execute(input: AccountManagementActionInput, confirmation = ''): 
     await load(true)
     return true
   } catch (reason) {
-    toast.danger('账户操作失败', reason instanceof ApiError ? reason.message : 'Agent 未能完成账户操作。')
+    toast.danger('账户操作失败', reasonMessage(reason, 'Agent 未能完成账户操作。'))
     await load(true)
     return false
   } finally {
@@ -213,13 +191,6 @@ async function migrateRoot(): Promise<void> {
 watch(createCredential, (credential) => {
   if (credential === 'key' && createRole.value === 'administrator') createRole.value = 'passwordless-admin'
 })
-
-watch(() => [props.open, props.readable] as const, ([open, readable]) => {
-  if (open && readable) void load()
-  else controller?.abort()
-}, { immediate: true })
-
-onBeforeUnmount(() => controller?.abort())
 </script>
 
 <template>

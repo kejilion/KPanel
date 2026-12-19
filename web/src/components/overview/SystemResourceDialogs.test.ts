@@ -103,6 +103,48 @@ describe('overview system resource dialogs', () => {
     expect(wrapper.text()).toContain('需要升级 Agent')
   })
 
+  it.each(['open', 'readable'] as const)('ignores late snapshots when %s becomes false and true again', async key => {
+    let first!: (value: typeof emptySnapshot) => void
+    let second!: (value: typeof emptySnapshot) => void
+    mocks.hosts.mockReturnValueOnce(new Promise(resolve => { first = resolve }))
+      .mockReturnValueOnce(new Promise(resolve => { second = resolve }))
+    const wrapper = mount(HostsManagerDialog, {
+      props: { ...commonProps, open: true },
+      global: { stubs: { teleport: true } },
+    })
+    const signal = mocks.hosts.mock.calls[0]?.[0] as AbortSignal
+    await wrapper.setProps({ [key]: false })
+    expect(signal.aborted).toBe(true)
+    await wrapper.setProps({ [key]: true })
+    first({ ...emptySnapshot, total: 99 })
+    await flushPromises()
+    expect(wrapper.find('.loading-state').exists()).toBe(true)
+    expect(wrapper.find('form').exists()).toBe(false)
+    second({ ...emptySnapshot, resourceVersion: 'new' })
+    await flushPromises()
+    expect(wrapper.find('.loading-state').exists()).toBe(false)
+    expect(wrapper.text()).toContain('共 0 条记录')
+    await wrapper.setProps({ [key]: false })
+    mocks.hosts.mockRejectedValueOnce(new Error('unavailable'))
+    await wrapper.setProps({ [key]: true })
+    await flushPromises()
+    expect(wrapper.find('form').exists()).toBe(false)
+    await wrapper.get('.error-state__actions button').trigger('click')
+    const retry = mocks.hosts.mock.calls[3]?.[0] as AbortSignal
+    await flushPromises()
+    expect(wrapper.find('form').exists()).toBe(true)
+    expect(retry.aborted).toBe(false)
+    expect(mocks.resourceAction).not.toHaveBeenCalled()
+    mocks.hosts.mockReturnValueOnce(new Promise(resolve => { first = resolve }))
+    await wrapper.get('button[aria-label="刷新 Hosts"]').trigger('click')
+    const refresh = mocks.hosts.mock.calls[4]?.[0] as AbortSignal
+    wrapper.unmount()
+    expect(refresh.aborted).toBe(true)
+    first(emptySnapshot)
+    await flushPromises()
+    expect(mocks.hosts).toHaveBeenCalledTimes(5)
+  })
+
   it('adds a typed Hosts entry with the latest resource version and rereads state', async () => {
     const wrapper = mount(HostsManagerDialog, {
       props: { ...commonProps, open: true },

@@ -1,57 +1,24 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { ref } from 'vue'
 import { Network, RefreshCw } from '@lucide/vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
 import EmptyState from '@/components/feedback/EmptyState.vue'
 import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingState from '@/components/feedback/LoadingState.vue'
 import { phrase, translatePhrase } from '@/i18n/phrase'
-import { ApiError, api } from '@/lib/api'
+import { api } from '@/lib/api'
+import { reasonMessage, useSystemSnapshot, type SystemDialogProps } from '@/composables/useSystemSnapshot'
 import { useToast } from '@/stores/toast'
-import type { NetworkInterfaceEntry, NetworkInterfacesSnapshot } from '@/types/api'
+import type { NetworkInterfaceEntry } from '@/types/api'
 
-const props = withDefaults(
-  defineProps<{
-    open: boolean
-    readable: boolean
-    writable: boolean
-    unavailableReason?: string
-  }>(),
-  { unavailableReason: '' },
-)
+const props = withDefaults(defineProps<SystemDialogProps>(), { unavailableReason: '' })
 const emit = defineEmits<{ close: [] }>()
 const toast = useToast()
-const snapshot = ref<NetworkInterfacesSnapshot>()
-const loading = ref(false)
-const refreshing = ref(false)
+const { snapshot, loading, refreshing, error, load } = useSystemSnapshot(props, api.system.networkInterfaces, '无法读取网卡状态。')
 const runningInterface = ref('')
-const error = ref('')
-let controller: AbortController | undefined
-
-function reasonMessage(reason: unknown, fallback: string): string {
-  return reason instanceof ApiError ? reason.message : fallback
-}
 
 function isEnabled(entry: NetworkInterfaceEntry): boolean {
   return entry.state.toLowerCase() === 'up'
-}
-
-async function load(silent = false): Promise<void> {
-  if (!props.open || !props.readable) return
-  controller?.abort()
-  controller = new AbortController()
-  if (silent) refreshing.value = true
-  else loading.value = true
-  error.value = ''
-  try {
-    snapshot.value = await api.system.networkInterfaces(controller.signal)
-  } catch (reason) {
-    if (reason instanceof DOMException && reason.name === 'AbortError') return
-    error.value = reasonMessage(reason, '无法读取网卡状态。')
-  } finally {
-    loading.value = false
-    refreshing.value = false
-  }
 }
 
 async function setInterfaceState(entry: NetworkInterfaceEntry): Promise<void> {
@@ -82,17 +49,6 @@ async function setInterfaceState(entry: NetworkInterfaceEntry): Promise<void> {
     runningInterface.value = ''
   }
 }
-
-watch(
-  () => [props.open, props.readable] as const,
-  ([open, readable]) => {
-    if (open && readable) void load()
-    else controller?.abort()
-  },
-  { immediate: true },
-)
-
-onBeforeUnmount(() => controller?.abort())
 </script>
 
 <template>

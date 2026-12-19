@@ -1,24 +1,19 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { RefreshCw, Search } from '@lucide/vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
 import EmptyState from '@/components/feedback/EmptyState.vue'
 import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingState from '@/components/feedback/LoadingState.vue'
 import { phrase } from '@/i18n/phrase'
-import { ApiError, api } from '@/lib/api'
-import type { PortUsageContainer, PortUsageEntry, PortUsageSnapshot } from '@/types/api'
+import { api } from '@/lib/api'
+import { useSystemSnapshot, type SystemReadDialogProps } from '@/composables/useSystemSnapshot'
+import type { PortUsageContainer, PortUsageEntry } from '@/types/api'
 
-const props = withDefaults(defineProps<{ open: boolean; readable: boolean; unavailableReason?: string }>(), {
-  unavailableReason: '',
-})
+const props = withDefaults(defineProps<SystemReadDialogProps>(), { unavailableReason: '' })
 const emit = defineEmits<{ close: [] }>()
-const snapshot = ref<PortUsageSnapshot>()
-const loading = ref(false)
-const refreshing = ref(false)
-const error = ref('')
+const { snapshot, loading, refreshing, error, load } = useSystemSnapshot(props, api.system.portUsage, '无法读取端口占用状态。')
 const search = ref('')
-let controller: AbortController | undefined
 
 interface ProcessGroup {
   key: string
@@ -109,31 +104,6 @@ function listenScope(address: string): string {
   if (address === '127.0.0.1' || address === '::1') return phrase('仅本机')
   return phrase('指定地址')
 }
-
-async function load(silent = false): Promise<void> {
-  if (!props.open || !props.readable) return
-  controller?.abort()
-  controller = new AbortController()
-  if (silent) refreshing.value = true
-  else loading.value = true
-  error.value = ''
-  try {
-    snapshot.value = await api.system.portUsage(controller.signal)
-  } catch (reason) {
-    if (reason instanceof DOMException && reason.name === 'AbortError') return
-    error.value = reason instanceof ApiError ? reason.message : '无法读取端口占用状态。'
-  } finally {
-    loading.value = false
-    refreshing.value = false
-  }
-}
-
-watch(() => [props.open, props.readable] as const, ([open, readable]) => {
-  if (open && readable) void load()
-  else controller?.abort()
-}, { immediate: true })
-
-onBeforeUnmount(() => controller?.abort())
 </script>
 
 <template>
