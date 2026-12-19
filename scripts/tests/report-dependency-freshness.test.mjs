@@ -29,6 +29,10 @@ import {
   validatePolicy,
 } from '../report-dependency-freshness.mjs';
 
+test('blocking module checks finish before network request deadlines start', () => {
+  assert.deepEqual(COLLECTORS.slice(0, 2).map(({ id }) => id).sort(), ['go-modules', 'npm-packages']);
+});
+
 test('Go freshness includes isolated Tor helper graphs and retains ownership scope', async () => {
   const manifests = ['go.mod', 'go.sum', 'packaging/browser/tor-helpers/conjure/go.mod', 'packaging/browser/tor-helpers/lyrebird/go.mod'];
   const calls = [];
