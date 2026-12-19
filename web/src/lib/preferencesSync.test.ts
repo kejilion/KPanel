@@ -239,15 +239,24 @@ it('keeps edits made during an in-flight save and serializes the next update', a
   expect(mocks.update.mock.calls[1]![0]).toEqual({ locale: 'zh-CN', expectedResourceVersion: 'v2' })
 })
 
+async function reconnectPreferences() {
+  window.dispatchEvent(new Event('online'))
+  await flush()
+  // Advancing fake timers starts the retry but cannot finish a cold locale import.
+  await vi.dynamicImportSettled()
+  expect(mocks.get).toHaveBeenCalledTimes(2)
+  expect(getLocale()).toBe('zh-TW')
+}
+
 it('failed initial loading never writes cached state; retry does not remount live windows', async () => {
   mocks.get.mockRejectedValueOnce(new Error('offline'))
   await startPreferencesSync('admin')
   expect(mocks.update).not.toHaveBeenCalled()
   expect(mocks.danger).toHaveBeenCalledTimes(1)
   const id = useDesktopMode().openWindow('/files', 'route.files', true)
-  window.dispatchEvent(new Event('online'))
-  await flush()
+  await reconnectPreferences()
   expect(useDesktopMode().consumeWindowLaunch(id)).toBe(true)
+  expect(mocks.update).toHaveBeenCalledTimes(1)
   expect(mocks.update.mock.calls[0]![0].desktop.windows[0].id).toBe(id)
 })
 
@@ -259,8 +268,7 @@ it('restores the untouched saved desktop when the first preferences request fail
     .mockResolvedValueOnce({ ...remote(), desktop: saved })
   await startPreferencesSync('admin')
   expect(useDesktopMode().mode.value).toBe('classic')
-  window.dispatchEvent(new Event('online'))
-  await flush()
+  await reconnectPreferences()
   expect(useDesktopMode().mode.value).toBe('desktop')
   expect(useDesktopMode().windows.value.map((window) => window.path)).toEqual(['/files'])
   expect(useDesktopMode().consumeWindowLaunch(7)).toBe(false)
