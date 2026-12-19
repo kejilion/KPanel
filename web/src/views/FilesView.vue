@@ -5328,8 +5328,6 @@ onBeforeUnmount(() => {
   display: flex;
   gap: 5px;
   padding: 0 2px 2px;
-  color: var(--muted);
-  font-size: 11px;
 }
 
 .file-row {
@@ -5425,10 +5423,11 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
+.file-grid-card > small,
 .file-name small,
 .file-row > span > small {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .file-name__mobile-meta {
