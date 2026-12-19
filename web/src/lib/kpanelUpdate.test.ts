@@ -115,6 +115,35 @@ describe('KPanel update detection', () => {
     expect(mocks.inventory).toHaveBeenCalledTimes(2)
   })
 
+  it.each([true, false])('observes a fast page during Agent health without caching it (installed=%s)', async installed => {
+    const shell = createKPanelUpdateCheck(new AbortController().signal)
+    mocks.inventory.mockResolvedValue(inventory(installed))
+    mocks.checkUpdate.mockResolvedValue({ status: 'current' })
+    const page = shell.readInventory()
+    const target = shell.pendingTarget()
+    await page
+    expect(shell.pendingTarget()).toBeUndefined()
+    expect(mocks.checkUpdate).not.toHaveBeenCalled()
+    await expect(shell.detectKPanelUpdate(target)).resolves.toBe(installed ? 'current' : 'unavailable')
+    expect(mocks.inventory).toHaveBeenCalledOnce()
+    expect(mocks.checkUpdate).toHaveBeenCalledTimes(installed ? 1 : 0)
+    await shell.readInventory()
+    expect(mocks.inventory).toHaveBeenCalledTimes(2)
+  })
+
+  it('discards an update target superseded by a manual refresh during Agent health', async () => {
+    const shell = createKPanelUpdateCheck(new AbortController().signal)
+    mocks.inventory.mockResolvedValueOnce(inventory()).mockResolvedValue(inventory(false))
+    const page = shell.readInventory()
+    const target = shell.pendingTarget()
+    await page
+    const next = shell.readInventory()
+    await expect(shell.detectKPanelUpdate(target)).resolves.toBe('unavailable')
+    await next
+    expect(mocks.inventory).toHaveBeenCalledTimes(2)
+    expect(mocks.checkUpdate).not.toHaveBeenCalled()
+  })
+
   it('isolates windows and sessions when one page leaves during a read', async () => {
     const shell = createKPanelUpdateCheck(new AbortController().signal)
     mocks.inventory.mockRejectedValueOnce(new DOMException('aborted', 'AbortError'))

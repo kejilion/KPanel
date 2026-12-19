@@ -98,7 +98,7 @@ const router = useRouter()
 const desktopBrowserHistory = createDesktopBrowserHistory(router)
 provide(desktopBrowserHistoryKey, desktopBrowserHistory)
 const shellRequests = new AbortController()
-const { readInventory, detectKPanelUpdate } = createKPanelUpdateCheck(shellRequests.signal)
+const { readInventory, pendingTarget, detectKPanelUpdate } = createKPanelUpdateCheck(shellRequests.signal)
 provide(pageInventoryKey, readInventory)
 const session = useSession()
 const panel = usePanelState()
@@ -223,7 +223,7 @@ function openKPanelUpdate(): void {
   void router.push(kpanelUpdateSettingsPath)
 }
 
-async function refreshKPanelUpdate(): Promise<void> {
+async function refreshKPanelUpdate(target: ReturnType<typeof pendingTarget>): Promise<void> {
   const agent = panel.state.agent
   if (
     checkingKPanelUpdate.value ||
@@ -237,7 +237,7 @@ async function refreshKPanelUpdate(): Promise<void> {
   checkingKPanelUpdate.value = true
   lastKPanelUpdateCheckAt = Date.now()
   try {
-    kpanelUpdateAvailable.value = (await detectKPanelUpdate()) === 'available'
+    kpanelUpdateAvailable.value = (await detectKPanelUpdate(target)) === 'available'
   } catch {
     // Registry or Agent failures must not interrupt normal navigation.
   } finally {
@@ -258,12 +258,13 @@ async function signOut(): Promise<void> {
 }
 
 async function refreshAgent(): Promise<void> {
+  const target = pendingTarget()
   try {
     const status = await api.agent.health(shellRequests.signal)
     if (shellRequests.signal.aborted) return
     panel.setAgent(status)
     session.state.agent = status
-    void refreshKPanelUpdate()
+    void refreshKPanelUpdate(target)
   } catch (error) {
     if (shellRequests.signal.aborted) return
     const previous = panel.state.agent

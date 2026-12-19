@@ -35,13 +35,22 @@ export function findKPanelApp(inventory: AppMarketInventory): AppMarketItem | un
 
 export const pageInventoryKey: InjectionKey<typeof api.apps.inventory> = Symbol('page-inventory')
 
-// Only the shell's update indicator may borrow a pending read. Pages always
-// own a fresh request and its cancellation, even in separate desktop windows.
+// Project only the update target for a health check that starts during a page read.
+// The page still owns the request, cancellation and every subsequent refresh.
+function updateTarget(inventory: AppMarketInventory) {
+  const item = findKPanelApp(inventory)
+  return item?.runtime.installed && item.runtime.resourceVersion && item.capabilities.check_update?.enabled
+    ? { id: item.id, resourceVersion: item.runtime.resourceVersion }
+    : null
+}
+
 export function createKPanelUpdateCheck(signal: AbortSignal) {
+  let revision = 0
   let pending: Promise<AppMarketInventory> | undefined
 
   async function readInventory(...args: Parameters<typeof api.apps.inventory>) {
     const request = api.apps.inventory(...args)
+    revision++
     pending = request
     try {
       return await request
@@ -50,28 +59,28 @@ export function createKPanelUpdateCheck(signal: AbortSignal) {
     }
   }
 
-  async function detectKPanelUpdate(): Promise<KPanelUpdateState> {
-    let shared: AppMarketInventory | undefined
-    while (pending && !shared && !signal.aborted) {
-      // A route change can abort the first read and start another in the same turn.
-      shared = await pending.catch(() => undefined)
+  function pendingTarget() {
+    if (pending) return { revision, result: pending.then(updateTarget).catch(() => undefined) }
+  }
+
+  async function detectKPanelUpdate(initial?: ReturnType<typeof pendingTarget>): Promise<KPanelUpdateState> {
+    let read = initial?.revision === revision ? initial : pendingTarget()
+    let target
+    while (read && !signal.aborted) {
+      target = await read.result
+      if (read.revision === revision) break
+      // Navigation replaced this read. Follow the new page or fetch a fresh target.
+      read = pendingTarget()
+      target = undefined
     }
     if (signal.aborted) return 'unavailable'
-    const inventory = shared ?? await api.apps.inventory(signal)
-    const item = findKPanelApp(inventory)
-    if (
-      signal.aborted ||
-      !item?.runtime.installed ||
-      !item.runtime.resourceVersion ||
-      !item.capabilities.check_update?.enabled
-    ) {
-      return 'unavailable'
-    }
-    const result = await api.apps.checkUpdate(item.id, item.runtime.resourceVersion, signal)
+    if (target === undefined) target = updateTarget(await api.apps.inventory(signal))
+    if (signal.aborted || !target) return 'unavailable'
+    const result = await api.apps.checkUpdate(target.id, target.resourceVersion, signal)
     return result.status === 'fixed' ? 'unavailable' : result.status
   }
 
-  return { readInventory, detectKPanelUpdate }
+  return { readInventory, pendingTarget, detectKPanelUpdate }
 }
 
 export function isKPanelSelfUpdate(job: Pick<AppInstallJob, 'action' | 'appId'>): boolean {
