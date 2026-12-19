@@ -133,6 +133,25 @@ describe('translations', () => {
       .toBe('撤銷 node-1 的存取授權？')
   })
 
+  it.each(['en-US', 'zh-TW'] as const)('does not persist %s if its shared phrases fail to load', async (locale) => {
+    const documentElement = { lang: 'zh-CN', dir: 'ltr' }
+    const setItem = vi.fn()
+    vi.stubGlobal('document', { documentElement })
+    vi.stubGlobal('window', { localStorage: { setItem } })
+    const catalog = `./pages/shared/${locale}`
+    vi.doMock(catalog, () => { throw new Error('Shared catalog unavailable') })
+    try {
+      vi.resetModules()
+      const isolated = await import('./index')
+      await expect(isolated.setLocale(locale)).resolves.toBe(false)
+      expect(documentElement.lang).toBe('zh-CN')
+      expect(isolated.t('route.overview')).toBe('概览')
+      expect(setItem).not.toHaveBeenCalled()
+    } finally {
+      vi.doUnmock(catalog)
+    }
+  })
+
   it('keeps the most recent choice during rapid language switching', async () => {
     const documentElement = { lang: '', dir: '' }
     vi.stubGlobal('document', { documentElement })

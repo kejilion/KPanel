@@ -70,8 +70,13 @@ function applyDocumentLocale(locale: SupportedLocale): void {
 
 async function loadMessages(locale: SupportedLocale): Promise<LocaleMessages> {
   if (locale === 'zh-CN') return zhCNMessages
-  if (locale === 'zh-TW') return zhTWMessages
-  return (await import('./messages/en-US')).enUSMessages
+  // App registers shared phrases on activation. Load them before committing the preference.
+  if (locale === 'zh-TW') {
+    await import('./pages/shared/zh-TW')
+    return zhTWMessages
+  }
+  const [messages] = await Promise.all([import('./messages/en-US'), import('./pages/shared/en-US')])
+  return messages.enUSMessages
 }
 
 export async function setLocale(locale: SupportedLocale, persist = true): Promise<boolean> {
