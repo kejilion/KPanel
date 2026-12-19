@@ -169,6 +169,10 @@ interface SettingsBindings {
   resetThemeColors: () => void
   securityEntry: Ref<{ enabled: boolean; path?: string; resourceVersion: string } | undefined>
   securityEntryPath: Ref<string>
+  securityEntryFailed: Ref<boolean>
+  loadInitialSettings: () => Promise<void>
+  loadSecurityEntry: () => Promise<void>
+  totpStatus: Ref<{ enabled: boolean } | undefined>
   saveSecurityEntry: (enabled: boolean, regenerate?: boolean) => Promise<void>
   totpForm: { currentPassword: string; code: string; secondFactor: string }
   totpAction: Ref<'idle' | 'enroll' | 'verify' | 'recovery' | 'rotate' | 'disable'>
@@ -216,6 +220,26 @@ function themeColorInput(value: string, type = 'text'): Event {
 }
 
 describe('SettingsView navigation', () => {
+  it('shows update details independently and retries only a failed entrance read', async () => {
+    let finish!: (result: unknown) => void
+    mocks.getTOTPStatus.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    mocks.getSecurityEntrance.mockRejectedValueOnce(new Error('offline'))
+    const view = setupView()
+    await view.loadInitialSettings()
+    expect(view.automaticUpdate.value?.resourceVersion).toBe('sha256:auto-initial')
+    expect(view.securityEntryFailed.value).toBe(true)
+    expect(view.securityEntry.value).toBeUndefined()
+    expect(view.totpStatus.value).toBeUndefined()
+    await view.loadSecurityEntry()
+    expect(view.securityEntryFailed.value).toBe(false)
+    expect(view.securityEntry.value?.resourceVersion).toBe('sha256:initial')
+    expect(mocks.getAutomaticUpdate).toHaveBeenCalledOnce()
+    expect(mocks.getTOTPStatus).toHaveBeenCalledOnce()
+    finish({ enabled: true })
+    await Promise.resolve()
+    expect(view.totpStatus.value?.enabled).toBe(true)
+  })
+
   it('selects system settings before the first render for the version route intent', () => {
     mocks.route.query = { section: 'version-updates' }
 

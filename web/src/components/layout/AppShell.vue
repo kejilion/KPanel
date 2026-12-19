@@ -59,9 +59,10 @@ import { appearanceReady, startAppearanceSync, stopAppearanceSync } from '@/lib/
 import { scenePackFromWallpaper } from '@/lib/scenePacks'
 import DesktopWallpaper from '@/components/desktop/DesktopWallpaper.vue'
 import {
-  detectKPanelUpdate,
+  createKPanelUpdateCheck,
   kpanelUpdateHint,
   kpanelUpdateSettingsPath,
+  pageInventoryKey,
 } from '@/lib/kpanelUpdate'
 import { useI18n } from '@/i18n'
 import type { MessageKey } from '@/i18n/messages/zh-CN'
@@ -96,6 +97,9 @@ const route = useRoute()
 const router = useRouter()
 const desktopBrowserHistory = createDesktopBrowserHistory(router)
 provide(desktopBrowserHistoryKey, desktopBrowserHistory)
+const shellRequests = new AbortController()
+const { readInventory, detectKPanelUpdate } = createKPanelUpdateCheck(shellRequests.signal)
+provide(pageInventoryKey, readInventory)
 const session = useSession()
 const panel = usePanelState()
 const theme = useTheme()
@@ -255,11 +259,13 @@ async function signOut(): Promise<void> {
 
 async function refreshAgent(): Promise<void> {
   try {
-    const status = await api.agent.health()
+    const status = await api.agent.health(shellRequests.signal)
+    if (shellRequests.signal.aborted) return
     panel.setAgent(status)
     session.state.agent = status
     void refreshKPanelUpdate()
   } catch (error) {
+    if (shellRequests.signal.aborted) return
     const previous = panel.state.agent
     panel.setAgent({
       connected: false,
@@ -293,6 +299,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  shellRequests.abort()
   stopAppearanceSync()
   desktopBrowserHistory.dispose()
   if (agentTimer) window.clearInterval(agentTimer)

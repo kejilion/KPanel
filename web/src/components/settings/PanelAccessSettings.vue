@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { CheckCircle2, Download, Globe2, LoaderCircle, LockKeyhole, ShieldAlert } from '@lucide/vue'
 import { api, ApiError } from '@/lib/api'
 import { matchingAppProxySites } from '@/lib/appAccess'
 import { formatHostDateTime } from '@/lib/format'
-import { kpanelAppID } from '@/lib/kpanelUpdate'
+import { kpanelAppID, pageInventoryKey } from '@/lib/kpanelUpdate'
 import { currentPanelLocation, navigatePanel, panelAccessSection, panelDomainQuery } from '@/lib/panelAccess'
 import { useI18n } from '@/i18n'
 import DnsResolutionGuide from '@/components/common/DnsResolutionGuide.vue'
@@ -16,6 +16,7 @@ import type { AppMarketItem, PanelAccessStatus, PanelDomainCheck, PublicNetworkS
 const i18n = useI18n()
 const route = useRoute()
 const controller = new AbortController()
+const readInventory = inject(pageInventoryKey, api.apps.inventory)
 const root = ref<HTMLElement>()
 const status = ref<PanelAccessStatus>()
 const kpanelItem = ref<AppMarketItem>()
@@ -77,7 +78,7 @@ async function load(): Promise<void> {
   try {
     const [access, inventory, sites, network] = await Promise.all([
       api.settings.panelAccess.get(controller.signal),
-      api.apps.inventory(controller.signal).catch(() => undefined),
+      readInventory(controller.signal).catch(() => undefined),
       api.sites.list(undefined, controller.signal).catch(() => undefined),
       api.system.publicNetwork(controller.signal).catch(() => undefined),
     ])

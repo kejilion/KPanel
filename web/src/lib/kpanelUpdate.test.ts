@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  detectKPanelUpdate,
+  createKPanelUpdateCheck,
   findKPanelApp,
   isKPanelSelfUpdate,
   isKPanelUpdateSettingsIntent,
@@ -72,10 +72,12 @@ function inventory(installed = true, canCheck = true): AppMarketInventory {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks()
+  vi.resetAllMocks()
 })
 
 describe('KPanel update detection', () => {
+  const { detectKPanelUpdate } = createKPanelUpdateCheck(new AbortController().signal)
+
   it('keeps the settings target and app-market fallback as canonical shared paths', () => {
     expect(kpanelUpdateSettingsSection).toBe('version-updates')
     expect(kpanelUpdateSettingsPath).toBe('/settings?section=version-updates')
@@ -96,7 +98,51 @@ describe('KPanel update detection', () => {
 
     await expect(detectKPanelUpdate()).resolves.toBe('available')
     expect(findKPanelApp(current)?.token).toBe('kpanel')
-    expect(mocks.checkUpdate).toHaveBeenCalledWith('thirdparty-kpanel', 'resource-version')
+    expect(mocks.checkUpdate).toHaveBeenCalledWith('thirdparty-kpanel', 'resource-version', expect.any(AbortSignal))
+  })
+
+  it('shares only a pending page read with its own shell, never a completed snapshot', async () => {
+    const shell = createKPanelUpdateCheck(new AbortController().signal)
+    const page = new AbortController()
+    mocks.inventory.mockResolvedValueOnce(inventory()).mockResolvedValue(inventory(false))
+    mocks.checkUpdate.mockResolvedValue({ status: 'available' })
+    const read = shell.readInventory(page.signal)
+    const indicator = shell.detectKPanelUpdate()
+    await expect(read).resolves.toEqual(inventory())
+    await expect(indicator).resolves.toBe('available')
+    expect(mocks.inventory.mock.calls).toEqual([[page.signal]])
+    await expect(shell.detectKPanelUpdate()).resolves.toBe('unavailable')
+    expect(mocks.inventory).toHaveBeenCalledTimes(2)
+  })
+
+  it('isolates windows and sessions when one page leaves during a read', async () => {
+    const shell = createKPanelUpdateCheck(new AbortController().signal)
+    mocks.inventory.mockRejectedValueOnce(new DOMException('aborted', 'AbortError'))
+      .mockResolvedValueOnce(inventory()).mockResolvedValueOnce(inventory(false))
+    mocks.checkUpdate.mockResolvedValue({ status: 'current' })
+    const first = shell.readInventory()
+    const second = shell.readInventory()
+    const own = shell.detectKPanelUpdate()
+    const other = detectKPanelUpdate()
+    await expect(first).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(second).resolves.toEqual(inventory())
+    await expect(own).resolves.toBe('current')
+    await expect(other).resolves.toBe('unavailable')
+    expect(mocks.inventory).toHaveBeenCalledTimes(3)
+  })
+
+  it.each([true, false])('only falls back after a failed page read if the shell is active (closed=%s)', async (closed) => {
+    const controller = new AbortController()
+    const shell = createKPanelUpdateCheck(controller.signal)
+    mocks.inventory.mockRejectedValueOnce(new Error('closed')).mockResolvedValueOnce(inventory())
+    mocks.checkUpdate.mockResolvedValue({ status: 'available' })
+    const page = shell.readInventory()
+    const check = shell.detectKPanelUpdate()
+    if (closed) controller.abort()
+    await expect(page).rejects.toThrow('closed')
+    await expect(check).resolves.toBe(closed ? 'unavailable' : 'available')
+    expect(mocks.inventory).toHaveBeenCalledTimes(closed ? 1 : 2)
+    expect(mocks.checkUpdate).toHaveBeenCalledTimes(closed ? 0 : 1)
   })
 
   it('does not query the registry when KPanel is not manageable', async () => {

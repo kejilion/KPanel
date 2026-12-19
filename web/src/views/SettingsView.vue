@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { isTouchPrimary } from '../lib/touchFocus'
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, type CSSProperties } from 'vue'
+import { computed, nextTick, onBeforeMount, onBeforeUnmount, reactive, ref, watch, type CSSProperties } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { phrase, usePhraseCatalog } from '@/i18n/phrase'
 
@@ -231,6 +231,7 @@ const usernameForm = reactive({
 const usernamePasswordUnlocked = ref(false)
 const capabilities = ref<Array<{ id: string; enabled: boolean; reason?: string }>>([])
 const securityEntry = ref<{ enabled: boolean; path?: string; resourceVersion: string }>()
+const securityEntryFailed = ref(false)
 const securityEntryPath = ref('')
 const savingSecurityEntry = ref(false)
 const totpStatus = ref<TOTPStatus>()
@@ -921,33 +922,31 @@ async function endAuthenticatedSession(): Promise<void> {
   await router.replace({ name: 'login' })
 }
 
-onMounted(async () => {
-  const [capabilityResult, entranceResult, totpResult, automaticUpdateResult] = await Promise.allSettled([
-    api.agent.capabilities(),
-    api.settings.securityEntrance.get(),
-    api.settings.totp.status(),
-    api.settings.automaticUpdate.get(),
-  ])
-  capabilities.value = capabilityResult.status === 'fulfilled' ? capabilityResult.value : []
-  if (entranceResult.status === 'fulfilled') {
-    securityEntry.value = entranceResult.value
-    securityEntryPath.value = entranceResult.value.path || ''
+async function loadSecurityEntry(): Promise<void> {
+  securityEntryFailed.value = false
+  try {
+    const entry = await api.settings.securityEntrance.get()
+    securityEntry.value = entry
+    securityEntryPath.value = entry.path || ''
+  } catch {
+    securityEntryFailed.value = true
   }
-  if (totpResult.status === 'fulfilled') {
-    totpStatus.value = totpResult.value
-  } else {
-    totpStatusError.value = totpResult.reason instanceof ApiError ? totpResult.reason.message : '无法读取两步验证状态。'
-  }
-  if (automaticUpdateResult.status === 'fulfilled') {
-    automaticUpdate.value = automaticUpdateResult.value
-  } else {
-    automaticUpdateError.value = automaticUpdateResult.reason instanceof ApiError
-      ? automaticUpdateResult.reason.message
-      : '无法读取自动更新状态。'
+}
+
+// A slow optional panel must not block the other settings or the update link.
+async function loadInitialSettings(): Promise<void> {
+  void api.agent.capabilities().then((items) => { capabilities.value = items }).catch(() => undefined)
+  void loadSecurityEntry()
+  void loadTOTPStatus()
+  try {
+    automaticUpdate.value = await api.settings.automaticUpdate.get()
+  } catch (reason) {
+    automaticUpdateError.value = reason instanceof ApiError ? reason.message : '无法读取自动更新状态。'
   }
   await focusAutomaticUpdateSection()
-})
+}
 
+onBeforeMount(loadInitialSettings)
 watch(() => route.query.section, () => {
   void focusAutomaticUpdateSection()
 })
@@ -1155,8 +1154,9 @@ onBeforeUnmount(stopKPanelReleaseRequest)
         <span><ShieldCheck :size="19" /></span>
         <div><h2>登录安全入口</h2><p>隐藏常规登录路径，减少公网扫描与撞库噪声</p></div>
         <StatusBadge
-          :status="securityEntry?.enabled ? 'connected' : 'idle'"
-          :label="securityEntry?.enabled ? '已启用' : '未启用'"
+          v-if="securityEntry"
+          :status="securityEntry.enabled ? 'connected' : 'idle'"
+          :label="securityEntry.enabled ? '已启用' : '未启用'"
         />
       </header>
       <div v-if="securityEntry" class="security-entry-form">
@@ -1184,6 +1184,10 @@ onBeforeUnmount(stopKPanelReleaseRequest)
         </div>
         <code v-if="securityEntryUrl" class="security-entry-url">{{ securityEntryUrl }}</code>
       </div>
+      <div v-else-if="securityEntryFailed" class="inline-alert inline-alert--danger" role="alert">
+        {{ i18n.t('state.errorTitle') }}
+        <button class="button-link" type="button" @click="loadSecurityEntry">{{ i18n.t('common.retry') }}</button>
+      </div>
       <p v-else class="settings-note">正在读取安全入口状态…</p>
       <p class="settings-note">安全入口是登录验证前的额外门槛，不替代强密码、会话保护和登录限速；请妥善保存入口地址。</p>
     </section>
@@ -1193,8 +1197,9 @@ onBeforeUnmount(stopKPanelReleaseRequest)
         <span><ShieldCheck :size="19" /></span>
         <div><h2>两步验证</h2><p>兼容主流身份验证器的标准 TOTP，并提供一次性恢复码</p></div>
         <StatusBadge
-          :status="totpStatus?.enabled ? 'connected' : 'idle'"
-          :label="totpStatus?.enabled ? '已启用' : '未启用'"
+          v-if="totpStatus"
+          :status="totpStatus.enabled ? 'connected' : 'idle'"
+          :label="totpStatus.enabled ? '已启用' : '未启用'"
         />
       </header>
 

@@ -94,6 +94,7 @@ vi.mock('@/stores/toast', () => ({
 
 interface AppsBindings {
   inventory: Ref<AppMarketInventory | undefined>
+  publicNetwork: Ref<{ ipv4?: string } | undefined>
   appSearchCatalog: ComputedRef<Array<{
     item: AppMarketInventory['items'][number]
     searchText: string
@@ -671,6 +672,35 @@ describe('AppsView domain binding', () => {
       '域名已绑定',
       'cloud.example.com 已生效；直接访问策略可稍后单独调整。',
     )
+  })
+
+  it('ignores a superseded site read even when the inventory also aborts', async () => {
+    mocks.inventory.mockRejectedValueOnce(new DOMException('aborted', 'AbortError'))
+      .mockResolvedValueOnce(inventory('new'))
+    mocks.listSites.mockRejectedValueOnce(new DOMException('aborted', 'AbortError'))
+      .mockResolvedValueOnce({ items: [] })
+    mocks.publicNetwork.mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined)
+    const view = setupView()
+    await Promise.all([view.load(), view.load()])
+    expect(mocks.inventory.mock.invocationCallOrder[0]).toBeLessThan(mocks.listSites.mock.invocationCallOrder[0]!)
+    expect(mocks.listSites).toHaveBeenCalledTimes(2)
+    expect(view.inventory.value).toEqual(inventory('new'))
+    expect(view.sitesWarning.value).toBe('')
+  })
+
+  it('never replaces a refreshed public address with a late result', async () => {
+    let finish!: (value: unknown) => void
+    mocks.inventory.mockResolvedValueOnce(inventory('current')).mockResolvedValueOnce(inventory('current'))
+    mocks.listSites.mockResolvedValueOnce({ items: [] }).mockResolvedValueOnce({ items: [] })
+    mocks.publicNetwork.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+      .mockResolvedValueOnce({ ipv4: '192.0.2.2' })
+    const view = setupView()
+    const previous = view.load()
+    await vi.waitFor(() => expect(view.inventory.value).toBeDefined())
+    await view.load()
+    finish({ ipv4: '192.0.2.1' })
+    await previous
+    expect(view.publicNetwork.value?.ipv4).toBe('192.0.2.2')
   })
 
   it('retries a transient site-list failure without hiding the bound domain', async () => {

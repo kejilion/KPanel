@@ -1,3 +1,4 @@
+import type { InjectionKey } from 'vue'
 import { api } from '@/lib/api'
 import type {
   AppInstallJob,
@@ -32,18 +33,41 @@ export function findKPanelApp(inventory: AppMarketInventory): AppMarketItem | un
   return inventory.items.find((item) => item.id === kpanelAppID || item.token === kpanelAppToken)
 }
 
-export async function detectKPanelUpdate(signal?: AbortSignal): Promise<KPanelUpdateState> {
-  const inventory = await api.apps.inventory(signal)
-  const item = findKPanelApp(inventory)
-  if (
-    !item?.runtime.installed ||
-    !item.runtime.resourceVersion ||
-    !item.capabilities.check_update?.enabled
-  ) {
-    return 'unavailable'
+export const pageInventoryKey: InjectionKey<typeof api.apps.inventory> = Symbol('page-inventory')
+
+// Only the shell's update indicator may borrow a pending read. Pages always
+// own a fresh request and its cancellation, even in separate desktop windows.
+export function createKPanelUpdateCheck(signal: AbortSignal) {
+  let pending: Promise<AppMarketInventory> | undefined
+
+  async function readInventory(pageSignal?: AbortSignal) {
+    const request = api.apps.inventory(pageSignal)
+    pending = request
+    try {
+      return await request
+    } finally {
+      if (pending === request) pending = undefined
+    }
   }
-  const result = await api.apps.checkUpdate(item.id, item.runtime.resourceVersion)
-  return result.status === 'fixed' ? 'unavailable' : result.status
+
+  async function detectKPanelUpdate(): Promise<KPanelUpdateState> {
+    const shared = await pending?.catch(() => undefined)
+    if (signal.aborted) return 'unavailable'
+    const inventory = shared ?? await api.apps.inventory(signal)
+    const item = findKPanelApp(inventory)
+    if (
+      signal.aborted ||
+      !item?.runtime.installed ||
+      !item.runtime.resourceVersion ||
+      !item.capabilities.check_update?.enabled
+    ) {
+      return 'unavailable'
+    }
+    const result = await api.apps.checkUpdate(item.id, item.runtime.resourceVersion, signal)
+    return result.status === 'fixed' ? 'unavailable' : result.status
+  }
+
+  return { readInventory, detectKPanelUpdate }
 }
 
 export function isKPanelSelfUpdate(job: Pick<AppInstallJob, 'action' | 'appId'>): boolean {

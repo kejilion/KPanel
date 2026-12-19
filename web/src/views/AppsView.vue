@@ -52,6 +52,7 @@ import {
   isKPanelSelfUpdate,
   kpanelAppID,
   kpanelAppToken,
+  pageInventoryKey,
   releaseMatchesTarget,
 } from '@/lib/kpanelUpdate'
 import { panelAccessSection, panelDomainSwitchPath, panelReachedWithoutTrustedDomain } from '@/lib/panelAccess'
@@ -72,6 +73,7 @@ type StatusFilter = 'all' | 'installed' | 'running' | 'adapted'
 type ConfirmAction = 'update' | 'uninstall' | undefined
 
 const inventory = ref<AppMarketInventory>()
+const readInventory = inject(pageInventoryKey, api.apps.inventory)
 const sites = ref<Site[]>([])
 const publicNetwork = ref<PublicNetworkSummary>()
 const loading = ref(true)
@@ -617,6 +619,7 @@ async function clearAppIntent(): Promise<void> {
 }
 
 async function consumeRouteIntent(): Promise<void> {
+  if (jobsDisposed) return
   const appIntent = routeQueryValue(route.query.app)
   const actionIntent = routeQueryValue(route.query.action)
   if (
@@ -900,8 +903,7 @@ function isAbortError(reason: unknown): boolean {
 async function loadSites(signal: AbortSignal): Promise<Site[] | undefined> {
   try {
     return (await api.sites.list(undefined, signal)).items
-  } catch (reason) {
-    if (isAbortError(reason)) throw reason
+  } catch {
     return undefined
   }
 }
@@ -914,9 +916,10 @@ async function load(silent = false): Promise<void> {
   else loading.value = true
   error.value = ''
   try {
+    const inventoryPromise = readInventory(requestController.signal)
     const sitesPromise = loadSites(requestController.signal)
     const publicNetworkPromise = api.system.publicNetwork(requestController.signal).catch(() => undefined)
-    const nextInventory = await api.apps.inventory(requestController.signal)
+    const nextInventory = await inventoryPromise
     if (controller !== requestController) return
     inventory.value = nextInventory
     loading.value = false
@@ -932,9 +935,10 @@ async function load(silent = false): Promise<void> {
       sites.value = nextSites
       sitesWarning.value = ''
     }
-    publicNetwork.value = await publicNetworkPromise
+    const network = await publicNetworkPromise
+    if (controller === requestController) publicNetwork.value = network
   } catch (reason) {
-    if (isAbortError(reason)) return
+    if (controller !== requestController || isAbortError(reason)) return
     error.value = reason instanceof ApiError ? localizeError(reason) : '无法读取应用市场，请稍后重试。'
   } finally {
     if (controller === requestController) {
@@ -1260,6 +1264,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('storage', onApplicationJobStorage)
   document.removeEventListener('visibilitychange', updateDocumentVisibility)
   controller?.abort()
+  controller = undefined
   stopJobPolling()
   installPortController?.abort()
   if (installPortTimer) window.clearTimeout(installPortTimer)
