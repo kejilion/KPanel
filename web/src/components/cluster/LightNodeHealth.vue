@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import { formatDateTime } from '@/lib/format'
 import { lightHealthFresh, lightServiceLabel, lightUpdateLabel } from '@/lib/lightNodeHealth'
 import type { LightNodeHealth } from '@/types/api'
@@ -12,7 +12,6 @@ onMounted(() => { timer = setInterval(() => { now.value = Date.now() }, 15_000) 
 onBeforeUnmount(() => { if (timer) clearInterval(timer) })
 const fresh = computed(() => lightHealthFresh(props.health, now.value))
 const rows = [ ['timer', '自动检查'], ['telemetry', '遥测服务'], ['terminal', '终端服务'], ['file', '文件服务'], ['sshLogin', 'SSH 登录采集'] ] as const
-function phrase(value: string): string { phraseCatalogVersion.value; return translatePhrase(value) }
 function timestamp(value?: number): string { return value ? formatDateTime(new Date(value * 1000).toISOString()) : phrase('暂无记录') }
 </script>
 

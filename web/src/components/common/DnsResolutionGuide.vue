@@ -2,12 +2,7 @@
 import { computed, ref } from 'vue'
 import { Check, Copy, ExternalLink, Network } from '@lucide/vue'
 import { siAlibabacloud, siCloudflare, siHuawei, type SimpleIcon } from 'simple-icons'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
+import { phrase } from '@/i18n/phrase'
 
 const props = defineProps<{
   ipv4?: string

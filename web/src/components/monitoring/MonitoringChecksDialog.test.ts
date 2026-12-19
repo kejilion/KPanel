@@ -24,7 +24,7 @@ vi.mock('@/lib/api', () => ({
     },
   },
 }))
-vi.mock('@/i18n/phrase', () => ({ phraseCatalogVersion: { value: 0 }, translatePhrase: (value: string) => value }))
+vi.mock('@/i18n/phrase', () => ({ phrase: (value: string) => value, translatePhrase: (value: string) => value }))
 
 const version = `sha256:${'a'.repeat(64)}`
 const snapshot = {

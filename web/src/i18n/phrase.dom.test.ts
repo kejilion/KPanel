@@ -4,7 +4,7 @@ import { afterEach, expect, it } from 'vitest'
 import { resetLocaleForTest, setLocale } from './index'
 import {
   installPhraseLocalization, registerPhraseCatalog, resetPhraseLocalizationForTest,
-  translatePhrase, usePhraseCatalog, type PhraseCatalog,
+  phrase, translatePhrase, usePhraseCatalog, type PhraseCatalog,
 } from './phrase'
 
 afterEach(() => {
@@ -66,4 +66,17 @@ it('discards a stale catalog after a language switch and releases the active one
   expect(translatePhrase('打开')).toBe('打開')
   wrapper.unmount()
   expect(translatePhrase('打开')).toBe('打开')
+})
+
+it('updates rendered phrases when a catalog arrives and when the last copy leaves', async () => {
+  const view = mount({ setup: () => () => phrase('打开') })
+  const first = registerPhraseCatalog([['打开', 'Open']])
+  const second = registerPhraseCatalog([['打开', 'Open']])
+  first()
+  await flushPromises()
+  expect(view.text()).toBe('Open')
+  second()
+  await flushPromises()
+  expect(view.text()).toBe('打开')
+  view.unmount()
 })

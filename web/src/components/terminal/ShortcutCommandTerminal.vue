@@ -7,7 +7,7 @@ import { api, ApiError } from '@/lib/api'
 import { closeTerminalForOwner, closeTerminalQuietly, deferTerminalClose, flushPendingTerminalLaunchAcks, queueTerminalLaunchAck, queueTerminalLaunchClose, retryPendingTerminalCloses } from '@/lib/terminalClose'
 import { useSession } from '@/stores/session'
 import { useI18n } from '@/i18n'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import type { TerminalSession } from '@/types/api'
 
 const props = defineProps<{ name: string; command: string; hostName: string; hostId?: string; shortcutId?: string; shortcutVersion?: string; purpose?: 'site-management'; existingSession?: TerminalSession }>()
@@ -43,11 +43,6 @@ function resolveLaunch(signal?: AbortSignal): Promise<TerminalSession> {
   return launchTarget.purpose
     ? api.terminals.resolvePurpose(launchTarget.purpose, launchId, signal)
     : api.terminals.resolveShortcut(hostId, launchTarget.shortcutId!, launchId, signal)
-}
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
 }
 
 async function reclaim(opened: TerminalSession): Promise<void> {

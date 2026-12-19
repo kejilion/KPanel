@@ -5,7 +5,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { CheckCircle2, LoaderCircle, RefreshCw, Send, ShieldCheck } from '@lucide/vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
 import { useI18n } from '@/i18n'
-import { phraseCatalogVersion, translatePhrase, usePhraseCatalog } from '@/i18n/phrase'
+import { phrase, usePhraseCatalog } from '@/i18n/phrase'
 import { api } from '@/lib/api'
 import { notificationErrorMessage } from '@/lib/notificationChannels'
 import { formatDateTime } from '@/lib/format'
@@ -111,11 +111,6 @@ const credentialPlaceholder = computed(() => {
     default: return '粘贴 BotFather 提供的 key'
   }
 })
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 function chooseProvider(provider: ClusterNotificationProvider): void {
   if (provider === selectedProvider.value) return

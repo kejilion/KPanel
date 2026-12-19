@@ -9,7 +9,7 @@ import {
   notificationErrorMessage,
 } from '@/lib/notificationChannels'
 import type { NotificationConnection } from '@/lib/notificationChannels'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import type { ClusterNotificationProvider, ClusterNotificationSnapshot } from '@/types/api'
 
 const props = defineProps<{ snapshot: ClusterNotificationSnapshot; disabled?: boolean }>()
@@ -55,10 +55,6 @@ const channel = computed(() => props.snapshot.channels?.find((item) => item.prov
 const isWebhook = computed(() => ['feishu', 'dingtalk', 'wecom', 'discord', 'slack'].includes(selected.value))
 const isServer = computed(() => ['bark', 'ntfy', 'gotify'].includes(selected.value))
 const edited = computed(() => hasNotificationConnection(form.value))
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 watch(selected, () => {
   error.value = ''
   status.value = ''

@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { Globe2, LocateFixed, MousePointer2, RotateCcw, X, ZoomIn, ZoomOut } from '@lucide/vue'
 import { useI18n } from '@/i18n'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase, phraseCatalogVersion } from '@/i18n/phrase'
 import { worldCountries } from '@/assets/worldCountries'
 import type { TrafficCountry } from '@/types/siteTraffic'
 import CountryFlagIcon from '@/components/overview/CountryFlagIcon.vue'
@@ -36,7 +36,6 @@ const names = computed(() => {
  }))
 })
 const share = (value: number) => total.value ? number(value / total.value * 100) + '%' : '—'
-function phrase(value: string): string { phraseCatalogVersion.value; return translatePhrase(value) }
 function countryName(code: string): string { return names.value.get(code) || code }
 function fill(code: string): string {
  const value = metrics.value.get(code)?.requests

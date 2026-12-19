@@ -5,7 +5,7 @@ import ModalDialog from '@/components/common/ModalDialog.vue'
 import EmptyState from '@/components/feedback/EmptyState.vue'
 import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingState from '@/components/feedback/LoadingState.vue'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase, translatePhrase } from '@/i18n/phrase'
 import { ApiError, api } from '@/lib/api'
 import { useToast } from '@/stores/toast'
 import type { CronEntry, CronSnapshot } from '@/types/api'
@@ -30,11 +30,6 @@ const expression = ref('')
 const command = ref('')
 const editingLine = ref<number>()
 let controller: AbortController | undefined
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 const canSubmit = computed(() =>
   props.writable && Boolean(snapshot.value?.resourceVersion && expression.value.trim() && command.value.trim()),

@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { RefreshCw, Search, Server } from '@lucide/vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
 import LoadingState from '@/components/feedback/LoadingState.vue'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import { api } from '@/lib/api'
 import type { SystemServiceAction, SystemServiceDetail, SystemServiceLogs, SystemServicesSnapshot } from '@/types/systemServices'
 
@@ -30,11 +30,6 @@ let epoch = 0
 let listController: AbortController | undefined
 let detailController: AbortController | undefined
 let logsController: AbortController | undefined
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 const actions: { id: SystemServiceAction; label: string }[] = [
   { id: 'start', label: '启动' }, { id: 'stop', label: '停止' },

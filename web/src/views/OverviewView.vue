@@ -4,12 +4,7 @@ import { t } from '@/i18n'
 import { createLazyModuleLoader } from '@/lib/lazyModuleLoader'
 import { RouterLink } from 'vue-router'
 import { rememberOverviewViewport, restoreOverviewViewport } from '@/lib/overviewViewport'
-import { phraseCatalogVersion, translatePhrase, usePhraseCatalog } from '@/i18n/phrase'
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
+import { phrase, usePhraseCatalog } from '@/i18n/phrase'
 
 usePhraseCatalog((locale) => locale === 'en-US'
   ? import('@/i18n/pages/OverviewView/en-US').then((module) => module.default)

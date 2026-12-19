@@ -4,14 +4,13 @@ import { api, ApiError } from '@/lib/api'
 import { siThemoviedatabase } from 'simple-icons'
 import GalleryImage from './GalleryImage.vue'
 import { useI18n } from '@/i18n'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import { automaticCinemaMatch, cinemaExactMatches, cinemaMetadataImage, cinemaMetadataKey, cinemaQueryTitle, cinemaSearchTitle, cinemaSourceURL, readCinemaMetadataAttempts, readCinemaMetadataCache, readCinemaMetadataSettings, recordCinemaMetadataAttempt, saveCinemaMetadataAttempts, saveCinemaMetadataCache, saveCinemaMetadataSettings, type CinemaMetadata, type CinemaProvider } from '@/lib/cinemaMetadata'
 import type { GalleryItem } from '@/lib/gallery'
 
 const props = defineProps<{ items: GalleryItem[]; candidates?: GalleryItem[]; host: string; selected?: GalleryItem; scanning: boolean; visible: boolean; limit?: number }>()
 const emit = defineEmits<{ update: [metadata: Map<string, CinemaMetadata>] }>()
 const i18n = useI18n()
-function phrase(value: string) { phraseCatalogVersion.value; return translatePhrase(value) }
 const language = computed(() => i18n.locale.value)
 const settings = readCinemaMetadataSettings()
 const open = ref(false)

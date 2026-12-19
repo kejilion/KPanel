@@ -13,7 +13,7 @@ vi.mock('@/stores/toast', () => ({ useToast: () => ({ success: vi.fn(), danger: 
 vi.mock('vue-router', async (importOriginal) => ({ ...await importOriginal<typeof import('vue-router')>(), useRoute: () => ({ query: { section: 'protection' } }) }))
 vi.mock('@/components/apps/AppInteractiveTerminal.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('@/components/sites/SitesSectionTabs.vue', () => ({ default: { template: '<div />' } }))
-vi.mock('@/i18n/phrase', () => ({ phraseCatalogVersion: { value: 0 }, translatePhrase: (value: string) => value, usePhraseCatalog: vi.fn() }))
+vi.mock('@/i18n/phrase', () => ({ phrase: (value: string) => value, translatePhrase: (value: string) => value, usePhraseCatalog: vi.fn() }))
 
 const state: WebEnvironmentSummary = {
   protocolVersion: '1', state: 'installed', profile: 'full', health: 'healthy',

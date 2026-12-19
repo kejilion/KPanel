@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { CircleAlert, Crosshair, ScanLine } from '@lucide/vue'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import type { DockerDeploymentDiagnostic } from '@/lib/dockerDeployment'
 
 const props = withDefaults(defineProps<{
@@ -32,11 +32,6 @@ const diagnosticLines = computed(() => [...new Set(
 const editorLineHeight = 18.975
 const editorVerticalPadding = 12
 let highlightTimer: number | undefined
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 function diagnosticToken(item: DockerDeploymentDiagnostic): string {
   return `${item.code}:${item.line}:${item.column}:${item.from}:${item.to}`

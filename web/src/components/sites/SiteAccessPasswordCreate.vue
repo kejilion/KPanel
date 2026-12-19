@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { ShieldCheck } from '@lucide/vue'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import SiteSettingsSection from './SiteSettingsSection.vue'
 
 interface SiteAccessPasswordDraft {
@@ -14,11 +14,6 @@ interface SiteAccessPasswordDraft {
 const props = withDefaults(defineProps<{ modelValue: SiteAccessPasswordDraft; writable?: boolean; unavailableReason?: string }>(), { writable: false, unavailableReason: '' })
 const emit = defineEmits<{ 'update:modelValue': [value: SiteAccessPasswordDraft] }>()
 const expanded = ref(false)
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 function change<K extends keyof SiteAccessPasswordDraft>(key: K, value: SiteAccessPasswordDraft[K]): void {
   emit('update:modelValue', { ...props.modelValue, [key]: value })

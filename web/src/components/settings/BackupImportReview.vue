@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { completeBackupReview, type BackupModule, type BackupReviewResult } from '@/lib/backup'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 const props = defineProps<{ result?: BackupReviewResult; modules: BackupModule[] }>()
-function phrase(text: string) { phraseCatalogVersion.value; return translatePhrase(text) }
 const reviews = computed(() => props.result?.review?.modules.filter(m => props.modules.includes(m.module) && (m.origin !== 'local' || m.unreviewed)) || [])
 </script>
 

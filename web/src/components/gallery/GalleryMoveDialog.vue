@@ -2,13 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { ChevronRight, Folder, FolderInput, FolderPlus, Images, Loader2 } from '@lucide/vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import { galleryAlbumNameProblem, galleryPathTrail } from '@/lib/gallery'
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 export interface GalleryMoveFolder {
   name: string

@@ -1,14 +1,9 @@
 <script setup lang="ts">
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import { ArrowUpRight } from '@lucide/vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
 import type { AppMarketItem } from '@/types/api'
 import LocalAppManager from './LocalAppManager.vue'
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 defineProps<{ open: boolean; localApps: AppMarketItem[] }>()
 const emit = defineEmits<{ close: []; changed: []; manage: [item: AppMarketItem] }>()

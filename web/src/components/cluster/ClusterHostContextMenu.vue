@@ -61,7 +61,7 @@ import {
   showContextMenuKeyboardFocus,
   showContextMenuPointerFocus,
 } from '@/lib/contextMenu'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import type { ClusterHost } from '@/types/api'
 
 const emit = defineEmits<{ select: [action: ClusterHostMenuAction, host: ClusterHost] }>()
@@ -83,11 +83,6 @@ const left = ref(0)
 const top = ref(0)
 
 const groups = computed(() => request.value ? clusterHostMenuGroups(request.value.host, request.value.address) : [])
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 async function open(next: ClusterHostMenuRequest): Promise<void> {
   request.value = next

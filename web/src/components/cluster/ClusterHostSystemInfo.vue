@@ -2,16 +2,11 @@
 import { computed } from 'vue'
 import OperatingSystemIcon from '@/components/overview/OperatingSystemIcon.vue'
 import ClusterHoverInfo from '@/components/cluster/ClusterHoverInfo.vue'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import type { HostSystemSummary } from '@/lib/clusterHostIdentity'
 import { detectOperatingSystemIdentity } from '@/lib/operatingSystem'
 
 const props = defineProps<{ system?: HostSystemSummary }>()
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 const identity = computed(() => detectOperatingSystemIdentity(props.system))
 const title = computed(() => props.system?.os?.trim() || phrase('系统信息未获取'))

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import {
   ArrowLeft, ArrowUpRight, Check, CheckCircle2, Copy, ImagePlus, LoaderCircle, Pencil, Plus, Send, ShieldAlert, Trash2, X,
@@ -8,11 +8,6 @@ import { ApiError, api } from '@/lib/api'
 import { copyText } from '@/lib/clipboard'
 import type { AppMarketItem, LocalAppDocument, LocalAppWriteInput } from '@/types/api'
 import { localAppNamePattern, localAppTemplate, officialSubmissionUrl } from './localAppTemplate'
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 const props = defineProps<{ apps: AppMarketItem[] }>()
 const emit = defineEmits<{ changed: []; manage: [item: AppMarketItem] }>()

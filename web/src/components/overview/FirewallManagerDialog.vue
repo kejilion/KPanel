@@ -17,7 +17,7 @@ import EmptyState from '@/components/feedback/EmptyState.vue'
 import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingState from '@/components/feedback/LoadingState.vue'
 import { useI18n } from '@/i18n'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import { ApiError, api } from '@/lib/api'
 import { useToast } from '@/stores/toast'
 import type { FirewallCountryRule, FirewallRule, FirewallSnapshot, SystemResourceActionInput } from '@/types/api'
@@ -107,11 +107,6 @@ const allPortsAction = computed<FirewallAllPortsAction | undefined>(() => {
 const validPort = computed(() => Number.isInteger(port.value) && port.value >= 1 && port.value <= 65535)
 const addressReady = computed(() => Boolean(address.value.trim()))
 const countryReady = computed(() => /^[A-Za-z]{2}$/.test(countryCode.value.trim()))
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 const accessSummary = computed(() => {
   if (inputPolicy.value === 'DROP') {

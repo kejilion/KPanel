@@ -4,7 +4,7 @@ import { RouterLink } from 'vue-router'
 import { Activity, ArrowDownToLine, ArrowUpRight, BarChart3, CircleHelp, Compass, Database, FileText, Globe2, Layers3, Link2, LoaderCircle, MonitorSmartphone, Pause, Play, RefreshCw, ShieldCheck, ShieldAlert, ShieldX, Timer, Trash2, TriangleAlert } from '@lucide/vue'
 import { useI18n } from '@/i18n'
 import { localizeError } from '@/i18n/errors'
-import { phraseCatalogVersion, translatePhrase, usePhraseCatalog } from '@/i18n/phrase'
+import { phrase, usePhraseCatalog } from '@/i18n/phrase'
 import { api } from '@/lib/api'
 import { formatBytes, formatDateTime } from '@/lib/format'
 import type { SiteTrafficSnapshot } from '@/types/siteTraffic'
@@ -21,7 +21,6 @@ usePhraseCatalog(locale => locale === 'en-US'
  ? import('@/i18n/pages/SiteMonitoringView/en-US').then(m => m.default)
  : import('@/i18n/pages/SiteMonitoringView/zh-TW').then(m => m.default))
 const i18n = useI18n()
-function phrase(value: string): string { phraseCatalogVersion.value; return translatePhrase(value) }
 const data = ref<SiteTrafficSnapshot>()
 const protectionStatus = ref<WebEnvironmentSummary>()
 const loading = ref(true), refreshing = ref(false), error = ref(''), notice = ref('')

@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { mcpAccess, mcpDomains, type MCPClusterGrants } from '@/lib/mcp'
 import { formatDateTime } from '@/lib/format'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 
 const props = defineProps<{ enabled: boolean; transportReady: boolean }>()
 const state = ref<MCPClusterGrants>()
@@ -17,7 +17,6 @@ const roots = ref('')
 const days = ref(30)
 const acknowledged = ref(false)
 let disposed = false
-function phrase(value: string) { phraseCatalogVersion.value; return translatePhrase(value) }
 const canGrant = computed(() => props.enabled && props.transportReady && state.value?.grants.available && !!controller.value && domains.value.length > 0 && (!domains.value.includes('files') || !!roots.value.trim()) && acknowledged.value && !busy.value && !loading.value)
 watch([controller, domains, write, roots, days], () => { acknowledged.value = false }, { deep: true })
 async function refresh() {

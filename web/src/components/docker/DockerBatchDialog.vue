@@ -3,7 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { CircleCheck, CircleDashed, CircleHelp, CircleMinus, CircleX, LoaderCircle, TriangleAlert } from '@lucide/vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
 import StatusBadge from '@/components/feedback/StatusBadge.vue'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import {
   dockerBatchDescription,
   dockerBatchIsDanger,
@@ -30,11 +30,6 @@ const emit = defineEmits<{
   stop: []
   retry: []
 }>()
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 // Modals render outside the page's phrase observer, so badges get explicit labels.
 const stateLabels: Record<DockerContainer['state'], string> = {

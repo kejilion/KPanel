@@ -7,7 +7,7 @@ import { api, ApiError } from '@/lib/api'
 import { closeTerminalForOwner, terminalCleanupOwner } from '@/lib/terminalClose'
 import { fileAPIForHost } from '@/lib/fileHostContext'
 import { fileExecutionCommand, fileExecutionDisplayCommand } from '@/lib/fileExecution'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import type { FileEntry, TerminalSession } from '@/types/api'
 
 const props = defineProps<{ entry: FileEntry; hostId: string; hostName: string; shell?: 'posix' | 'powershell' }>()
@@ -26,11 +26,6 @@ let disposed = false
 let submitted = false
 let command: string | undefined
 let displayCommand: string | undefined
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 async function reclaim(opened: TerminalSession): Promise<void> {
   const result = await api.terminals.close(opened.sessionId)

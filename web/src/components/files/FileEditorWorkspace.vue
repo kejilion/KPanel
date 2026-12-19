@@ -29,7 +29,7 @@ import FileEditorPanes from './FileEditorPanes.vue'
 import FileEntryIcon from './FileEntryIcon.vue'
 import { fileAPIForHost } from '@/lib/fileHostContext'
 import { canExecuteFile } from '@/lib/fileExecution'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import type { TerminalLayout } from '@/composables/useTerminalWorkspace'
 import type { CodeEditorSession, CodeEditorStatus } from '@/lib/code-editor-session'
 import type { FileDirectory, FileEntry } from '@/types/api'
@@ -135,10 +135,6 @@ let searchTimer: ReturnType<typeof setTimeout> | undefined
 let observer: ResizeObserver | undefined
 let disposed = false
 
-function phrase(text: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(text)
-}
 function parentPath(path: string): string {
   return path.slice(0, path.lastIndexOf('/')) || '/'
 }

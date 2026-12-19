@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
-import { phraseCatalogVersion, translatePhrase, usePhraseCatalog } from '@/i18n/phrase'
+import { phrase, usePhraseCatalog } from '@/i18n/phrase'
 
 usePhraseCatalog((locale) => locale === 'en-US'
   ? import('@/i18n/pages/MonitoringView/en-US').then((module) => module.default)
@@ -622,10 +622,6 @@ function handleChecksSaved(): void {
 }
 
 type HistoryLoadMode = 'initial' | 'refresh' | 'zoom'
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 const monitoringErrorMessages: Record<string, string> = {
   cluster_host_not_found: '所选主机已移除或不存在，请重新选择主机。',
   invalid_monitoring_query: '监控时间范围或查询参数无效。',

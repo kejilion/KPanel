@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { Check, ChevronDown, ChevronRight, CircleAlert, ExternalLink, RefreshCw, Search, Server } from '@lucide/vue'
 import OperatingSystemIcon from '@/components/overview/OperatingSystemIcon.vue'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import { contextMenuBounds, placeContextMenu } from '@/lib/contextMenu'
 import type { HostSwitcherStatus } from '@/lib/hostSwitcher'
 import { detectOperatingSystemIdentity } from '@/lib/operatingSystem'
@@ -43,11 +43,6 @@ const emit = defineEmits<{
 
 // The list lives outside #app, where the page-wide phrase observer does not
 // reach, so every visible string is translated explicitly.
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
-
 const trigger = ref<HTMLButtonElement>()
 const menu = ref<HTMLElement>()
 const searchInput = ref<HTMLInputElement>()

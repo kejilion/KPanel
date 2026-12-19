@@ -8,9 +8,7 @@ import BackupImportReview from './BackupImportReview.vue'
 import { completeBackupReview, foreignModules, type BackupReviewResult } from '@/lib/backup'
 import { backups, backupMessage, type BackupInventory, type BackupModule, type BackupRecord, type BackupSettings, type RemoteBackupFile } from '@/lib/backup'
 import { formatBytes, formatDateTime } from '@/lib/format'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
-
-function phrase(value: string) { phraseCatalogVersion.value; return translatePhrase(value) }
+import { phrase } from '@/i18n/phrase'
 
 const choices: Array<{ id: BackupModule; name: string; detail: string }> = [
   { id: 'panel', name: '面板数据', detail: '账户、集群配对、桌面及通知配置；AI 仅包含 API 接入，不含会话。' },

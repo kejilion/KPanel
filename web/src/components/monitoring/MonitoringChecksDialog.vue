@@ -4,7 +4,7 @@ import { Plus, RefreshCw, Trash2 } from '@lucide/vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
 import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingState from '@/components/feedback/LoadingState.vue'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import { ApiError, api } from '@/lib/api'
 import { validMonitoringCheckTarget } from '@/lib/monitoringCheckTargets'
 import type { MonitoringCheck, MonitoringCheckKind, MonitoringCheckSnapshot, MonitoringChecksDistribution, MonitoringChecksDistributionNode } from '@/types/api'
@@ -25,11 +25,6 @@ const distributionError = ref('')
 const distributionSaving = ref(false)
 const distributionExpanded = ref(false)
 let distributionController: AbortController | undefined
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 const canAdd = computed(() => items.value.length < (snapshot.value?.maxItems || 16))
 const canSave = computed(() => Boolean(snapshot.value?.available) && !saving.value && items.value.every(validCheck))

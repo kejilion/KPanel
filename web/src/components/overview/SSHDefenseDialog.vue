@@ -4,7 +4,7 @@ import { RefreshCw, ShieldCheck, ShieldOff, Trash2, Unlock } from '@lucide/vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
 import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingState from '@/components/feedback/LoadingState.vue'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase, translatePhrase } from '@/i18n/phrase'
 import { ApiError, api } from '@/lib/api'
 import { useToast } from '@/stores/toast'
 import type { SSHDefenseActionInput, SSHDefenseSnapshot } from '@/types/api'
@@ -28,11 +28,6 @@ const banSearch = ref('')
 const trustedAddress = ref('')
 let controller: AbortController | undefined
 let pollTimer: number | undefined
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 const profiles = [
   { id: 'mild', title: '温和', detail: '10 分钟内失败 8 次，封禁 10 分钟' },

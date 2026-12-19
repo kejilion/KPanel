@@ -2,13 +2,8 @@
 import { parseSiteAddress, sitePublicURL } from '../lib/siteAddress'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { phraseCatalogVersion, translatePhrase, usePhraseCatalog } from '@/i18n/phrase'
+import { phrase, usePhraseCatalog } from '@/i18n/phrase'
 import { localizeError } from '@/i18n/errors'
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 usePhraseCatalog((locale) => locale === 'en-US'
   ? import('@/i18n/pages/SitesView/en-US').then((module) => module.default)

@@ -4,12 +4,7 @@ import { computed, defineAsyncComponent, inject, nextTick, onBeforeUnmount, onMo
 import { clusterRemoteAccessChanged } from '@/lib/clusterSettings'
 import { useRoute, useRouter, type LocationQuery } from 'vue-router'
 import { useI18n } from '@/i18n'
-import { phraseCatalogVersion, translatePhrase, usePhraseCatalog } from '@/i18n/phrase'
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
+import { phrase, usePhraseCatalog } from '@/i18n/phrase'
 
 usePhraseCatalog((locale) => locale === 'en-US'
   ? import('@/i18n/pages/FilesView/en-US').then((module) => module.default)

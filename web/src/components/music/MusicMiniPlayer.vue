@@ -4,12 +4,11 @@ import { useRouter } from 'vue-router'
 import { Music2, Pause, Play, SkipForward, X } from '@lucide/vue'
 import { useMusicPlayer } from '@/stores/musicPlayer'
 import { useDesktopMode } from '@/stores/desktopMode'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import { galleryParentPath } from '@/lib/gallery'
 const player = useMusicPlayer(), state = player.state, desktop = useDesktopMode(), router = useRouter()
 const failed = ref(false)
 watch(player.cover, () => { failed.value = false })
-function phrase(value: string) { phraseCatalogVersion.value; return translatePhrase(value) }
 const progress = computed(() => state.duration ? `${Math.min(100, state.position / state.duration * 100)}%` : '0%')
 function open() {
   const track = state.current

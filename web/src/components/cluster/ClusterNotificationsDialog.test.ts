@@ -19,7 +19,7 @@ vi.mock('@/lib/api', () => ({ ApiError: class extends Error {}, api: { cluster: 
   notificationChannelAction: mocks.channelAction,
 } } }))
 vi.mock('@/i18n', () => ({ getLocale: () => 'zh-CN', useI18n: () => ({ locale: ref('zh-CN') }) }))
-vi.mock('@/i18n/phrase', () => ({ usePhraseCatalog: vi.fn(), phraseCatalogVersion: { value: 1 }, translatePhrase: (s: string) => s }))
+vi.mock('@/i18n/phrase', () => ({ usePhraseCatalog: vi.fn(), phrase: (value: string) => value, translatePhrase: (s: string) => s }))
 
 function snapshot() { return {
   enabled: false, locale: 'zh-CN', timezone: 'UTC', resourceVersion: 'v1', updatedAt: new Date().toISOString(),

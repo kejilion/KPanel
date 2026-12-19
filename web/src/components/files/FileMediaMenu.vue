@@ -2,7 +2,7 @@
 import { inject, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { ChevronDown, Clapperboard, Images, Music2 } from '@lucide/vue'
 import { useI18n } from '@/i18n'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import { desktopWindowVisibleKey } from '@/lib/desktopRouteKeys'
 import { focusFirstContextMenuItem, moveContextMenuFocus, placeContextMenu, showContextMenuKeyboardFocus, showContextMenuPointerFocus } from '@/lib/contextMenu'
 
@@ -11,7 +11,6 @@ const i18n = useI18n(), id = useId()
 const trigger = ref<HTMLButtonElement>(), menu = ref<HTMLElement>(), open = ref(false)
 const position = ref({ left: '0px', top: '0px' })
 const visible = inject(desktopWindowVisibleKey, ref(true))
-function phrase(text: string) { phraseCatalogVersion.value; return translatePhrase(text) }
 function close(restoreFocus = false) { open.value = false; if (restoreFocus) trigger.value?.focus() }
 function place() {
   if (!open.value || !trigger.value || !menu.value) return

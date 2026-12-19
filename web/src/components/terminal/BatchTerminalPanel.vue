@@ -3,14 +3,13 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Compon
 import { CheckCircle2, ChevronDown, LoaderCircle, Play, TerminalSquare, XCircle } from '@lucide/vue'
 import StatusBadge from '@/components/feedback/StatusBadge.vue'
 import OperatingSystemIcon from '@/components/overview/OperatingSystemIcon.vue'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import { ApiError, api } from '@/lib/api'
 import { detectOperatingSystemIdentity } from '@/lib/operatingSystem'
 import { useTerminalHistory } from '@/stores/terminalHistory'
 import type { ClusterHost } from '@/types/api'
 import type { BatchState, TerminalBatch } from '@/types/terminalBatch'
 
-function phrase(value: string): string { phraseCatalogVersion.value; return translatePhrase(value) }
 const props = defineProps<{ hosts: ClusterHost[]; hostInventory?: ClusterHost[]; sessionCapacity: number }>()
 const emit = defineEmits<{ runningChange: [running: boolean]; restoreSelection: [ids: string[]] }>()
 const command = ref('')

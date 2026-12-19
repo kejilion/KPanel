@@ -6,7 +6,7 @@ import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingState from '@/components/feedback/LoadingState.vue'
 import HostTerminal from '@/components/terminal/HostTerminal.vue'
 import { usePollingRequest } from '@/composables/usePollingRequest'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase, translatePhrase } from '@/i18n/phrase'
 import { ApiError, api } from '@/lib/api'
 import { closeTerminalForOwner, terminalCleanupOwner } from '@/lib/terminalClose'
 import { systemPackageLaunchCommand } from '@/lib/systemPackageLaunch'
@@ -32,11 +32,6 @@ const terminalError = ref('')
 const terminalPackage = ref<SystemPackageItem>()
 const terminalSession = ref<TerminalSession>()
 let terminalGeneration = 0
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 const metadata: Record<SystemPackageID, { title: string; detail: string }> = {
   curl: { title: 'curl', detail: '命令行 HTTP 下载与接口调试' },

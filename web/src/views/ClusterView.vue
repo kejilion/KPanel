@@ -4,16 +4,12 @@ import ClusterShareThemes from '@/components/cluster/ClusterShareThemes.vue'
 import { computed, defineAsyncComponent, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, useId, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { useI18n } from '@/i18n'
-import { phraseCatalogVersion, translatePhrase, usePhraseCatalog } from '@/i18n/phrase'
+import { phrase, usePhraseCatalog } from '@/i18n/phrase'
 
 usePhraseCatalog((locale) => locale === 'en-US'
   ? import('@/i18n/pages/ClusterView/en-US').then((module) => module.default)
   : import('@/i18n/pages/ClusterView/zh-TW').then((module) => module.default))
 
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 import {
   Activity,
   ArrowDown,

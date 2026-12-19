@@ -2,7 +2,7 @@
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { ShieldCheck } from '@lucide/vue'
 import { api } from '@/lib/api'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import type { SiteAccessPasswordRule } from '@/types/api'
 import SiteSettingsSection from './SiteSettingsSection.vue'
 
@@ -21,11 +21,6 @@ const deleteRule = ref<SiteAccessPasswordRule>()
 const currentSiteVersion = ref(props.siteVersion)
 let active: AbortController | undefined
 let disposed = false
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 function sameScope(rule: SiteAccessPasswordRule): SiteAccessPasswordRule[] {
   return rules.value.filter((item) => item.scope === rule.scope && item.path === rule.path && (item.modifier || '') === (rule.modifier || ''))

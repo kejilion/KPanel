@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { mcpAccess, mcpDomains, type MCPOAuthRequest } from '@/lib/mcp'
 import { formatDateTime } from '@/lib/format'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 
 const props = defineProps<{ requestId: string; hosts: Array<{ id: string; name: string }>; version: string }>()
 const request = ref<MCPOAuthRequest>()
@@ -15,7 +15,6 @@ const acknowledged = ref(false)
 const busy = ref(false)
 const error = ref('')
 let disposed = false
-function phrase(value: string) { phraseCatalogVersion.value; return translatePhrase(value) }
 const canApprove = computed(() => !!request.value && selected.value.length > 0 && acknowledged.value && !busy.value && (mode.value === 'inspect' || domains.value.length > 0 && (!domains.value.includes('files') || !!roots.value.trim())))
 watch([selected, mode, domains, roots, days], () => { acknowledged.value = false }, { deep: true })
 async function load() {

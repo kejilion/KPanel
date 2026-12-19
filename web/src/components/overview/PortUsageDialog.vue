@@ -5,7 +5,7 @@ import ModalDialog from '@/components/common/ModalDialog.vue'
 import EmptyState from '@/components/feedback/EmptyState.vue'
 import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingState from '@/components/feedback/LoadingState.vue'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import { ApiError, api } from '@/lib/api'
 import type { PortUsageContainer, PortUsageEntry, PortUsageSnapshot } from '@/types/api'
 
@@ -19,11 +19,6 @@ const refreshing = ref(false)
 const error = ref('')
 const search = ref('')
 let controller: AbortController | undefined
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 interface ProcessGroup {
   key: string

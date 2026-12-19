@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
 import { LoaderCircle, TriangleAlert, X } from '@lucide/vue'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 
 export interface DockerBatchBarAction {
   id: string
@@ -32,11 +32,6 @@ const emit = defineEmits<{
   clear: []
   showProgress: []
 }>()
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 function blocked(progress?: DockerBatchBarProgress): boolean {
   return Boolean(progress && !progress.finished)

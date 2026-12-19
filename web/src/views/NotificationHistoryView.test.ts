@@ -7,7 +7,7 @@ import { ApiError } from '@/lib/api'
 
 const mocks = vi.hoisted(() => ({ list: vi.fn(), hosts: vi.fn() }))
 vi.mock('@/lib/api', () => ({ ApiError: class extends Error { constructor(message: string, public status = 0) { super(message) } }, api: { cluster: { notificationHistory: mocks.list, hosts: mocks.hosts } } }))
-vi.mock('@/i18n/phrase', () => ({ usePhraseCatalog: vi.fn(), phraseCatalogVersion: { value: 1 }, translatePhrase: (s: string) => s }))
+vi.mock('@/i18n/phrase', () => ({ usePhraseCatalog: vi.fn(), phrase: (value: string) => value, translatePhrase: (s: string) => s }))
 vi.mock('vue-router', () => ({ useRoute: () => reactive({ query: {} }) }))
 const wrappers: ReturnType<typeof mount>[] = []
 const event = { id: '9', hostId: 'local', hostName: '本机', isLocal: true, rule: 'cpu', kind: 'alert', message: 'CPU 95% > 90%', delivery: 'local_only', attempts: 0, createdAt: '2026-09-28T01:00:00Z' }

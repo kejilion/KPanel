@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ArrowRight, ChevronDown, ChevronUp, LoaderCircle, RefreshCw, Server } from '@lucide/vue'
 import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingState from '@/components/feedback/LoadingState.vue'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import { ApiError, api } from '@/lib/api'
 import {
   discoverLocalWebServiceCandidates,
@@ -15,11 +15,6 @@ import {
   type LocalWebServiceCandidate,
 } from '@/lib/localWebServices'
 import type { PortUsageSnapshot } from '@/types/api'
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 const props = withDefaults(
   defineProps<{

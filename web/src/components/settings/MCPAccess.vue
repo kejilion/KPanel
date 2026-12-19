@@ -8,9 +8,8 @@ import MCPOperations from './MCPOperations.vue'
 import MCPClusterGrants from './MCPClusterGrants.vue'
 import MCPOAuthConsent from './MCPOAuthConsent.vue'
 import { formatDateTime } from '@/lib/format'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 
-function phrase(value: string) { phraseCatalogVersion.value; return translatePhrase(value) }
 const settings = ref<MCPSettings>()
 const hosts = ref<Array<{ id: string; name: string; isLocal: boolean }>>([])
 const selected = ref<string[]>(['local'])

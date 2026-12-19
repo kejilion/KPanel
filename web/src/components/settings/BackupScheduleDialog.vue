@@ -2,11 +2,10 @@
 import { computed, ref } from 'vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
 import { backups, backupMessage, type BackupSettings, type BackupModule } from '@/lib/backup'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import { getLocale } from '@/i18n'
 const props = defineProps<{ settings: BackupSettings; pending: boolean }>()
 const emit = defineEmits<{ close: []; saved: [settings: BackupSettings]; started: [] }>()
-function phrase(value: string) { phraseCatalogVersion.value; return translatePhrase(value) }
 const plan = ref({ ...props.settings.schedule, modules: [...props.settings.schedule.modules], password: '' })
 const clock = ref(`${String(plan.value.hour).padStart(2, '0')}:${String(plan.value.minute).padStart(2, '0')}`)
 const busy = ref(false)

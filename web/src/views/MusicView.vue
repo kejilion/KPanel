@@ -20,11 +20,10 @@ import { readableMusicTag } from '@/lib/musicTags'
 import { desktopWindowVisibleKey } from '@/lib/desktopRouteKeys'
 import { formatBytes } from '@/lib/format'
 import { useI18n } from '@/i18n'
-import { phraseCatalogVersion, translatePhrase, usePhraseCatalog } from '@/i18n/phrase'
+import { phrase, usePhraseCatalog } from '@/i18n/phrase'
 import type { ClusterHost, FileEntry } from '@/types/api'
 
 usePhraseCatalog(locale => locale === 'en-US' ? import('@/i18n/pages/MusicView/en-US').then(m => m.default) : import('@/i18n/pages/MusicView/zh-TW').then(m => m.default))
-function phrase(value: string) { phraseCatalogVersion.value; return translatePhrase(value) }
 const i18n = useI18n(), player = useMusicPlayer(), state = player.state
 const currentKey = computed(() => state.current && trackKey(state.current))
 const route = useRoute(), router = useRouter()

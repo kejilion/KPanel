@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { LoaderCircle, Trash2, TriangleAlert } from '@lucide/vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import type { Site } from '@/types/api'
 
 const props = defineProps<{
@@ -20,10 +20,6 @@ function close(): void {
   if (!props.deleting) emit('close')
 }
 
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 </script>
 
 <template>

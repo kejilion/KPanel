@@ -12,7 +12,7 @@ import CinemaMetadataPanel from '@/components/gallery/CinemaMetadata.vue'
 import CinemaMetadataSummary from '@/components/gallery/CinemaMetadataSummary.vue'
 import { cinemaMetadataImage, type CinemaMetadata } from '@/lib/cinemaMetadata'
 import { useI18n } from '@/i18n'
-import { phraseCatalogVersion, translatePhrase, usePhraseCatalog } from '@/i18n/phrase'
+import { phrase, usePhraseCatalog } from '@/i18n/phrase'
 import { api } from '@/lib/api'
 import { automaticCinemaCover, CINEMA_ROOT, cinemaImage, cinemaRenameTarget, cinemaResolution, cinemaTitle, readCinemaFolder, readCinemaPreferences, writeCinemaPreferences, type CinemaFolder } from '@/lib/cinema'
 import { clusterHostPanelPageURL } from '@/lib/clusterHostNavigation'
@@ -28,11 +28,6 @@ import type { CinemaCheckpoint, ClusterHost } from '@/types/api'
 
 usePhraseCatalog(locale => locale === 'en-US' ? import('@/i18n/pages/GalleryView/en-US').then(m => m.default) : import('@/i18n/pages/GalleryView/zh-TW').then(m => m.default))
 usePhraseCatalog(locale => locale === 'en-US' ? import('@/i18n/pages/CinemaView/en-US').then(m => m.default) : import('@/i18n/pages/CinemaView/zh-TW').then(m => m.default))
-function phrase(value: string) {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
-
 const route = useRoute()
 const router = useRouter()
 const i18n = useI18n()

@@ -4,7 +4,7 @@ import { KeyRound, RefreshCw, ShieldCheck, UserPlus, Users } from '@lucide/vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
 import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingState from '@/components/feedback/LoadingState.vue'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase, translatePhrase } from '@/i18n/phrase'
 import { ApiError, api } from '@/lib/api'
 import { useToast } from '@/stores/toast'
 import type { AccountManagementActionInput, AccountManagementSnapshot, SystemAccount } from '@/types/api'
@@ -37,11 +37,6 @@ const migrationUsername = ref('operator')
 const migrationCredential = ref<'password' | 'key'>('key')
 const migrationSecret = ref('')
 let controller: AbortController | undefined
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 function validSecretFrame(value: string, minimum: number, maximum: number): boolean {
   if (value.includes('\n') || value.includes('\r') || value.includes('\0')) return false

@@ -9,7 +9,7 @@ import {
   Trash2,
 } from '@lucide/vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import { ApiError, api } from '@/lib/api'
 import { formatDateTime } from '@/lib/format'
 import type { FileShareListItem } from '@/types/api'
@@ -25,11 +25,6 @@ const errorMessage = ref('')
 const statusMessage = ref('')
 let controller: AbortController | undefined
 let loadSequence = 0
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 function expiryLabel(share: FileShareListItem): string {
   if (!share.expiresAt) return '永久有效'

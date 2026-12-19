@@ -2,7 +2,7 @@
 import { isTouchPrimary } from '../lib/touchFocus'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, type CSSProperties } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { phraseCatalogVersion, translatePhrase, usePhraseCatalog } from '@/i18n/phrase'
+import { phrase, usePhraseCatalog } from '@/i18n/phrase'
 
 usePhraseCatalog((locale) => locale === 'en-US'
   ? import('@/i18n/pages/SettingsView/en-US').then((module) => module.default)
@@ -85,11 +85,6 @@ const uploadingAvatar = ref(false)
 
 const maxAvatarBytes = 512 * 1024
 const avatarTypes = new Set(['image/png', 'image/jpeg', 'image/webp'])
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 type SettingsCategoryId = 'all' | 'account' | 'appearance' | 'data' | 'system' | 'support'
 type SettingsSectionId =

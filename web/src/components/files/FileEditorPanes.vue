@@ -4,7 +4,7 @@ import { FolderOpen, Maximize2, Minimize2, X } from '@lucide/vue'
 import FileEntryIcon from './FileEntryIcon.vue'
 import { useTerminalWorkspace, type TerminalLayout } from '@/composables/useTerminalWorkspace'
 import { useSplitPaneGeometry } from '@/composables/useSplitPaneGeometry'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import type { EditorPaneTab } from './fileEditorPanes'
 
 // Pane assignment is the terminal's: each open file shows in at most one pane,
@@ -33,10 +33,6 @@ const {
 } = useSplitPaneGeometry({ layout, singleVisible, activePane, paneCount, minimumWidth: 260, minimumHeight: 120 })
 let observer: ResizeObserver | undefined
 
-function phrase(text: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(text)
-}
 function paneOf(tab: T): number {
   return panes.value.indexOf(tab.entry.path)
 }

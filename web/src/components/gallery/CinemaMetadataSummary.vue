@@ -2,14 +2,13 @@
 import { computed, ref, useId, watch } from 'vue'
 import { Star } from '@lucide/vue'
 import { cinemaSourceURL, type CinemaMetadata } from '@/lib/cinemaMetadata'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 const props = defineProps<{ metadata: CinemaMetadata }>()
 const expanded = ref(false)
 const descriptionId = useId()
 const rating = computed(() => typeof props.metadata.rating === 'number' && props.metadata.rating > 0 && props.metadata.rating <= 10 ? props.metadata.rating.toFixed(1) : '')
 const genres = computed(() => props.metadata.genres?.filter(Boolean).slice(0, 8) ?? [])
 const cast = computed(() => props.metadata.cast?.filter(Boolean).slice(0, 8) ?? [])
-function phrase(value: string) { phraseCatalogVersion.value; return translatePhrase(value) }
 watch(() => props.metadata, () => { expanded.value = false })
 </script>
 <template>

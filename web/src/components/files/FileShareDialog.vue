@@ -13,7 +13,7 @@ import {
   TriangleAlert,
 } from '@lucide/vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import { ApiError, api } from '@/lib/api'
 import { formatBytes, formatDateTime } from '@/lib/format'
 import type { FileEntry, FileShareAdminView, FileShareExpiry } from '@/types/api'
@@ -39,11 +39,6 @@ let controller: AbortController | undefined
 let loadSequence = 0
 
 const MAX_FILE_SHARE_BYTES = 10 * 1024 * 1024 * 1024
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 const fileTooLarge = computed(() => (
   props.entry.sizeBytes > MAX_FILE_SHARE_BYTES || serverRejectedTooLarge.value

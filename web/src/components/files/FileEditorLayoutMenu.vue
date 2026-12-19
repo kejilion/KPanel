@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Check, Columns2, Grid2X2, RectangleHorizontal, Rows2 } from '@lucide/vue'
 import type { TerminalLayout } from '@/composables/useTerminalWorkspace'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 
 // The editor offers the terminal's four layouts from an icon button that
 // matches the other editor tools; the current layout is the trigger icon.
@@ -18,10 +18,6 @@ const selected = computed(() => options.find((option) => option.value === props.
 const root = ref<HTMLElement>()
 const trigger = ref<HTMLButtonElement>()
 const open = ref(false)
-function phrase(text: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(text)
-}
 function close(restoreFocus = false): void {
   open.value = false
   if (restoreFocus) trigger.value?.focus()

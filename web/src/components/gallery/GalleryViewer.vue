@@ -28,7 +28,7 @@ import {
   galleryFileExtension,
   type GalleryItem,
 } from '@/lib/gallery'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import { fetchGalleryImage, galleryAllowsPrefetch } from '@/lib/galleryMedia'
 import { provideGalleryRenderPolicy } from '@/lib/galleryRenderPolicy'
 import { desktopWindowActiveKey } from '@/lib/desktopRouteKeys'
@@ -39,11 +39,6 @@ const windowActive = inject(desktopWindowActiveKey, computed(() => true))
 const foreground = ref(document.visibilityState !== 'hidden')
 function syncVisibility(): void { foreground.value = document.visibilityState !== 'hidden' }
 provideGalleryRenderPolicy(computed(() => windowActive.value && foreground.value))
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 /** One place the open photo can be made the cover of, already labelled for the reader. */
 export interface GalleryCoverOption {

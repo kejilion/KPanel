@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ChevronLeft, ChevronRight, Info, LoaderCircle, RefreshCw, Search } from '@lucide/vue'
 import { ApiError, api } from '@/lib/api'
 import { clusterRemoteAccessChanged } from '@/lib/clusterSettings'
-import { phraseCatalogVersion, translatePhrase, usePhraseCatalog } from '@/i18n/phrase'
+import { phrase, usePhraseCatalog } from '@/i18n/phrase'
 import type { ClusterHost, ClusterRemoteAccess } from '@/types/api'
 
 usePhraseCatalog(locale => locale === 'en-US'
@@ -54,7 +54,6 @@ watch(saving, value => emit('busy', value))
 watch(canSave, value => emit('ready', value), { immediate: true })
 watch(search, () => { page.value = 1 })
 watch(pageCount, value => { page.value = Math.min(page.value, value) })
-function phrase(value: string): string { phraseCatalogVersion.value; return translatePhrase(value) }
 function selectHosts(invert = false): void {
   const ids = new Set(filteredHosts.value.map(host => host.id))
   selected.value = remoteHosts.value.filter(host => ids.has(host.id) ? !invert || !selected.value.includes(host.id) : selected.value.includes(host.id)).map(host => host.id)

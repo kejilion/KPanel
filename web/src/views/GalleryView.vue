@@ -4,16 +4,12 @@ import { mediaLocations, setMediaLocation } from '@/lib/mediaLocations'
 import { provideGalleryRenderPolicy } from '@/lib/galleryRenderPolicy'
 import { useRoute, useRouter } from 'vue-router'
 import { createGalleryTouchSelection } from '@/lib/galleryTouchSelection'
-import { phraseCatalogVersion, translatePhrase, usePhraseCatalog } from '@/i18n/phrase'
+import { phrase, usePhraseCatalog } from '@/i18n/phrase'
 
 usePhraseCatalog((locale) => locale === 'en-US'
   ? import('@/i18n/pages/GalleryView/en-US').then((module) => module.default)
   : import('@/i18n/pages/GalleryView/zh-TW').then((module) => module.default))
 
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 import {
   ArrowUpDown,
   CheckCircle2,

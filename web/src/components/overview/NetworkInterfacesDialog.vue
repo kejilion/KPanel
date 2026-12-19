@@ -5,7 +5,7 @@ import ModalDialog from '@/components/common/ModalDialog.vue'
 import EmptyState from '@/components/feedback/EmptyState.vue'
 import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingState from '@/components/feedback/LoadingState.vue'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase, translatePhrase } from '@/i18n/phrase'
 import { ApiError, api } from '@/lib/api'
 import { useToast } from '@/stores/toast'
 import type { NetworkInterfaceEntry, NetworkInterfacesSnapshot } from '@/types/api'
@@ -30,11 +30,6 @@ let controller: AbortController | undefined
 
 function reasonMessage(reason: unknown, fallback: string): string {
   return reason instanceof ApiError ? reason.message : fallback
-}
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
 }
 
 function isEnabled(entry: NetworkInterfaceEntry): boolean {

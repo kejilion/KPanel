@@ -7,7 +7,7 @@ import { ApiError } from '@/lib/api'
 import type { ClusterHost } from '@/types/api'
 const mocks = vi.hoisted(() => ({ read: vi.fn(), save: vi.fn(), hostRead: vi.fn(), hostSave: vi.fn() }))
 vi.mock('@/lib/api', () => ({ ApiError: class extends Error { constructor(message: string, public status: number) { super(message) } }, api: { cluster: { remoteAccess: mocks.read, updateRemoteAccess: mocks.save, hostRemoteAccess: mocks.hostRead, updateHostRemoteAccess: mocks.hostSave } } }))
-vi.mock('@/i18n/phrase', () => ({ usePhraseCatalog: vi.fn(), phraseCatalogVersion: { value: 1 }, translatePhrase: (value: string) => value }))
+vi.mock('@/i18n/phrase', () => ({ usePhraseCatalog: vi.fn(), phrase: (value: string) => value, translatePhrase: (value: string) => value }))
 const snapshot = { terminalEnabled: true, filesEnabled: true, available: true, resourceVersion: 'v1' }
 const host = (id: string, isLocal = false) => ({ id, name: id, origin: 'https://' + id + '.example', isLocal }) as ClusterHost
 const wrappers: ReturnType<typeof mount>[] = []

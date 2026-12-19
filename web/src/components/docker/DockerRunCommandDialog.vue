@@ -4,7 +4,7 @@ import { Boxes, Copy, Eye, EyeOff } from '@lucide/vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
 import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingState from '@/components/feedback/LoadingState.vue'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import { ApiError, api } from '@/lib/api'
 import { copyText } from '@/lib/clipboard'
 import { formatRunCommand, runCommandMask, type RunCommandSegment } from '@/lib/dockerRunCommand'
@@ -56,11 +56,6 @@ const displayLines = computed<DisplayPiece[][]>(() => {
   ])
   return value.followUps.length ? [...run, [], ...value.followUps.map(pieces)] : run
 })
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 async function load(): Promise<void> {
   const id = props.containerId

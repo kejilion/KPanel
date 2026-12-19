@@ -23,7 +23,7 @@ import type { EditorView as EditorViewType } from '@codemirror/view'
 import { loadCodeLanguage, type CodeLanguage } from '@/lib/code-editor-language'
 import type { CodeEditorSession, CodeEditorStatus } from '@/lib/code-editor-session'
 import type { SearchMatchCount } from '@/lib/code-editor-search'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 
 const props = withDefaults(
   defineProps<{
@@ -83,11 +83,6 @@ let applyingExternalValue = false
 let dirty = false
 let cancelled = false
 let countTimer: ReturnType<typeof setTimeout> | undefined
-
-function phrase(text: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(text)
-}
 
 // One live summary replaces the old "no match" flash: position, total or error.
 const searchStatus = computed(() => {

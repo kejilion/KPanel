@@ -3,17 +3,12 @@ import { computed } from 'vue'
 import { Globe2 } from '@lucide/vue'
 import CountryFlagIcon from '@/components/overview/CountryFlagIcon.vue'
 import ClusterHoverInfo from '@/components/cluster/ClusterHoverInfo.vue'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import { hostLocationLabel, splitAutonomousSystem } from '@/lib/clusterHostIdentity'
 import type { PublicNetworkSummary } from '@/types/api'
 
 /** `shared` words gaps as withheld, matching the anonymous share page and its globe. */
 const props = defineProps<{ location?: PublicNetworkSummary; shared?: boolean }>()
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 const countryCode = computed(() => props.location?.countryCode?.trim() || '')
 const place = computed(() => hostLocationLabel(props.location))

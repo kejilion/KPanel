@@ -24,7 +24,7 @@ import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingState from '@/components/feedback/LoadingState.vue'
 import { desktopWindowActiveKey } from '@/lib/desktopRouteKeys'
 import { formatBytes, formatDateTime } from '@/lib/format'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import { ApiError, api } from '@/lib/api'
 import { useToast } from '@/stores/toast'
 import type {
@@ -168,11 +168,6 @@ function queueSystemLogRead<T>(read: () => Promise<T>): Promise<T> {
   const result = systemLogReadQueue.then(read, read)
   systemLogReadQueue = result.then(() => undefined, () => undefined)
   return result
-}
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
 }
 
 const systemSourceStatus = computed(() => summary.value?.sources.system || summary.value?.sources.journal)

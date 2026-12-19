@@ -5,7 +5,7 @@ import ModalDialog from '@/components/common/ModalDialog.vue'
 import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingState from '@/components/feedback/LoadingState.vue'
 import { usePollingRequest } from '@/composables/usePollingRequest'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase, translatePhrase } from '@/i18n/phrase'
 import { ApiError, api } from '@/lib/api'
 import { useToast } from '@/stores/toast'
 import type { SystemTuningItemID, SystemTuningSnapshot } from '@/types/api'
@@ -19,11 +19,6 @@ const snapshot = ref<SystemTuningSnapshot>()
 const selected = ref<SystemTuningItemID[]>([])
 const submitting = ref(false)
 const error = ref('')
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 const definitions: Array<{ id: SystemTuningItemID; title: string; detail: string; risk?: boolean }> = [
   { id: 'system-update', title: '优化更新源并更新系统', detail: '按地区选择固定校验的镜像脚本，然后更新全部系统软件包。' },

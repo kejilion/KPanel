@@ -15,7 +15,7 @@ import ModalDialog from '@/components/common/ModalDialog.vue'
 import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingState from '@/components/feedback/LoadingState.vue'
 import { useI18n } from '@/i18n'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import { ApiError, api } from '@/lib/api'
 import { diskProblemMessage, localizeDiskRuntimeMessage } from '@/lib/diskMessages'
 import { formatBytes } from '@/lib/format'
@@ -63,11 +63,6 @@ const confirmationText = computed(() => pendingAction.value && selected.value
   ? phrase(confirmation(pendingAction.value, selected.value))
   : '')
 const pendingDestructive = computed(() => pendingAction.value === 'format' || pendingAction.value === 'repair')
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 function localizedDiskMessage(value: string): string {
   return localizeDiskRuntimeMessage(value, locale.value, phrase)

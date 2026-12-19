@@ -5,7 +5,7 @@ import ModalDialog from '@/components/common/ModalDialog.vue'
 import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingState from '@/components/feedback/LoadingState.vue'
 import { usePollingRequest } from '@/composables/usePollingRequest'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase, translatePhrase } from '@/i18n/phrase'
 import { ApiError, api } from '@/lib/api'
 import { formatDateTime } from '@/lib/format'
 import { useToast } from '@/stores/toast'
@@ -21,11 +21,6 @@ const mode = ref<VirusScanMode>('important')
 const customPaths = ref('/home')
 const submitting = ref(false)
 const error = ref('')
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 const running = computed(() => snapshot.value?.maintenance.state === 'running' && snapshot.value.maintenance.action === 'virus-scan')
 const maintenanceBusy = computed(() => snapshot.value?.maintenance.state === 'running' && snapshot.value.maintenance.action !== 'virus-scan')

@@ -70,6 +70,12 @@ function interpolatePattern(template: string, captures: readonly string[]): stri
   })
 }
 
+// Component renders must update when a lazy catalog arrives or is released.
+export function phrase(value: string): string {
+  phraseCatalogVersion.value
+  return translatePhrase(value)
+}
+
 export function translatePhrase(value: string): string {
   if (!value || !/[\u3400-\u9fff]/.test(value)) return value
   const content = value.trim()

@@ -12,7 +12,7 @@ import { clusterHostMonitoringRoute } from '@/lib/clusterHostNavigation'
 import { clampPercent, formatBytes, formatDateTime, formatDuration, formatPercent, formatRate, relativeTime } from '@/lib/format'
 import { clusterTrafficCounters, formatNetworkTrafficCounter, trafficPeriodHint } from '@/lib/networkTraffic'
 import { useI18n } from '@/i18n'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import type { ClusterHost } from '@/types/api'
 import { GlobeRenderer, globeHostLocation, groupGlobeHosts, isPublicGlobeHost, type GlobeHost, type GlobePalette } from './globeRenderer'
 
@@ -80,11 +80,6 @@ let visible = true
 let dirty = true
 let disposed = false
 let drag: { id: number; x: number; y: number; distance: number } | undefined
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 function networkHistoryLink(label: string) {
   const host = managementHost.value

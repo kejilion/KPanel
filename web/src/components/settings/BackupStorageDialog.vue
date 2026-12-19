@@ -2,10 +2,9 @@
 import { computed, onUnmounted, ref } from 'vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
 import { backups, backupMessage, type BackupSettings, type BackupStorage, type OneDriveAuthorization } from '@/lib/backup'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 const props = defineProps<{ settings: BackupSettings }>()
 const emit = defineEmits<{ close: []; saved: [settings: BackupSettings] }>()
-function phrase(value: string) { phraseCatalogVersion.value; return translatePhrase(value) }
 const editing = ref<BackupStorage>()
 const removing = ref<BackupStorage>()
 const busy = ref(false)

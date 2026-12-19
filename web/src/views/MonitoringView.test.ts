@@ -8,7 +8,7 @@ import type { ClusterHost, MonitoringHistory } from '@/types/api'
 
 const mocks = vi.hoisted(() => ({ history: vi.fn(), hosts: vi.fn() }))
 vi.mock('@/lib/api', () => ({ ApiError: class extends Error {}, api: { monitoring: { history: mocks.history }, cluster: { hosts: mocks.hosts } } }))
-vi.mock('@/i18n/phrase', () => ({ usePhraseCatalog: vi.fn(), phraseCatalogVersion: { value: 0 }, translatePhrase: (value: string) => value }))
+vi.mock('@/i18n/phrase', () => ({ usePhraseCatalog: vi.fn(), phrase: (value: string) => value, translatePhrase: (value: string) => value }))
 
 const a = 'a'.repeat(32), b = 'b'.repeat(32)
 function history(cpu = 10): MonitoringHistory {

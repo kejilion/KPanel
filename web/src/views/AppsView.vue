@@ -4,12 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from '@/i18n'
 import { localizeError, localizeImageUpdateError } from '@/i18n/errors'
 import { useDockerImageUpdates } from '@/lib/dockerImageUpdate'
-import { phraseCatalogVersion, translatePhrase, usePhraseCatalog } from '@/i18n/phrase'
+import { phrase, usePhraseCatalog } from '@/i18n/phrase'
 
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 import type { MessageKey } from '@/i18n/messages/zh-CN'
 
 usePhraseCatalog((locale) => locale === 'en-US'

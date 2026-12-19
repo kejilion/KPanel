@@ -13,13 +13,11 @@ import { summarizeNotification } from '@/lib/notificationSummary'
 import { notificationProviderName, notificationDeliveryReason } from '@/lib/notificationChannels'
 import { detectOperatingSystemIdentity, type OperatingSystemIdentity } from '@/lib/operatingSystem'
 import type { NotificationEvent, NotificationHistoryPage } from '@/types/api'
-import { phraseCatalogVersion, translatePhrase, usePhraseCatalog } from '@/i18n/phrase'
+import { phrase, usePhraseCatalog } from '@/i18n/phrase'
 
 usePhraseCatalog((locale) => locale === 'en-US'
   ? import('@/i18n/pages/NotificationHistoryView/en-US').then((module) => module.default)
   : import('@/i18n/pages/NotificationHistoryView/zh-TW').then((module) => module.default))
-function phrase(value: string): string { phraseCatalogVersion.value; return translatePhrase(value) }
-
 const route = useRoute()
 const filters = reactive({ days: '7', host: typeof route.query.host === 'string' ? route.query.host : '', rule: '', search: '' })
 const items = ref<NotificationEvent[]>([])

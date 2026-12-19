@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ChevronLeft, ChevronRight, ExternalLink, Info, LayoutGrid, Megaphone, Pause, Play, RefreshCw, TriangleAlert } from '@lucide/vue'
-import { phraseCatalogVersion, translatePhrase, usePhraseCatalog } from '@/i18n/phrase'
+import { phrase, usePhraseCatalog } from '@/i18n/phrase'
 import { getLocale } from '@/i18n'
 import { ApiError, api } from '@/lib/api'
 import { desktopWindowVisibleKey } from '@/lib/desktopRouteKeys'
@@ -11,11 +11,6 @@ import type { OfferItem, OffersSnapshot } from '@/types/api'
 usePhraseCatalog((locale) => locale === 'en-US'
   ? import('@/i18n/pages/OffersView/en-US').then((module) => module.default)
   : import('@/i18n/pages/OffersView/zh-TW').then((module) => module.default))
-
-function phrase(value: string): string {
-  phraseCatalogVersion.value
-  return translatePhrase(value)
-}
 
 /**
  * 广告专栏: sponsored server and domain banners published with the app catalogue.
