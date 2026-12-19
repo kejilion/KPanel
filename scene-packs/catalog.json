@@ -430,8 +430,8 @@
         },
         {
           "path": "scene.js",
-          "size": 717616,
-          "sha256": "520f2bafaacc186d5a35ba44187d0bb0effcd89f2fd25c3ff4c7adc260469a17"
+          "size": 717613,
+          "sha256": "159926539939f004a13da476ce130d4b908f2025e38b89fc1df29d89bbb16f83"
         },
         {
           "path": "thumb.webp",
@@ -439,7 +439,7 @@
           "sha256": "c6b49c11e03e4dd52fbde68a291c818b846ad8a4a06a299e0969cbbeb90018b7"
         }
       ],
-      "sizeBytes": 1145581
+      "sizeBytes": 1145578
     },
     {
       "schema": 1,
@@ -671,8 +671,8 @@
         },
         {
           "path": "scene.js",
-          "size": 659908,
-          "sha256": "5328231348ce7161f56689bfe60c36aa7b1d0c2952c35977e158dd8143d583ba"
+          "size": 659905,
+          "sha256": "0bf9fa77fcd232d67e813b6157ec3409ca39069ba7c77fd09af1fa6a06832790"
         },
         {
           "path": "thumb.webp",
@@ -680,7 +680,7 @@
           "sha256": "c805c9a29f28220c76d36770b29bd60ab26597ec10cde9e434c7e27536fe30d1"
         }
       ],
-      "sizeBytes": 4089150
+      "sizeBytes": 4089147
     },
     {
       "schema": 1,
@@ -902,8 +902,8 @@
         },
         {
           "path": "scene.js",
-          "size": 695979,
-          "sha256": "208bc17e3c130f3153f037ae6209c6b159e5b17051359dd464ff89e37a154ec8"
+          "size": 695976,
+          "sha256": "2194e2c95197dae1f34060fc3c1061b75bc22035332a2053f1ebb63207d2d82c"
         },
         {
           "path": "thumb.webp",
@@ -911,7 +911,7 @@
           "sha256": "fe7f03eaa11606e0fa2c3d9524e3b1d810f92175117dca0dcc7f08ea7f0f516c"
         }
       ],
-      "sizeBytes": 5967493
+      "sizeBytes": 5967490
     }
   ]
 }
