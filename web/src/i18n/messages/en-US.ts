@@ -537,6 +537,7 @@ export const enUSMessages = {
   'terminal.finished': 'Session ended',
   'terminal.reconnecting': 'Reconnecting',
   'terminal.connecting': 'Connecting',
+  'terminal.viewerLoadFailed': 'The task terminal could not load. Reloading reconnects to this task without running it again.',
   'terminal.close': 'Close terminal',
   'terminal.scrollToBottom': 'Jump to latest output',
   'terminal.toolbar': 'Terminal actions',

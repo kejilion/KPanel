@@ -479,6 +479,7 @@ export const zhTWMessages = {
   "terminal.finished": "會話已結束",
   "terminal.reconnecting": "正在重連",
   "terminal.connecting": "正在連線",
+  "terminal.viewerLoadFailed": "工作終端機載入失敗。重新載入只會連接原工作，不會重複執行。",
   "terminal.close": "關閉終端",
   "terminal.scrollToBottom": "回到最新輸出",
   "terminal.toolbar": "終端操作",

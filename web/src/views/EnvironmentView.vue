@@ -24,7 +24,7 @@ import {
   X,
   Zap,
 } from '@lucide/vue'
-import AppInteractiveTerminal from '@/components/apps/AppInteractiveTerminal.vue'
+import AppInteractiveTerminal from '@/components/apps/DeferredJobTerminal.vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
 import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingState from '@/components/feedback/LoadingState.vue'

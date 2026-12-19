@@ -1,3 +1,15 @@
+<script lang="ts">
+import type { JobTerminalKind } from '@/types/api'
+
+export interface JobTerminalProps {
+  jobId: string
+  inputOpen?: boolean
+  kind?: JobTerminalKind
+  compact?: boolean
+  headless?: boolean
+}
+</script>
+
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import TerminalContextMenu from '@/components/terminal/TerminalContextMenu.vue'
@@ -10,13 +22,7 @@ import { useTerminalActivity } from '@/composables/useTerminalActivity'
 import { useTerminalFullscreen } from '@/composables/useTerminalFullscreen'
 import { useI18n } from '@/i18n'
 
-const props = defineProps<{
-  jobId: string
-  inputOpen?: boolean
-  kind?: 'app' | 'site' | 'diagnostic' | 'environment'
-  compact?: boolean
-  headless?: boolean
-}>()
+const props = defineProps<JobTerminalProps>()
 const { locale, t } = useI18n()
 const activity = useTerminalActivity()
 const host = ref<HTMLElement>()

@@ -536,6 +536,7 @@ export const zhCNMessages = {
   'terminal.finished': '会话已结束',
   'terminal.reconnecting': '正在重连',
   'terminal.connecting': '正在连接',
+  'terminal.viewerLoadFailed': '任务终端加载失败。重新加载只会连接原任务，不会重复执行。',
   'terminal.close': '关闭终端',
   'terminal.scrollToBottom': '回到最新输出',
   'terminal.toolbar': '终端操作',
