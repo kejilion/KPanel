@@ -45,6 +45,7 @@ import AppOnboardingGuide from '@/components/apps/AppOnboardingGuide.vue'
 import ImageUpdateBadge from '@/components/docker/ImageUpdateBadge.vue'
 import SiteDeleteDialog from '@/components/sites/SiteDeleteDialog.vue'
 import KPanelUpdateDialog from '@/components/update/KPanelUpdateDialog.vue'
+import { useKPanelRelease } from '@/composables/useKPanelRelease'
 import { ApiError, api } from '@/lib/api'
 import { appAccessURL, matchingAppProxySites } from '@/lib/appAccess'
 import { desktopWindowActiveKey } from '@/lib/desktopRouteKeys'
@@ -63,7 +64,6 @@ import type {
   AppInstallJob,
   AppMarketInventory,
   AppMarketItem,
-  KPanelReleaseInfo,
   PublicNetworkSummary,
   Site,
 } from '@/types/api'
@@ -149,11 +149,9 @@ let pollingJobID = ''
 let installPortController: AbortController | undefined
 let installPortTimer: number | undefined
 let recentInstalledTimer: number | undefined
-const kpanelRelease = ref<KPanelReleaseInfo>()
-const kpanelReleaseLoading = ref(false)
-const kpanelReleaseError = ref('')
-let kpanelReleaseController: AbortController | undefined
-let kpanelReleaseTimer: ReturnType<typeof setTimeout> | undefined
+const {
+  kpanelRelease, kpanelReleaseLoading, kpanelReleaseError, requestKPanelRelease, stopKPanelReleaseRequest,
+} = useKPanelRelease()
 const activeJobStorageKey = 'kpanel:active-app-job'
 const activeJobPollDelay = 2_000
 const backgroundJobPollDelay = 15_000
@@ -561,45 +559,14 @@ function mutationConfirmationDescription(): string {
     : i18n.t('apps.updateContainerDescription')
 }
 
-function stopKPanelReleaseRequest(): void {
-  kpanelReleaseController?.abort()
-  kpanelReleaseController = undefined
-  if (kpanelReleaseTimer !== undefined) clearTimeout(kpanelReleaseTimer)
-  kpanelReleaseTimer = undefined
-  kpanelReleaseLoading.value = false
-}
-
-async function loadKPanelRelease(): Promise<void> {
-  stopKPanelReleaseRequest()
-  const targetDigest = selectedUpdateDigest.value
-  if (
-    targetDigest &&
-    kpanelRelease.value &&
-    releaseMatchesTarget(kpanelRelease.value, undefined, targetDigest) &&
-    (kpanelRelease.value.notes?.length || kpanelRelease.value.upgradeNotes?.length)
-  ) {
-    kpanelReleaseError.value = ''
-    return
-  }
-  const controller = new AbortController()
-  kpanelReleaseController = controller
-  kpanelReleaseLoading.value = true
-  kpanelReleaseError.value = ''
-  kpanelReleaseTimer = setTimeout(() => controller.abort(), 6_000)
-  try {
-    const release = await api.settings.kpanelRelease.get('stable', controller.signal)
-    if (kpanelReleaseController === controller && kpanelUpdateConfirmOpen.value) {
-      kpanelRelease.value = release
-    }
-  } catch (reason) {
-    if (kpanelReleaseController === controller) {
-      kpanelReleaseError.value = reason instanceof ApiError
-        ? reason.message
-        : i18n.t('kpanelUpdate.loadFailed')
-    }
-  } finally {
-    if (kpanelReleaseController === controller) stopKPanelReleaseRequest()
-  }
+function loadKPanelRelease(): Promise<void> {
+  const digest = selectedUpdateDigest.value
+  const known = kpanelRelease.value
+  return requestKPanelRelease(
+    'stable',
+    () => kpanelUpdateConfirmOpen.value && selectedUpdateDigest.value === digest,
+    digest && known && releaseMatchesTarget(known, undefined, digest) ? known : undefined,
+  )
 }
 
 function closeKPanelUpdateDialog(): void {
@@ -1269,7 +1236,6 @@ onBeforeUnmount(() => {
   installPortController?.abort()
   if (installPortTimer) window.clearTimeout(installPortTimer)
   if (recentInstalledTimer) window.clearTimeout(recentInstalledTimer)
-  stopKPanelReleaseRequest()
 })
 
 watch(installPort, () => {
@@ -1281,7 +1247,7 @@ watch(
   () => void consumeRouteIntent(),
 )
 
-watch(kpanelUpdateConfirmOpen, (open) => {
+watch([kpanelUpdateConfirmOpen, selectedUpdateDigest], ([open]) => {
   if (open) void loadKPanelRelease()
   else stopKPanelReleaseRequest()
 })

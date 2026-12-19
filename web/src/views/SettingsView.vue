@@ -38,6 +38,7 @@ import SiteBrandingSettings from '@/components/settings/SiteBrandingSettings.vue
 import MCPAccess from '@/components/settings/MCPAccess.vue'
 import DesktopWallpaperPicker from '@/components/desktop/DesktopWallpaperPicker.vue'
 import KPanelUpdateDialog from '@/components/update/KPanelUpdateDialog.vue'
+import { useKPanelRelease } from '@/composables/useKPanelRelease'
 import ProblemReportHelp from '@/components/problem-report/ProblemReportHelp.vue'
 import StatusBadge from '@/components/feedback/StatusBadge.vue'
 import { ApiError, api, resetApiSecurityState } from '@/lib/api'
@@ -67,7 +68,7 @@ import { useClassicWallpaper, type ClassicWallpaperLevel } from '@/lib/classicWa
 import { useDesktopWallpaper } from '@/lib/desktopWallpapers'
 import { useToast } from '@/stores/toast'
 import { useI18n, type SupportedLocale } from '@/i18n'
-import type { AutomaticUpdateStatus, KPanelReleaseInfo, TOTPEnrollment, TOTPStatus } from '@/types/api'
+import type { AutomaticUpdateStatus, TOTPEnrollment, TOTPStatus } from '@/types/api'
 
 const route = useRoute()
 const router = useRouter()
@@ -252,11 +253,9 @@ const installingAutomaticUpdate = ref(false)
 const manuallyUpdatingKPanel = ref(false)
 const automaticUpdateSection = ref<HTMLElement>()
 const kpanelUpdateDialogOpen = ref(false)
-const kpanelRelease = ref<KPanelReleaseInfo>()
-const kpanelReleaseLoading = ref(false)
-const kpanelReleaseError = ref('')
-let kpanelReleaseController: AbortController | undefined
-let kpanelReleaseTimer: ReturnType<typeof setTimeout> | undefined
+const {
+  kpanelRelease, kpanelReleaseLoading, kpanelReleaseError, requestKPanelRelease, stopKPanelReleaseRequest,
+} = useKPanelRelease()
 
 const securityEntryUrl = computed(() => {
   if (!securityEntry.value?.enabled || !securityEntry.value.path || typeof window === 'undefined') return ''
@@ -574,51 +573,18 @@ async function installAutomaticUpdate(): Promise<void> {
   }
 }
 
-function stopKPanelReleaseRequest(): void {
-  kpanelReleaseController?.abort()
-  kpanelReleaseController = undefined
-  if (kpanelReleaseTimer !== undefined) clearTimeout(kpanelReleaseTimer)
-  kpanelReleaseTimer = undefined
-  kpanelReleaseLoading.value = false
-}
-
-async function loadKPanelRelease(status = automaticUpdate.value): Promise<void> {
-  if (!status?.candidateVersion || !status.candidateImageDigest) return
-  stopKPanelReleaseRequest()
-  const embedded = releaseFromAutomaticUpdate(status)
-  if (embedded) kpanelRelease.value = embedded
-  if (embedded?.notes?.length || embedded?.upgradeNotes?.length) {
-    kpanelReleaseError.value = ''
-    return
-  }
-
-  const controller = new AbortController()
-  kpanelReleaseController = controller
-  kpanelReleaseLoading.value = true
-  kpanelReleaseError.value = ''
-  kpanelReleaseTimer = setTimeout(() => controller.abort(), 6_000)
-  try {
-    const release = await api.settings.kpanelRelease.get(status.channel, controller.signal)
-    if (
-      kpanelReleaseController === controller &&
-      automaticUpdate.value?.candidateImageDigest === status.candidateImageDigest
-    ) {
-      kpanelRelease.value = release
-    }
-  } catch (reason) {
-    if (kpanelReleaseController === controller) {
-      kpanelReleaseError.value = reason instanceof ApiError
-        ? reason.message
-        : i18n.t('kpanelUpdate.loadFailed')
-    }
-  } finally {
-    if (kpanelReleaseController === controller) stopKPanelReleaseRequest()
-  }
+function loadKPanelRelease(status = automaticUpdate.value) {
+  const known = status && releaseFromAutomaticUpdate(status)
+  return requestKPanelRelease(
+    known?.channel,
+    () => kpanelUpdateDialogOpen.value
+      && automaticUpdate.value?.channel === known?.channel
+      && automaticUpdate.value?.candidateImageDigest === known?.imageDigest,
+    known,
+  )
 }
 
 function openKPanelUpdateDialog(status: AutomaticUpdateStatus): void {
-  kpanelRelease.value = releaseFromAutomaticUpdate(status)
-  kpanelReleaseError.value = ''
   kpanelUpdateDialogOpen.value = true
   void loadKPanelRelease(status)
 }
@@ -953,10 +919,7 @@ watch(() => route.query.section, () => {
   void focusAutomaticUpdateSection()
 })
 
-onBeforeUnmount(() => {
-  settingsReads.abort()
-  stopKPanelReleaseRequest()
-})
+onBeforeUnmount(() => settingsReads.abort())
 </script>
 
 <template>
