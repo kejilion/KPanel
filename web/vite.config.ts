@@ -34,6 +34,8 @@ export default defineConfig({
     },
     dedupe: ['vue', 'vue-router'],
   },
+  // Discover the lazy QR dependency up front so opening Settings cannot restart the dev page.
+  optimizeDeps: { include: ['qrcode'] },
   server: {
     host: '127.0.0.1',
     port: 4173,
