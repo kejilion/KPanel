@@ -3,8 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRef, watch } fro
 import { Maximize2, Minimize2, Plus, X } from '@lucide/vue'
 import { useTerminalWorkspace, type TerminalLayout } from '@/composables/useTerminalWorkspace'
 import { useSplitPaneGeometry } from '@/composables/useSplitPaneGeometry'
-import { translatePhrase } from '@/i18n/phrase'
-import { useI18n } from '@/i18n'
+import { phrase } from '@/i18n/phrase'
 
 interface WorkspaceSession {
   id: string
@@ -19,8 +18,6 @@ interface WorkspaceSession {
 }
 const props = defineProps<{ sessions: WorkspaceSession[]; activeId: string }>()
 const emit = defineEmits<{ activate: [id: string]; close: [id: string]; chooseHost: []; resize: [] }>()
-const { locale } = useI18n()
-const phrase = (value: string) => { locale.value; return translatePhrase(value) }
 const ids = computed(() => props.sessions.map((item) => item.id))
 const { layout, panes, activePane, maximized, paneCount, selectSession, setLayout } = useTerminalWorkspace(ids, toRef(props, 'activeId'))
 const root = ref<HTMLElement>()

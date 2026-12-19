@@ -2,7 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { mcpAccess, type MCPOperation } from '@/lib/mcp'
 import { formatDateTime } from '@/lib/format'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase as label } from '@/i18n/phrase'
 
 const props = defineProps<{ clients: Array<{ id: string; name: string }>; hosts: Array<{ id: string; name: string }> }>()
 const items = ref<MCPOperation[]>([])
@@ -13,7 +13,6 @@ const reviewing = ref('')
 const acknowledged = ref(false)
 let disposed = false
 const labels: Record<MCPOperation['state'], string> = { pending: '等待审批', approved: '已批准', rejected: '已拒绝', executing: '执行中', submitted: '任务已受理', succeeded: '已完成', failed: '执行失败', unknown: '结果待核实', expired: '审批已过期' }
-function label(value: string) { phraseCatalogVersion.value; return translatePhrase(value) }
 async function refreshResult(item: MCPOperation) {
   busy.value = item.operationId; error.value = ''
   try {

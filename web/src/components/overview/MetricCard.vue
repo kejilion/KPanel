@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
 import { computed } from 'vue'
-import { useI18n } from '@/i18n'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import { clampPercent } from '@/lib/format'
 
 const props = withDefaults(
@@ -22,12 +21,7 @@ const props = withDefaults(
 )
 
 const normalizedPercent = computed(() => clampPercent(props.percent))
-const { locale } = useI18n()
-const displayLabel = computed(() => {
-  locale.value
-  phraseCatalogVersion.value
-  return translatePhrase(props.label)
-})
+const displayLabel = computed(() => phrase(props.label))
 </script>
 
 <template>

@@ -2,7 +2,7 @@
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch, type ComponentPublicInstance } from 'vue'
 import { useRoute } from 'vue-router'
 import { ListChecks, LoaderCircle, Menu, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, SquareTerminal, X } from '@lucide/vue'
-import { translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import { clusterRemoteAccessChanged } from '@/lib/clusterSettings'
 import BatchTerminalPanel from '@/components/terminal/BatchTerminalPanel.vue'
 import HostTerminal from '@/components/terminal/HostTerminal.vue'
@@ -65,7 +65,6 @@ interface HostTerminalHandle {
 }
 
 const inventory = ref<ClusterHostList>()
-const phrase = (value: string): string => { locale.value; return translatePhrase(value) }
 const hostConnectable = (host: ClusterHost): boolean => host.terminalAvailable
 const sessions = ref<OpenTerminal[]>([])
 const activeSessionId = ref('')

@@ -1,12 +1,9 @@
 <script setup lang="ts">
-import { useI18n } from '@/i18n'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import type { ClusterSettingsTab } from '@/lib/clusterSettings'
 const props = defineProps<{ modelValue: ClusterSettingsTab; disabled?: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [tab: ClusterSettingsTab] }>()
-const { locale } = useI18n()
 const tabs = [{ id: 'notifications', label: '通知设置' }, { id: 'share', label: '公开分享' }, { id: 'remote', label: '远程操作' }] as const
-function phrase(value: string): string { locale.value; phraseCatalogVersion.value; return translatePhrase(value) }
 function onKey(event: KeyboardEvent, index: number): void {
   if (props.disabled || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
   event.preventDefault()

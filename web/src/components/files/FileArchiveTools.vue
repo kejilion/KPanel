@@ -6,7 +6,7 @@ import { activeConflictJob, decideConflictJob } from '@/lib/fileConflictJobs'
 import FileEntryIcon from './FileEntryIcon.vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
 import { useI18n } from '@/i18n'
-import { phraseCatalogVersion, translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 import { fileAPIForHost } from '@/lib/fileHostContext'
 import type { FileActionInput, FileArchiveDirectory, FileArchiveJob, FileEntry } from '@/types/api'
 
@@ -62,7 +62,7 @@ const archiveDetails = new Set([
   '任务状态保存失败，请核对目标目录', '任务意外停止，请核对目标目录后重试',
   '任务已停止，请核对目标目录中的已完成结果', '暂时无法确认归档状态，请刷新后重试',
 ])
-function detail(value: string) { phraseCatalogVersion.value; return archiveDetails.has(value) ? translatePhrase(value) : value }
+function detail(value: string) { return archiveDetails.has(value) ? phrase(value) : value }
 const errorDetail = (error: unknown) => error instanceof Error ? detail(error.message) : i18n.t('files.archive.error')
 const stateLabel = (job: FileArchiveJob) => job.state === 'waiting_input' ? i18n.t('files.conflict.waiting') : job.state === 'skipped' ? i18n.t('files.conflict.skip') : i18n.t(`files.archive.state.${job.state}`)
 const selectionDownloadName = computed(() => `${baseName(browser.value?.name || 'archive')}-selected.zip`)

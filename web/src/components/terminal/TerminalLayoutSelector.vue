@@ -2,13 +2,10 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Check, ChevronDown, Columns2, Grid2X2, RectangleHorizontal, Rows2 } from '@lucide/vue'
 import type { TerminalLayout } from '@/composables/useTerminalWorkspace'
-import { useI18n } from '@/i18n'
-import { translatePhrase } from '@/i18n/phrase'
+import { phrase } from '@/i18n/phrase'
 
 const props = defineProps<{ modelValue: TerminalLayout; compact?: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [value: TerminalLayout] }>()
-const { locale } = useI18n()
-const phrase = (text: string) => { locale.value; return translatePhrase(text) }
 const options = [
   { value: 'single', label: '单屏', icon: RectangleHorizontal },
   { value: 'columns', label: '左右分屏', icon: Columns2 },
