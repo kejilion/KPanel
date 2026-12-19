@@ -807,9 +807,10 @@ export function auditSkillRevisionCandidate(component, pinnedCommit, headCommit,
 // Single table for what runs and what validatePolicy reconciles: a policy group without a collector here
 // is a declared-but-unimplemented detector and fails validation.
 export const COLLECTORS = [
-  { id: 'tor-browser-component', groups: ['tor-browser-component'], collect: (repo) => collectTorBrowser(repo) },
+  // Run synchronous Go and npm probes before starting any network request deadlines.
   { id: 'go-modules', groups: ['go-modules'], collect: (repo, policy) => collectGoModules(repo, policy) },
   { id: 'npm-packages', groups: ['npm-packages'], collect: (repo) => collectNpm(repo) },
+  { id: 'tor-browser-component', groups: ['tor-browser-component'], collect: (repo) => collectTorBrowser(repo) },
   { id: 'toolchains-and-base-images', groups: ['go-toolchain', 'node-toolchain'], collect: (repo) => collectToolchains(repo) },
   { id: 'docker-base-images', groups: ['docker-base-images'], collect: (repo) => collectBaseImages(repo) },
   { id: 'github-actions', groups: ['github-actions'], collect: (repo) => collectActions(repo) },
