@@ -174,6 +174,7 @@ interface FileBindings {
   entryIconKind: (entry: TestFileEntry) => string
   currentPath: { value: string }
   search: { value: string }
+  setSort: (key: 'name' | 'size' | 'modified') => void
   entries: { value: TestFileEntry[] }
   entrySearchCatalog: {
     value: Array<{ entry: TestFileEntry; searchName: string }>
@@ -1642,6 +1643,18 @@ describe('FilesView large icon layout', () => {
 })
 
 describe('FilesView directory loading', () => {
+  it('keeps directories first and sorts numeric names in both directions', () => {
+    const view = setupView()
+    view.directory.value = {
+      path: '/',
+      entries: [testEntry('日志10'), testEntry('日志2'), { ...testEntry('目录'), kind: 'directory' }],
+    }
+    const names = () => view.entries.value.map(entry => entry.name)
+    expect(names()).toEqual(['目录', '日志2', '日志10'])
+    view.setSort('name')
+    expect(names()).toEqual(['目录', '日志10', '日志2'])
+  })
+
   it('reuses the sorted directory catalog while the search query changes', () => {
     const view = setupView()
     view.directory.value = {

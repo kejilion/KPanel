@@ -750,6 +750,7 @@ const internalDropTitle = computed(() => crossPanelDropActive.value
   ? `复制 ${internalDropCount.value} 项到 ${internalDropTarget.value}`
   : `移动 ${internalDropCount.value} 项到 ${internalDropTarget.value}`)
 
+const nameCollator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
 const sortedEntries = computed(() => {
   const values = [...(directory.value?.entries || [])]
   values.sort((left, right) => {
@@ -759,7 +760,7 @@ const sortedEntries = computed(() => {
     if (sortKey.value === 'size') result = left.sizeBytes - right.sizeBytes
     else if (sortKey.value === 'modified')
       result = new Date(left.modifiedAt).getTime() - new Date(right.modifiedAt).getTime()
-    else result = left.name.localeCompare(right.name, 'zh-CN', { numeric: true, sensitivity: 'base' })
+    else result = nameCollator.compare(left.name, right.name)
     return sortDescending.value ? -result : result
   })
   return values

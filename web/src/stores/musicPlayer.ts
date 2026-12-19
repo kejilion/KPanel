@@ -291,23 +291,23 @@ export function createMusicPlayer(overrides: Partial<PlayerDependencies> = {}) {
   function next(ended = false) {
     if (!state.queue.length) return
     if (ended && state.repeat === 'one' && state.current) { play(state.current, false); return }
-    const priorityTrack = state.queue.find(t => key(t) === priority)
+    const priorityTrack = priority && state.queue.find(t => key(t) === priority)
     priority = ''
     if (priorityTrack) { play(priorityTrack); return }
     let track: Track | undefined
     if (state.shuffle) {
-      remaining = remaining.filter(k => state.queue.some(t => key(t) === k) && !cycle.has(k))
+      const keys = state.queue.map(key)
+      const queued = new Set(keys)
+      remaining = remaining.filter(k => queued.has(k) && !cycle.has(k))
+      if (!remaining.length) remaining = keys.filter(k => !cycle.has(k))
       if (!remaining.length) {
-        remaining = state.queue.filter(t => !cycle.has(key(t))).map(key)
-        if (!remaining.length) {
-          if (ended && state.repeat === 'off') return
-          cycle.clear()
-          if (state.current) cycle.add(key(state.current))
-          remaining = state.queue.filter(t => !state.current || key(t) !== key(state.current)).map(key)
-        }
+        if (ended && state.repeat === 'off') return
+        cycle.clear()
+        if (state.current) cycle.add(key(state.current))
+        remaining = keys.filter(k => !cycle.has(k))
       }
       const chosen = remaining.splice(Math.floor(deps.random() * remaining.length), 1)[0]
-      track = state.queue.find(t => key(t) === chosen)
+      if (chosen) track = state.queue[keys.indexOf(chosen)]
       if (!track && state.repeat !== 'off') track = state.current
     } else {
       const index = (currentIndex.value >= 0 ? currentIndex.value : detachedIndex) + 1
