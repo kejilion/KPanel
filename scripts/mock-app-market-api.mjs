@@ -1886,14 +1886,14 @@ const jsonBodies = new WeakMap()
 async function readJSON(request, maxBytes = 65_536) {
   const cached = jsonBodies.get(request)
   if (cached) {
-    if (cached.length > maxBytes) throw new Error('request body exceeds visual mock limit')
+    if (cached.length > maxBytes) throw new RangeError('request body exceeds visual mock limit')
     return JSON.parse(cached.toString('utf8') || '{}')
   }
   const chunks = []
   let size = 0
   for await (const chunk of request) {
     size += chunk.length
-    if (size > maxBytes) throw new Error('request body exceeds visual mock limit')
+    if (size > maxBytes) throw new RangeError('request body exceeds visual mock limit')
     chunks.push(chunk)
   }
   const bytes = Buffer.concat(chunks)
@@ -2037,7 +2037,15 @@ createServer(async (request, response) => {
     return
   }
   if (url.pathname === '/api/v1/settings/preferences' && request.method === 'PUT') {
-    const input = await readJSON(request)
+    let input
+    try {
+      input = await readJSON(request, 1 << 20)
+    } catch (error) {
+      if (error instanceof RangeError) return send(response, 413, { title: 'Request body too large', code: 'request_too_large' })
+    }
+    if (!input || typeof input !== 'object' || Array.isArray(input)) {
+      return send(response, 400, { title: 'Invalid JSON', code: 'invalid_json' })
+    }
     if (input.expectedResourceVersion !== mockPreferences.resourceVersion) {
       send(response, 409, { title: 'Preferences changed', code: 'resource_version_changed' })
       return
