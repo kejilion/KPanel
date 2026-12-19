@@ -55,8 +55,8 @@ export type NavigationRoutePath = keyof typeof routeViewLoaders
 export const loadPanelShell = () => import('@/components/layout/AppShell.vue')
 
 export function allowRouteWarmup(): boolean {
-  const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection
-  return !connection?.saveData
+  const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection
+  return !connection?.saveData && !['slow-2g', '2g'].includes(connection?.effectiveType ?? '')
 }
 
 const routeViews = createLazyModuleLoader<NavigationRoutePath, RouteViewModule>(routeViewLoaders)

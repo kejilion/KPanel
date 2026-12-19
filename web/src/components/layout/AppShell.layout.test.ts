@@ -76,7 +76,12 @@ describe('responsive application shell comfort', () => {
       expect(appShellSource).toContain(`@${event}="prefetchNavigation(item.to)"`)
     }
     expect(appShellSource).toContain("allowRouteWarmup() && !document.hidden && !desktopActive.value && route.path === '/overview' && !routeNavigationState.pending")
-    expect(appShellSource.match(/void prefetchNavigation\([^)]+\)/g)).toEqual(["void prefetchNavigation('/files')"])
+    expect(appShellSource.match(/void prefetchNavigation\([^)]+\)/g)).toEqual([
+      "void prefetchNavigation('/files')",
+      "void prefetchNavigation('/apps')",
+      "void prefetchNavigation('/settings')",
+    ])
+    expect(appShellSource).toContain('window.clearTimeout(overviewWarmup)')
   })
 
   it('keeps section navigation active on nested workspace routes', () => {

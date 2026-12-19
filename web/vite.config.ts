@@ -10,7 +10,7 @@ export default defineConfig({
       enforce: 'pre',
       transform(source, id) {
         const [file, query] = id.split('?')
-        if (!file?.endsWith('/phrases.json')) return
+        if (!file?.includes('/src/i18n/pages/') || !file.endsWith('/phrases.json')) return
         // Select one language before Vite emits the JSON module, including in dev.
         const locale = new URLSearchParams(query).get('locale')
         if (locale !== 'en-US' && locale !== 'zh-TW') throw new Error(`Missing phrase locale in ${id}`)
@@ -60,6 +60,13 @@ export default defineConfig({
             // Login and public shares use these controls without the authenticated shell.
             { name: 'common', test: /[\\/]components[\\/](common[\\/](LogoMark|LanguageSelector)|feedback[\\/]StatusBadge)\.vue$/, priority: 1 },
             { name: 'shell', test: /[\\/]AppShell\.vue$/ },
+            // Keep shared icon and desktop dependencies outside these dialogs,
+            // so unrelated views can still load them on their own.
+            {
+              name: 'panel-tools',
+              test: /[\\/](panelAccess|DnsResolutionGuide|KPanelUpdateDialog|SiteBindingProgress|useKPanelRelease|SiteDeleteDialog)\.(vue|ts)(\?|$)/,
+              includeDependenciesRecursively: false,
+            },
           ],
         },
       },

@@ -190,7 +190,7 @@ const agentStatus = computed(() => {
   return { status: 'connected', label: i18n.t('agent.online') }
 })
 let agentTimer: number | undefined
-let filesWarmup: number | undefined
+let overviewWarmup: number | undefined
 let lastKPanelUpdateCheckAt = 0
 const kpanelUpdateCheckInterval = 60 * 60 * 1000
 
@@ -287,12 +287,13 @@ onMounted(() => {
   void startAppearanceSync(session.takeAppearanceSnapshot(), session.state.user?.id)
   void refreshAgent()
   agentTimer = window.setInterval(refreshAgent, 30_000)
-  // Bound idle work to the classic overview's file manager. Importing the whole menu
-  // also retained the terminal and every management workspace for the full session.
+  // Warm only these static views. Page data, terminals and QR rendering stay on demand.
   if (!desktopActive.value && route.path === '/overview') {
-    filesWarmup = window.setTimeout(() => {
+    overviewWarmup = window.setTimeout(() => {
       if (allowRouteWarmup() && !document.hidden && !desktopActive.value && route.path === '/overview' && !routeNavigationState.pending) {
         void prefetchNavigation('/files')
+        void prefetchNavigation('/apps')
+        void prefetchNavigation('/settings')
       }
     }, 2_000)
   }
@@ -303,7 +304,7 @@ onBeforeUnmount(() => {
   stopAppearanceSync()
   desktopBrowserHistory.dispose()
   if (agentTimer) window.clearInterval(agentTimer)
-  if (filesWarmup !== undefined) window.clearTimeout(filesWarmup)
+  if (overviewWarmup !== undefined) window.clearTimeout(overviewWarmup)
 })
 
 watch(
