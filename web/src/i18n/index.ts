@@ -78,6 +78,14 @@ async function loadMessages(locale: SupportedLocale): Promise<LocaleMessages> {
   return messages.enUSMessages
 }
 
+// A failed catalog must not overwrite a stored preference or supersede a
+// newer language request that has not yet finished loading.
+export function restoreDefaultMessages(): void {
+  activeMessages.value = zhCNMessages
+  activeLocale.value = DEFAULT_LOCALE
+  applyDocumentLocale(DEFAULT_LOCALE)
+}
+
 export async function setLocale(locale: SupportedLocale, persist = true): Promise<boolean> {
   if (!isSupportedLocale(locale)) return false
   const sequence = ++changeSequence
@@ -94,9 +102,7 @@ export async function setLocale(locale: SupportedLocale, persist = true): Promis
     return true
   } catch {
     if (sequence !== changeSequence) return false
-    activeMessages.value = zhCNMessages
-    activeLocale.value = DEFAULT_LOCALE
-    applyDocumentLocale(DEFAULT_LOCALE)
+    restoreDefaultMessages()
     return false
   }
 }

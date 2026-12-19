@@ -1,5 +1,5 @@
 import { ref, watch, type WatchStopHandle } from 'vue'
-import { useI18n, type SupportedLocale } from '@/i18n'
+import { restoreDefaultMessages, useI18n, type SupportedLocale } from '@/i18n'
 
 export type PhraseEntry = readonly [source: string, translation: string]
 export type PhraseCatalog = readonly PhraseEntry[]
@@ -220,7 +220,13 @@ export function usePhraseCatalog(group: string | PhraseCatalogLoader): void {
     })
     const load = typeof group === 'string' ? pageCatalogs[next][`./pages/${group}/phrases.json`] : group
     if (!load) return
-    const entries = await load(next)
+    let entries: PhraseCatalog
+    try {
+      entries = await load(next)
+    } catch {
+      if (active && locale.value === next) restoreDefaultMessages()
+      return
+    }
     if (active) unregister = registerPhraseCatalog(entries)
   }, { immediate: true })
 }

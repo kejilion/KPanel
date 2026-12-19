@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
-import { resetLocaleForTest, setLocale } from './index'
+import { getLocale, resetLocaleForTest, setLocale, t } from './index'
 import {
   installPhraseLocalization, registerPhraseCatalog, resetPhraseLocalizationForTest,
   phrase, translatePhrase, usePhraseCatalog, type PhraseCatalog,
@@ -46,6 +46,35 @@ it('restores only translated values and leaves editor, terminal and business dat
     expect(added.textContent).toBe('打开')
   } finally {
     stop()
+  }
+})
+
+it.each(['active', 'switched', 'closed'])('handles a failed page catalog when %s', async state => {
+  const preference = 'kejilion-panel-locale'
+  const previous = localStorage.getItem(preference)
+  let fail!: (error: Error) => void
+  const delayed = new Promise<PhraseCatalog>((_, reject) => { fail = reject })
+  const wrapper = mount({
+    setup() {
+      usePhraseCatalog(async locale => locale === 'en-US' ? delayed : [['打开', '打開']])
+      return () => null
+    },
+  })
+  try {
+    await setLocale('en-US', false)
+    await flushPromises()
+    if (state === 'switched') await setLocale('zh-TW', false)
+    if (state === 'closed') wrapper.unmount()
+    fail(new Error('offline'))
+    await flushPromises()
+    const expected = state === 'active' ? 'zh-CN' : state === 'switched' ? 'zh-TW' : 'en-US'
+    expect(getLocale()).toBe(expected)
+    expect(document.documentElement.lang).toBe(expected)
+    expect(localStorage.getItem(preference)).toBe(previous)
+    if (state === 'active') expect(t('route.overview')).toBe('概览')
+    if (state === 'switched') expect(translatePhrase('打开')).toBe('打開')
+  } finally {
+    if (state !== 'closed') wrapper.unmount()
   }
 })
 
