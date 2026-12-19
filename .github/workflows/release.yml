@@ -208,8 +208,10 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ steps.release.outputs.version }}
+          GOTOOLCHAIN: go1.27.5
         run: |
           set -euo pipefail
+          test "$(go env GOVERSION)" = "$GOTOOLCHAIN"
           mkdir -p release
           node scripts/run-repo-bash.mjs scripts/build-mcp-clients.sh release
           ldflags="-s -w -X github.com/kejilion/kejilion-panel/internal/version.Version=$VERSION"
@@ -231,6 +233,13 @@ jobs:
           CGO_ENABLED=0 GOOS=windows GOARCH=arm64 \
             go build -trimpath -ldflags "$ldflags" \
             -o release/kejilion-node-windows-arm64.exe ./cmd/kejilion-node
+          binaries=(release/kejilion-agent-* release/kejilion-node-* release/kpanel-mcp-*)
+          test "${#binaries[@]}" -eq 12
+          for binary in "${binaries[@]}"; do
+            built="$(go version "$binary")"
+            echo "$built"
+            test "$built" = "$binary: $GOTOOLCHAIN"
+          done
           cp internal/cluster/bootstrap-windows.ps1 release/bootstrap-windows.ps1
           cp deploy/windows/install.ps1 release/install-windows.ps1
           git archive --format=tar HEAD \

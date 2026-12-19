@@ -27,6 +27,9 @@ const PION_DTLS_ADVISORIES = new Map([
   ['CVE-2026-135392', 'HIGH'],
 ]);
 const PION_DTLS_FIXED_VERSION = 'v3.1.14';
+const XNET_MODULE = 'golang.org/x/net';
+const XNET_ADVISORIES = new Set(['CVE-2026-97044', 'CVE-2026-97047']);
+const XNET_FIXED_VERSION = 'v0.64.0';
 const SOURCE_ROOTS = ['cmd', 'internal'];
 const SCAN_WORKFLOW_NAME = 'CI';
 const SCAN_WORKFLOW_ID = 321313268;
@@ -345,7 +348,7 @@ function trustedScanWorkflowSha256(repo, candidateSha, receiptVersion, controlSh
       || !/ref: \$\{\{ inputs\.candidate \|\| github\.sha \}\}/.test(checkout)
       || !/fetch-depth: 0/.test(checkout) || matchingSteps.length !== 1
       || !/^        run: bash scripts\/security-scan\.sh source$/m.test(step)
-      || (receiptVersion === 2 && !step.includes("KPANEL_SCAN_OBSERVATION_MODE: ${{ github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/') || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, 'Scan-Scope-Refresh') && contains(github.event.head_commit.message, 'CVE-2026-48586'))) && 'observe' || 'strict' }}"))
+      || (receiptVersion === 2 && !step.includes("KPANEL_SCAN_OBSERVATION_MODE: ${{ steps.scan_mode.outputs.mode || 'strict' }}"))
       || /\n        if:/.test(step)) throw new Error('Trusted CI workflow does not check out the exact candidate and run the unconditioned source scan');
   return hash(source.replaceAll('\r\n', '\n'));
 }
@@ -449,11 +452,20 @@ async function githubCheckRunAnnotations(api, checkRunId, fetchJson) {
   throw new Error('Trusted CI check-run annotations exceed the bounded page limit');
 }
 
+function assertReviewedXNet(production, selected) {
+  for (const modules of [production, selected]) {
+    const entries = modules.filter(m => m.Path === XNET_MODULE);
+    if (entries.length !== 1 || entries[0].Version !== XNET_FIXED_VERSION) {
+      throw new Error('Both production and selected inventories must use the reviewed x/net version');
+    }
+  }
+}
+
 function validateBoundedFindings(policy) {
   const hasReviewedThriftAmplification = Array.isArray(policy.findings) && policy.findings.some(f => f.scope === 'selected'
     && f.kind === 'vulnerability' && f.id === 'CVE-2026-48586' && f.module === 'github.com/apache/thrift'
     && f.version === 'v0.12.0' && f.severity === 'HIGH' && f.disposition === 'not-in-production');
-  if (!Array.isArray(policy.findings) || policy.findings.length !== (hasReviewedThriftAmplification ? 43 : 42)) {
+  if (!hasReviewedThriftAmplification || policy.findings.length !== 45) {
     throw new Error('Unexpected bounded scan scope');
   }
   const keys = new Set();
@@ -473,8 +485,15 @@ function validateBoundedFindings(policy) {
       throw new Error('The reviewed standalone Pion DTLS finding is missing: ' + id);
     }
   }
-  if (policy.findings.filter(f => f.scope === 'selected' && f.kind === 'vulnerability').length !== (hasReviewedThriftAmplification ? 11 : 10)
-      || policy.findings.filter(f => f.scope === 'standalone' && f.kind === 'vulnerability').length !== 30
+  for (const id of XNET_ADVISORIES) {
+    if (!policy.findings.some(f => f.scope === 'standalone' && f.kind === 'vulnerability'
+        && f.id === id && f.module === XNET_MODULE && f.version === 'v0.47.0'
+        && f.severity === 'HIGH' && f.disposition === 'superseded-by-selected-version')) {
+      throw new Error('The reviewed standalone x/net finding is missing: ' + id);
+    }
+  }
+  if (policy.findings.filter(f => f.scope === 'selected' && f.kind === 'vulnerability').length !== 11
+      || policy.findings.filter(f => f.scope === 'standalone' && f.kind === 'vulnerability').length !== 32
       || policy.findings.filter(f => f.scope === 'standalone' && f.kind === 'misconfiguration').length !== 2) throw new Error('Unexpected bounded scan finding kinds');
 }
 
@@ -699,6 +718,7 @@ export function verifyScanReport(report, inventory, exitCode, scope, policy, pro
     } else if (allowed.disposition === 'superseded-by-selected-version') {
       const selectedVersion = selectedVersions.get(f.module);
       if (scope !== 'standalone' || !selectedVersion || selectedVersion === f.version) throw new Error('Standalone finding is not superseded by the selected version');
+      if (XNET_ADVISORIES.has(f.id) && f.module === XNET_MODULE) assertReviewedXNet(production, selected);
       if (PION_DTLS_ADVISORIES.has(f.id) && f.module === PION_DTLS_MODULE && selectedVersion !== PION_DTLS_FIXED_VERSION) {
         throw new Error('The standalone Pion DTLS finding requires the reviewed fixed selected version');
       }
@@ -896,6 +916,7 @@ async function scanInventories(repo, directory, scanMode = 'strict') {
     for (const m of current.modules) union.set(m.Path, m);
   }
   const production = [...union.values()].sort((a, b) => ascii(a.Path, b.Path));
+  assertReviewedXNet(production, selected);
   if (!production.some(m => m.Path === MODULE && m.Version === VERSION)) throw new Error('Production inventory lost the torrent identity');
   const standaloneDir = verifyUpstream(repo).directory;
   const standaloneMod = JSON.parse(go(['mod', 'edit', '-json', '-modfile=' + join(standaloneDir, 'go.mod')], repo, moduleEnvironment()));
