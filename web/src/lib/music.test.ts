@@ -64,6 +64,15 @@ describe('music library', () => {
     expect(tracksFromEntries(entries, '')[0]?.cover).toBe('/music/Song.webp')
     expect(tracksFromEntries(entries.reverse(), '')[0]?.cover).toBe('/music/Song.webp')
   })
+  it('keeps the first eligible sidecar of equal rank and the cover, folder, front fallback order', () => {
+    const tracks = tracksFromEntries([
+      file('Song.mp3'), file('Other.wav'), file('front.jpg'), file('folder.png'), file('COVER.webp'),
+      file('song.jpg', 8 * 1024 * 1024 + 1), file('SONG.png', 8 * 1024 * 1024), file('Song.webp'),
+      file('Song.lrc', 256 * 1024 + 1), file('SONG.LRC', 256 * 1024), file('song.lrc'),
+    ], 'edge')
+    expect(tracks[0]).toMatchObject({ cover: '/music/SONG.png', lyrics: '/music/SONG.LRC' })
+    expect(tracks[1]).toMatchObject({ cover: '/music/COVER.webp', lyrics: undefined })
+  })
   it('parses repeated timestamps, decimal precision and sorting without HTML', () => {
     expect(parseLyrics('[00:02.20][00:01.005]<b>Hi</b>\n[99:99]invalid')).toEqual([{ time: 1.005, text: '<b>Hi</b>' }, { time: 2.2, text: '<b>Hi</b>' }])
     expect(parseLyrics('ordinary lyrics')).toEqual([])

@@ -39,16 +39,27 @@ export async function readMusicLyrics(track: Track, signal: AbortSignal): Promis
   return text
 }
 export function tracksFromEntries(entries: FileEntry[], hostId: string): Track[] {
+  const covers = new Map<string, string>()
+  const lyrics = new Map<string, string>()
+  for (const entry of entries) {
+    if (entry.kind !== 'file') continue
+    const name = entry.name.toLowerCase()
+    if (entry.sizeBytes <= 256 * 1024 && name.endsWith('.lrc') && !lyrics.has(name)) {
+      lyrics.set(name, entry.path)
+    }
+    if (entry.sizeBytes <= 8 * 1024 * 1024 && ['jpg', 'jpeg', 'png', 'webp'].includes(musicExtension(name))) {
+      const stem = entry.name.replace(/\.[^.]+$/, '').toLowerCase()
+      if (!covers.has(stem)) covers.set(stem, entry.path)
+    }
+  }
+  const fallback = covers.get('cover') ?? covers.get('folder') ?? covers.get('front')
   return entries.filter(isMusic).map(entry => {
     const stem = entry.name.replace(/\.[^.]+$/, '')
     const split = stem.indexOf(' - ')
-    const coverNames = [stem.toLowerCase(), 'cover', 'folder', 'front']
-    const cover = entries.filter(e => e.kind === 'file' && e.sizeBytes <= 8 * 1024 * 1024 &&
-      ['jpg', 'jpeg', 'png', 'webp'].includes(musicExtension(e.name)) &&
-      coverNames.includes(e.name.replace(/\.[^.]+$/, '').toLowerCase()))
-      .sort((a, b) => coverNames.indexOf(a.name.replace(/\.[^.]+$/, '').toLowerCase()) - coverNames.indexOf(b.name.replace(/\.[^.]+$/, '').toLowerCase()))[0]
-    const lyrics = entries.find(e => e.kind === 'file' && e.sizeBytes <= 256 * 1024 && e.name.toLowerCase() === `${stem}.lrc`.toLowerCase())
-    return { entry, hostId, title: split > 0 ? stem.slice(split + 3) : stem, artist: split > 0 ? stem.slice(0, split) : '', cover: cover?.path, lyrics: lyrics?.path }
+    return {
+      entry, hostId, title: split > 0 ? stem.slice(split + 3) : stem, artist: split > 0 ? stem.slice(0, split) : '',
+      cover: covers.get(stem.toLowerCase()) ?? fallback, lyrics: lyrics.get(`${stem}.lrc`.toLowerCase()),
+    }
   })
 }
 /** Restore a single song without scanning its directory or forgetting saved sidecars. */
