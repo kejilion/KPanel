@@ -2,7 +2,7 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import FileShareManagerDialog from './FileShareManagerDialog.vue'
-import englishSharedCatalog from '@/i18n/pages/shared/en-US'
+import englishSharedCatalog from '@/i18n/pages/shared/phrases.json?locale=en-US'
 import { registerPhraseCatalog, resetPhraseLocalizationForTest } from '@/i18n/phrase'
 import { ApiError } from '@/lib/api'
 import type { FileShareListItem } from '@/types/api'

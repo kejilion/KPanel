@@ -1,0 +1,12 @@
+[
+  ["已有应用任务正在运行：{0}", "An app task is already running: {0}", "已有應用任務正在執行：{0}"],
+  ["应用状态缺少安全版本标识。", "The app state is missing its safe version identifier.", "應用狀態缺少安全版本標識。"],
+  ["Agent 未返回可交互的脚本任务。", "The Agent did not return an interactive script task.", "Agent 未返回可互動的腳本任務。"],
+  ["应用标识无效。", "The app identifier is invalid.", "應用標識無效。"],
+  ["应用目录中没有找到对应应用。", "The matching app was not found in the catalog.", "應用目錄中沒有找到對應應用。"],
+  ["此应用没有可用的脚本管理入口。", "Script management is not available for this app.", "此應用沒有可用的腳本管理入口。"],
+  ["无法打开应用脚本终端。", "Unable to open the app script terminal.", "無法開啟應用腳本終端。"],
+  ["正在校验安装状态、管理能力和资源版本。", "Checking installation state, management capability, and resource version.", "正在校驗安裝狀態、管理能力和資源版本。"],
+  ["脚本终端无法启动", "The script terminal could not start", "腳本終端無法啟動"],
+  ["重新尝试", "Try again", "重新嘗試"]
+]

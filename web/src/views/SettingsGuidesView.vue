@@ -3,13 +3,8 @@ import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { ExternalLink, LayoutDashboard, Search, ShieldCheck } from '@lucide/vue'
 import { api } from '@/lib/api'
-import { usePhraseCatalog } from '@/i18n/phrase'
 import type { TutorialVideoFeed } from '@/types/api'
 import { useI18n } from '@/i18n'
-
-usePhraseCatalog((locale) => locale === 'en-US'
-  ? import('@/i18n/pages/SettingsGuidesView/en-US').then((module) => module.default)
-  : import('@/i18n/pages/SettingsGuidesView/zh-TW').then((module) => module.default))
 
 const i18n = useI18n()
 const isEnglish = computed(() => i18n.locale.value === 'en-US')

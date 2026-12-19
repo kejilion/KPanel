@@ -39,9 +39,7 @@ const brandIcons = Array.from(document.querySelectorAll<HTMLLinkElement>('link[r
 useLiveNotifications(computed(() => session.state.authenticated && !route.meta.public))
 let stopPhraseLocalization: WatchStopHandle | null = null
 
-usePhraseCatalog((locale) => locale === 'en-US'
-  ? import('@/i18n/pages/shared/en-US').then((module) => module.default)
-  : import('@/i18n/pages/shared/zh-TW').then((module) => module.default))
+usePhraseCatalog('shared')
 
 const retryAfterOnline = () => {
   const owner = session.state.authenticated ? session.state.user?.id || '' : ''

@@ -13,9 +13,7 @@ import { readWindowIdentities, windowIdentityKey, writeWindowIdentities } from '
 import { usePhraseCatalog } from '@/i18n/phrase'
 import type { AppInstallJob, AppMarketItem } from '@/types/api'
 
-usePhraseCatalog((locale) => locale === 'en-US'
-  ? import('@/i18n/pages/AppScriptView/en-US').then((module) => module.default)
-  : import('@/i18n/pages/AppScriptView/zh-TW').then((module) => module.default))
+usePhraseCatalog('AppScriptView')
 
 const route = useRoute()
 const i18n = useI18n()

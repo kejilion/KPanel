@@ -6,9 +6,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { createGalleryTouchSelection } from '@/lib/galleryTouchSelection'
 import { phrase, usePhraseCatalog } from '@/i18n/phrase'
 
-usePhraseCatalog((locale) => locale === 'en-US'
-  ? import('@/i18n/pages/GalleryView/en-US').then((module) => module.default)
-  : import('@/i18n/pages/GalleryView/zh-TW').then((module) => module.default))
+usePhraseCatalog('GalleryView')
 
 import {
   ArrowUpDown,

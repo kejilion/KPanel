@@ -7,8 +7,6 @@ import VMSystemIcon from '@/components/virtualmachines/VMSystemIcon.vue'
 import { virtualMachineSystem } from '@/lib/virtualMachineSystem'
 import { useVMText, type VMTextKey } from '@/i18n/virtualMachines'
 import { api } from '@/lib/api'
-import { usePhraseCatalog } from '@/i18n/phrase'
-usePhraseCatalog(locale => locale === 'en-US' ? import('@/i18n/pages/VirtualMachinesView/en-US').then(m => m.default) : import('@/i18n/pages/VirtualMachinesView/zh-TW').then(m => m.default))
 import type { VMJob, VMRequest, VMSnapshot, VirtualMachine } from '@/types/virtualMachines'
 
 const t = useVMText()

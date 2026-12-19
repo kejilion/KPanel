@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { flushPromises, mount } from '@vue/test-utils'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { resetLocaleForTest, setLocale } from './index'
 import {
   installPhraseLocalization, registerPhraseCatalog, resetPhraseLocalizationForTest,
@@ -78,5 +78,23 @@ it('updates rendered phrases when a catalog arrives and when the last copy leave
   second()
   await flushPromises()
   expect(view.text()).toBe('打开')
+  view.unmount()
+})
+
+it('loads only the selected column for an active page, then restores its source text', async () => {
+  const view = mount({
+    setup() {
+      usePhraseCatalog('SettingsView')
+      return () => phrase('全部设置')
+    },
+  })
+  expect(view.text()).toBe('全部设置')
+  await setLocale('en-US', false)
+  await vi.waitFor(() => expect(view.text()).toBe('All settings'))
+  expect(translatePhrase('全部应用')).toBe('全部应用')
+  await setLocale('zh-TW', false)
+  await vi.waitFor(() => expect(view.text()).toBe('全部設定'))
+  await setLocale('zh-CN', false)
+  expect(view.text()).toBe('全部设置')
   view.unmount()
 })

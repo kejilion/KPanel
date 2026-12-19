@@ -138,7 +138,7 @@ describe('translations', () => {
     const setItem = vi.fn()
     vi.stubGlobal('document', { documentElement })
     vi.stubGlobal('window', { localStorage: { setItem } })
-    const catalog = `./pages/shared/${locale}`
+    const catalog = `./pages/shared/phrases.json?locale=${locale}`
     vi.doMock(catalog, () => { throw new Error('Shared catalog unavailable') })
     try {
       vi.resetModules()

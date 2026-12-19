@@ -6,7 +6,6 @@ import { api } from '@/lib/api'
 import { BROWSER_MAX_TABS, browserCoordinates, browserEvent, browserInput, browserTextChunks, browserLinksKey, browserLaunchKey, type BrowserEvent, type BrowserTab } from '@/lib/webBrowser'
 import { desktopWindowTitleKey, desktopWindowTitlebarTargetKey, desktopWindowVisibleKey } from '@/lib/desktopRouteKeys'
 import { useBrowserText } from '@/i18n/webBrowser'
-import { usePhraseCatalog } from '@/i18n/phrase'
 import ModalDialog from '@/components/common/ModalDialog.vue'
 import BrowserSettings from '@/components/browser/BrowserSettings.vue'
 import TorDesktop from '@/components/browser/TorDesktop.vue'
@@ -14,7 +13,6 @@ import DesktopGroupPreviewIcon from '@/components/desktop/DesktopGroupPreviewIco
 import type RFB from '@novnc/novnc'
 
 const t = useBrowserText()
-usePhraseCatalog(locale => locale === 'en-US' ? import('@/i18n/pages/WebBrowserView/en-US').then(m => m.default) : import('@/i18n/pages/WebBrowserView/zh-TW').then(m => m.default))
 const route = useRoute()
 const windowVisible = inject(desktopWindowVisibleKey, ref(true))
 const setTitle = inject(desktopWindowTitleKey, undefined)

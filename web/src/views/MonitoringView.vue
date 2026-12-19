@@ -3,9 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import { phrase, usePhraseCatalog } from '@/i18n/phrase'
 
-usePhraseCatalog((locale) => locale === 'en-US'
-  ? import('@/i18n/pages/MonitoringView/en-US').then((module) => module.default)
-  : import('@/i18n/pages/MonitoringView/zh-TW').then((module) => module.default))
+usePhraseCatalog('MonitoringView')
 import { ArrowLeft, Box, Cpu, Database, HardDrive, MemoryStick, Network, RadioTower, RefreshCw, RotateCcw, Search, Settings2 } from '@lucide/vue'
 import HostSwitcher from '@/components/common/HostSwitcher.vue'
 import EmptyState from '@/components/feedback/EmptyState.vue'

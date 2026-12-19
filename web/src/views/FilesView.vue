@@ -6,9 +6,7 @@ import { useRoute, useRouter, type LocationQuery } from 'vue-router'
 import { useI18n } from '@/i18n'
 import { phrase, usePhraseCatalog } from '@/i18n/phrase'
 
-usePhraseCatalog((locale) => locale === 'en-US'
-  ? import('@/i18n/pages/FilesView/en-US').then((module) => module.default)
-  : import('@/i18n/pages/FilesView/zh-TW').then((module) => module.default))
+usePhraseCatalog('FilesView')
 import {
   Archive,
   ChevronRight,

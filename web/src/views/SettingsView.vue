@@ -4,9 +4,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, t
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { phrase, usePhraseCatalog } from '@/i18n/phrase'
 
-usePhraseCatalog((locale) => locale === 'en-US'
-  ? import('@/i18n/pages/SettingsView/en-US').then((module) => module.default)
-  : import('@/i18n/pages/SettingsView/zh-TW').then((module) => module.default))
+usePhraseCatalog('SettingsView')
 import QRCode from 'qrcode'
 import {
   Check,

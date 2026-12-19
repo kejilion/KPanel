@@ -20,9 +20,7 @@ import { formatBytes, formatDateTime } from '@/lib/format'
 import { useTheme } from '@/stores/theme'
 import type { PublicFileShareView } from '@/types/api'
 
-usePhraseCatalog((locale) => locale === 'en-US'
-  ? import('@/i18n/pages/FileShareView/en-US').then((module) => module.default)
-  : import('@/i18n/pages/FileShareView/zh-TW').then((module) => module.default))
+usePhraseCatalog('FileShareView')
 
 const route = useRoute()
 const snapshot = ref<PublicFileShareView>()

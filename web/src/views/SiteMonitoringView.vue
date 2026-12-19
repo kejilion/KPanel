@@ -17,9 +17,7 @@ import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingState from '@/components/feedback/LoadingState.vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
 import StatusBadge from '@/components/feedback/StatusBadge.vue'
-usePhraseCatalog(locale => locale === 'en-US'
- ? import('@/i18n/pages/SiteMonitoringView/en-US').then(m => m.default)
- : import('@/i18n/pages/SiteMonitoringView/zh-TW').then(m => m.default))
+usePhraseCatalog('SiteMonitoringView')
 const i18n = useI18n()
 const data = ref<SiteTrafficSnapshot>()
 const protectionStatus = ref<WebEnvironmentSummary>()

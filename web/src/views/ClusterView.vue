@@ -6,9 +6,7 @@ import { RouterLink, useRouter } from 'vue-router'
 import { useI18n } from '@/i18n'
 import { phrase, usePhraseCatalog } from '@/i18n/phrase'
 
-usePhraseCatalog((locale) => locale === 'en-US'
-  ? import('@/i18n/pages/ClusterView/en-US').then((module) => module.default)
-  : import('@/i18n/pages/ClusterView/zh-TW').then((module) => module.default))
+usePhraseCatalog('ClusterView')
 
 import {
   Activity,

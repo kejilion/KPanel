@@ -15,9 +15,7 @@ import { detectOperatingSystemIdentity, type OperatingSystemIdentity } from '@/l
 import type { NotificationEvent, NotificationHistoryPage } from '@/types/api'
 import { phrase, usePhraseCatalog } from '@/i18n/phrase'
 
-usePhraseCatalog((locale) => locale === 'en-US'
-  ? import('@/i18n/pages/NotificationHistoryView/en-US').then((module) => module.default)
-  : import('@/i18n/pages/NotificationHistoryView/zh-TW').then((module) => module.default))
+usePhraseCatalog('NotificationHistoryView')
 const route = useRoute()
 const filters = reactive({ days: '7', host: typeof route.query.host === 'string' ? route.query.host : '', rule: '', search: '' })
 const items = ref<NotificationEvent[]>([])

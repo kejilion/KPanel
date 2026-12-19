@@ -15,9 +15,7 @@ import { copyText } from '@/lib/clipboard'
 import { desktopWindowActiveKey } from '@/lib/desktopRouteKeys'
 import type { AIApprovalMode,AIMessage,AIModel,AIProvider,AIRun,AIRunSnapshot,AISession,AIToolCall,AIThinkingLevel,AIUploadAttachment } from '@/types/ai'
 
-usePhraseCatalog((locale) => locale === 'en-US'
-  ? import('@/i18n/pages/AiView/en-US').then((module) => module.default)
-  : import('@/i18n/pages/AiView/zh-TW').then((module) => module.default))
+usePhraseCatalog('AiView')
 
 const route=useRoute();const router=useRouter()
 const i18n=useI18n()

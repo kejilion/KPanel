@@ -5,10 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ClusterView from './ClusterView.vue'
 import { ApiError } from '@/lib/api'
 import { registerPhraseCatalog, translatePhrase } from '@/i18n/phrase'
-import english from '@/i18n/pages/ClusterView/en-US'
-import traditionalChinese from '@/i18n/pages/ClusterView/zh-TW'
-import sharedEnglish from '@/i18n/pages/shared/en-US'
-import sharedTraditionalChinese from '@/i18n/pages/shared/zh-TW'
+import english from '@/i18n/pages/ClusterView/phrases.json?locale=en-US'
+import traditionalChinese from '@/i18n/pages/ClusterView/phrases.json?locale=zh-TW'
+import sharedEnglish from '@/i18n/pages/shared/phrases.json?locale=en-US'
+import sharedTraditionalChinese from '@/i18n/pages/shared/phrases.json?locale=zh-TW'
 import type {
   ClusterHostTemporarySortDirection,
   ClusterHostTemporarySortKey,

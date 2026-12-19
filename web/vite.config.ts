@@ -3,7 +3,23 @@ import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [
+    vue(),
+    {
+      name: 'kpanel-page-phrases',
+      enforce: 'pre',
+      transform(source, id) {
+        const [file, query] = id.split('?')
+        if (!file?.endsWith('/phrases.json')) return
+        // Select one language before Vite emits the JSON module, including in dev.
+        const locale = new URLSearchParams(query).get('locale')
+        if (locale !== 'en-US' && locale !== 'zh-TW') throw new Error(`Missing phrase locale in ${id}`)
+        const rows: [string, string, string][] = JSON.parse(source)
+        const column = locale === 'en-US' ? 1 : 2
+        return { code: JSON.stringify(rows.map(row => [row[0], row[column]])), moduleType: 'json' }
+      },
+    },
+  ],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),

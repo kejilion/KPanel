@@ -62,7 +62,8 @@ function templateExpression(node) {
 }
 
 function extractScriptPhrases(source, fileName, target) {
-  if (!source) return
+  // Directives without CJK or Unicode escapes cannot contribute a translatable literal.
+  if (!source || (!chinesePattern.test(source) && !source.includes('\\u'))) return
   const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
   function visit(node) {
     if (ts.isStringLiteralLike(node)) addPhrase(target, node.text)
@@ -124,34 +125,15 @@ function extractFile(relativeFile) {
   return phrases
 }
 
-function readCatalog(group, locale) {
-  const fileName = path.join(catalogRoot, group, `${locale}.ts`)
-  if (!fs.existsSync(fileName)) throw new Error(`Missing ${locale} catalog: ${path.relative(webRoot, fileName)}`)
-  const source = fs.readFileSync(fileName, 'utf8')
-  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
-  let entries
-  function visit(node) {
-    if (!entries && ts.isExportAssignment(node)) {
-      let expression = node.expression
-      while (ts.isAsExpression(expression) || ts.isSatisfiesExpression(expression)) expression = expression.expression
-      if (ts.isArrayLiteralExpression(expression)) {
-        entries = expression.elements.map((element) => {
-          if (!ts.isArrayLiteralExpression(element) || element.elements.length !== 2) {
-            throw new Error(`Invalid ${locale} catalog entry in ${group}`)
-          }
-          const [sourceNode, translationNode] = element.elements
-          if (!ts.isStringLiteralLike(sourceNode) || !ts.isStringLiteralLike(translationNode)) {
-            throw new Error(`${locale} catalog entries must be string pairs in ${group}`)
-          }
-          return [sourceNode.text, translationNode.text]
-        })
-      }
-    }
-    ts.forEachChild(node, visit)
+function readCatalog(group) {
+  const fileName = path.join(catalogRoot, group, 'phrases.json')
+  if (!fs.existsSync(fileName)) return []
+  const rows = JSON.parse(fs.readFileSync(fileName, 'utf8'))
+  if (!Array.isArray(rows) || rows.some(row => !Array.isArray(row) || row.length !== 3 ||
+    row.some(value => typeof value !== 'string' || !value.trim()))) {
+    throw new Error(`Invalid phrase row in ${group}, expected [source, en-US, zh-TW]`)
   }
-  visit(file)
-  if (!entries) throw new Error(`Unable to parse ${locale} catalog: ${group}`)
-  return entries
+  return rows
 }
 
 function placeholders(value) {
@@ -188,56 +170,60 @@ groups.set('shared', shared)
 readExpressionSource = true
 for (const file of viewFiles) groups.set(path.basename(file, '.vue'), extractFile(path.join('views', file)))
 
-const sharedCatalogs = new Map(['en-US', 'zh-TW'].map((locale) => [locale, new Map(readCatalog('shared', locale))]))
+const notificationLabels = new Set()
+const labelsFile = path.join(catalogRoot, 'ClusterNotifications', 'labels.ts')
+extractScriptPhrases(fs.readFileSync(labelsFile, 'utf8'), labelsFile, notificationLabels)
+groups.set('ClusterNotifications', notificationLabels)
+
+const sharedRows = readCatalog('shared')
+const sharedSources = new Set(sharedRows.map(([source]) => source))
 const errors = []
 let phraseCount = 0
 for (const [group, expected] of groups) {
-  const catalogs = new Map()
-  for (const locale of ['en-US', 'zh-TW']) {
-    const entries = readCatalog(group, locale)
-    catalogs.set(locale, entries)
-    const actual = new Map(entries)
-    phraseCount += locale === 'en-US' ? expected.size : 0
-    for (const phrase of expected) {
-      // App.vue registers the shared catalog on every route, so a view phrase
-      // it already covers is translated at runtime.
-      const coveredByShared = group !== 'shared' && sharedCatalogs.get(locale).has(phrase)
-      if (!actual.has(phrase) && !coveredByShared) errors.push(`${locale} ${group}: missing source phrase ${JSON.stringify(phrase)}`)
+  const rows = group === 'shared' ? sharedRows : readCatalog(group)
+  const actual = new Set(rows.map(([source]) => source))
+  phraseCount += expected.size
+  for (const phrase of expected) {
+    // App.vue registers the shared catalog on every route.
+    if (!actual.has(phrase) && !sharedSources.has(phrase)) {
+      errors.push(`${group}: missing source phrase ${JSON.stringify(phrase)}`)
     }
-    for (const [source, translation] of entries) {
-      if (!expected.has(source) && !phraseExistsInSource(source)) {
-        errors.push(`${locale} ${group}: stale source phrase ${JSON.stringify(source)}`)
-      }
-      if (!translation.trim()) errors.push(`${locale} ${group}: empty translation for ${JSON.stringify(source)}`)
-      const preservedCommand = /^k\s/.test(source) && translation === source
-      if (locale === 'en-US' && chinesePattern.test(translation) && !preservedCommand) {
-        errors.push(`${locale} ${group}: untranslated Chinese text for ${JSON.stringify(source)}`)
-      }
-      if (placeholders(source) !== placeholders(translation)) {
+  }
+  for (const [source, english, traditional] of rows) {
+    if (!expected.has(source) && !phraseExistsInSource(source)) {
+      errors.push(`${group}: stale source phrase ${JSON.stringify(source)}`)
+    }
+    const preservedCommand = /^k\s/.test(source) && english === source
+    if (chinesePattern.test(english) && !preservedCommand) {
+      errors.push(`en-US ${group}: untranslated Chinese text for ${JSON.stringify(source)}`)
+    }
+    if (forbiddenTranslationPatterns.some(pattern => pattern.test(english))) {
+      errors.push(`en-US ${group}: suspicious translation ${JSON.stringify(english)}`)
+    }
+    const required = placeholders(source)
+    for (const [locale, translation] of [['en-US', english], ['zh-TW', traditional]]) {
+      if (required !== placeholders(translation)) {
         errors.push(`${locale} ${group}: placeholder mismatch for ${JSON.stringify(source)}`)
       }
-      if (locale === 'en-US') {
-        for (const pattern of forbiddenTranslationPatterns) {
-          if (pattern.test(translation)) errors.push(`${locale} ${group}: suspicious translation ${JSON.stringify(translation)}`)
-        }
+    }
+  }
+  const file = group === 'shared' ? 'App.vue'
+    : group === 'ClusterNotifications' ? 'components/cluster/ClusterNotificationsDialog.vue'
+    : `views/${group}.vue`
+  const component = fs.readFileSync(path.join(sourceRoot, file), 'utf8')
+  if (component.includes(`usePhraseCatalog('${group}')`)) {
+    if (!rows.length) errors.push(`${group}: missing lazy catalog`)
+  } else if (rows.length) {
+    // Standalone views can register explicit per-language entry points.
+    for (const locale of ['en-US', 'zh-TW']) {
+      const entry = path.join(catalogRoot, group, `${locale}.ts`)
+      if (!component.includes(`@/i18n/pages/${group}/${locale}`) ||
+          !fs.existsSync(entry) || !fs.readFileSync(entry, 'utf8').includes(`./phrases.json?locale=${locale}`)) {
+        errors.push(`${group}: missing ${locale} lazy catalog registration`)
       }
     }
   }
-  const expectedSources = [...catalogs.get('en-US')].map(([source]) => source).sort()
-  const traditionalSources = [...catalogs.get('zh-TW')].map(([source]) => source).sort()
-  if (JSON.stringify(expectedSources) !== JSON.stringify(traditionalSources)) {
-    errors.push(`${group}: en-US and zh-TW source key sets differ`)
-  }
 }
-
-for (const file of viewFiles) {
-  const group = path.basename(file, '.vue')
-  const source = fs.readFileSync(path.join(sourceRoot, 'views', file), 'utf8')
-  const expectedLoader = `@/i18n/pages/${group}/en-US`
-  if (!source.includes(expectedLoader)) errors.push(`${group}: route does not register its lazy catalog`)
-}
-const appSource = fs.readFileSync(path.join(sourceRoot, 'App.vue'), 'utf8')
-if (!appSource.includes("@/i18n/pages/shared/en-US")) errors.push('shared: App.vue does not register the lazy shared catalog')
 
 // Native dialogs bypass the DOM phrase observer. Keep confirmation flows on the
 // core message path so changing the page language also changes prompts.

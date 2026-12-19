@@ -5,9 +5,7 @@ import { RouterLink } from 'vue-router'
 import { phrase, usePhraseCatalog } from '@/i18n/phrase'
 import { localizeError } from '@/i18n/errors'
 
-usePhraseCatalog((locale) => locale === 'en-US'
-  ? import('@/i18n/pages/SitesView/en-US').then((module) => module.default)
-  : import('@/i18n/pages/SitesView/zh-TW').then((module) => module.default))
+usePhraseCatalog('SitesView')
 import {
   ArrowRight,
   Braces,

@@ -2,9 +2,7 @@
 import { computed, inject, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { phrase, usePhraseCatalog } from '@/i18n/phrase'
 
-usePhraseCatalog((locale) => locale === 'en-US'
-  ? import('@/i18n/pages/ProcessManagerView/en-US').then((module) => module.default)
-  : import('@/i18n/pages/ProcessManagerView/zh-TW').then((module) => module.default))
+usePhraseCatalog('ProcessManagerView')
 
 import {
   Activity,

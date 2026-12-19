@@ -1,0 +1,18 @@
+[
+  ["有效期至 {0}", "Valid until {0}", "有效期至 {0}"],
+  ["当前下载较多，请稍后重试。", "Downloads are busy right now. Try again shortly.", "目前下載較多，請稍後重試。"],
+  ["链接无效、已过期，或文件已发生变化。", "The link is invalid or expired, or the file has changed.", "連結無效、已過期，或檔案已發生變化。"],
+  ["暂时无法读取分享文件，请检查网络后重试。", "Unable to load the shared file. Check your connection and try again.", "暫時無法讀取分享檔案，請檢查網路後重試。"],
+  ["分享链接格式无效。", "The share link format is invalid.", "分享連結格式無效。"],
+  ["正在读取分享文件…", "Loading the shared file…", "正在讀取分享檔案…"],
+  ["请稍候，这通常只需要几秒。", "Please wait. This usually takes only a few seconds.", "請稍候，這通常只需要幾秒。"],
+  ["无法打开分享文件", "Unable to open the shared file", "無法開啟分享檔案"],
+  ["KPanel 文件分享", "KPanel file sharing", "KPanel 檔案分享"],
+  ["文件发生修改、移动或删除后，此链接将无法访问。", "If the file is modified, moved, or deleted, this link becomes inaccessible.", "檔案發生修改、移動或刪除後，此連結將無法存取。"],
+  ["公开页不会显示服务器路径或管理信息", "This public page never shows server paths or management details", "公開頁不會顯示伺服器路徑或管理資訊"],
+  ["切换浅色模式", "Switch to light mode", "切換淺色模式"],
+  ["切换深色模式", "Switch to dark mode", "切換深色模式"],
+  ["未知文件类型", "Unknown file type", "未知檔案類型"],
+  ["下载文件", "Download file", "下載檔案"],
+  ["在浏览器中打开", "Open in browser", "在瀏覽器中開啟"]
+]

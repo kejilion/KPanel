@@ -71,10 +71,10 @@ async function loadMessages(locale: SupportedLocale): Promise<LocaleMessages> {
   if (locale === 'zh-CN') return zhCNMessages
   // App registers shared phrases on activation. Load them before committing the preference.
   if (locale === 'zh-TW') {
-    const [messages] = await Promise.all([import('./messages/zh-TW'), import('./pages/shared/zh-TW')])
+    const [messages] = await Promise.all([import('./messages/zh-TW'), import('./pages/shared/phrases.json?locale=zh-TW')])
     return messages.zhTWMessages
   }
-  const [messages] = await Promise.all([import('./messages/en-US'), import('./pages/shared/en-US')])
+  const [messages] = await Promise.all([import('./messages/en-US'), import('./pages/shared/phrases.json?locale=en-US')])
   return messages.enUSMessages
 }
 

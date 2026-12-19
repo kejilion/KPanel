@@ -23,7 +23,7 @@ import { useI18n } from '@/i18n'
 import { phrase, usePhraseCatalog } from '@/i18n/phrase'
 import type { ClusterHost, FileEntry } from '@/types/api'
 
-usePhraseCatalog(locale => locale === 'en-US' ? import('@/i18n/pages/MusicView/en-US').then(m => m.default) : import('@/i18n/pages/MusicView/zh-TW').then(m => m.default))
+usePhraseCatalog('MusicView')
 const i18n = useI18n(), player = useMusicPlayer(), state = player.state
 const currentKey = computed(() => state.current && trackKey(state.current))
 const route = useRoute(), router = useRouter()

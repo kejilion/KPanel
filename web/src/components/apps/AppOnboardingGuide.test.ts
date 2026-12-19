@@ -4,8 +4,8 @@ import { mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { setLocale } from '@/i18n'
 import { registerPhraseCatalog } from '@/i18n/phrase'
-import enUS from '@/i18n/pages/shared/en-US'
-import zhTW from '@/i18n/pages/shared/zh-TW'
+import enUS from '@/i18n/pages/shared/phrases.json?locale=en-US'
+import zhTW from '@/i18n/pages/shared/phrases.json?locale=zh-TW'
 
 vi.mock('@/lib/clipboard', () => ({ copyText: vi.fn(async () => true) }))
 vi.mock('@/lib/api', () => ({ ApiError: Error, api: { apps: {} } }))

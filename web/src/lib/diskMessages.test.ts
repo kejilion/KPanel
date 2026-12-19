@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import englishSharedCatalog from '@/i18n/pages/shared/en-US'
+import englishSharedCatalog from '@/i18n/pages/shared/phrases.json?locale=en-US'
 import { registerPhraseCatalog, resetPhraseLocalizationForTest, translatePhrase } from '@/i18n/phrase'
 import {
   diskProblemMessage,

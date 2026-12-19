@@ -3,7 +3,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import DiskPartitionDialog from './DiskPartitionDialog.vue'
-import englishSharedCatalog from '@/i18n/pages/shared/en-US'
+import englishSharedCatalog from '@/i18n/pages/shared/phrases.json?locale=en-US'
 import { registerPhraseCatalog, resetPhraseLocalizationForTest } from '@/i18n/phrase'
 
 const mocks = vi.hoisted(() => ({ disks: vi.fn(), action: vi.fn(), success: vi.fn(), danger: vi.fn() }))

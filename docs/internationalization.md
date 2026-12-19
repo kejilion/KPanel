@@ -33,8 +33,9 @@ KPanel 使用前端静态语言资源呈现界面，不把翻译文本作为宿�
 
 - `web/src/i18n/messages/zh-CN.ts` 是键集合与中文回退真源。
 - `web/src/i18n/messages/en-US.ts` 必须满足相同的 `LocaleMessages` 类型，不允许少键或多键。
-- 业务页既有中文文案由 `web/src/i18n/pages/<route>/en-US.ts` 维护一一对应的英文短语；
-  动态参数统一使用 `{0}`、`{1}` 等位置占位符。
+- 业务页的 `web/src/i18n/pages/<route>/phrases.json` 每行依次维护中文原文、英文和繁体译文。
+  动态参数统一使用 `{0}`、`{1}` 等位置占位符。页面通过 `usePhraseCatalog` 登记目录名，
+  开发和生产构建均按 `?locale=en-US` 或 `?locale=zh-TW` 生成独立语言包。
 - 中文资源随基础包加载；英文资源通过动态 `import()` 按需加载。
 - 英文业务短语按当前路由独立懒加载；公共组件短语由 `pages/shared` 提供，不合并进首屏。
 - 切换语言时先完成资源加载，再原子更新活动语言、`document.lang` 与显示文案。

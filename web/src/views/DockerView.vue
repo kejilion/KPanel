@@ -2,9 +2,7 @@
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { phrase, usePhraseCatalog } from '@/i18n/phrase'
 
-usePhraseCatalog((locale) => locale === 'en-US'
-  ? import('@/i18n/pages/DockerView/en-US').then((module) => module.default)
-  : import('@/i18n/pages/DockerView/zh-TW').then((module) => module.default))
+usePhraseCatalog('DockerView')
 
 import {
   Activity,

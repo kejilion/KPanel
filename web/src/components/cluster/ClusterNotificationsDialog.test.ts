@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import dialogSource from './ClusterNotificationsDialog.vue?raw'
 import Dialog from './ClusterNotificationsDialog.vue'
-import english from '@/i18n/pages/ClusterNotifications/en-US'
-import traditional from '@/i18n/pages/ClusterNotifications/zh-TW'
+import english from '@/i18n/pages/ClusterNotifications/phrases.json?locale=en-US'
+import traditional from '@/i18n/pages/ClusterNotifications/phrases.json?locale=zh-TW'
 import { notificationPhrases } from '@/i18n/pages/ClusterNotifications/labels'
 
 const mocks = vi.hoisted(() => ({ push: vi.fn(), read: vi.fn(), save: vi.fn(), discover: vi.fn(), test: vi.fn(), updateChannel: vi.fn(), channelAction: vi.fn() }))

@@ -6,7 +6,7 @@ import ClusterGlobe from './ClusterGlobe.vue'
 import globeSource from './ClusterGlobe.vue?raw'
 import { desktopWindowActiveKey } from '@/lib/desktopRouteKeys'
 import { registerPhraseCatalog } from '@/i18n/phrase'
-import english from '@/i18n/pages/shared/en-US'
+import english from '@/i18n/pages/shared/phrases.json?locale=en-US'
 import type { ClusterHost, PublicClusterShareHost } from '@/types/api'
 import type { GlobeHost } from './globeRenderer'
 

@@ -8,9 +8,7 @@ import { phrase, usePhraseCatalog } from '@/i18n/phrase'
 
 import type { MessageKey } from '@/i18n/messages/zh-CN'
 
-usePhraseCatalog((locale) => locale === 'en-US'
-  ? import('@/i18n/pages/AppsView/en-US').then((module) => module.default)
-  : import('@/i18n/pages/AppsView/zh-TW').then((module) => module.default))
+usePhraseCatalog('AppsView')
 import {
   ArrowUpRight,
   Activity,

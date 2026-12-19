@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import DockerView from './DockerView.vue'
 import FilesView from './FilesView.vue'
 import { resetLocaleForTest, setLocale } from '@/i18n'
-import dockerEnglishCatalog from '@/i18n/pages/DockerView/en-US'
-import filesEnglishCatalog from '@/i18n/pages/FilesView/en-US'
-import sharedEnglishCatalog from '@/i18n/pages/shared/en-US'
+import dockerEnglishCatalog from '@/i18n/pages/DockerView/phrases.json?locale=en-US'
+import filesEnglishCatalog from '@/i18n/pages/FilesView/phrases.json?locale=en-US'
+import sharedEnglishCatalog from '@/i18n/pages/shared/phrases.json?locale=en-US'
 import { registerPhraseCatalog, resetPhraseLocalizationForTest } from '@/i18n/phrase'
 
 const mocks = vi.hoisted(() => ({

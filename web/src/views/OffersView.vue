@@ -8,9 +8,7 @@ import { desktopWindowVisibleKey } from '@/lib/desktopRouteKeys'
 import { markOffersSeen } from '@/lib/offersNotice'
 import type { OfferItem, OffersSnapshot } from '@/types/api'
 
-usePhraseCatalog((locale) => locale === 'en-US'
-  ? import('@/i18n/pages/OffersView/en-US').then((module) => module.default)
-  : import('@/i18n/pages/OffersView/zh-TW').then((module) => module.default))
+usePhraseCatalog('OffersView')
 
 /**
  * 广告专栏: sponsored server and domain banners published with the app catalogue.

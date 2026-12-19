@@ -3,9 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { phrase, usePhraseCatalog } from '@/i18n/phrase'
 
-usePhraseCatalog((locale) => locale === 'en-US'
-  ? import('@/i18n/pages/EnvironmentView/en-US').then((module) => module.default)
-  : import('@/i18n/pages/EnvironmentView/zh-TW').then((module) => module.default))
+usePhraseCatalog('EnvironmentView')
 
 import {
   Archive,

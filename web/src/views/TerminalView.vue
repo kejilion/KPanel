@@ -31,9 +31,7 @@ import { useToast } from '@/stores/toast'
 import { desktopCloseGuardCoordinator, desktopWindowCloseGuardKey, desktopWindowIdentityKey, desktopWindowLaunchKey } from '@/lib/desktopRouteKeys'
 import { readWindowIdentities, windowIdentityKey, writeWindowIdentities } from '@/lib/windowSessionIdentities'
 
-usePhraseCatalog((locale) => locale === 'en-US'
-  ? import('@/i18n/pages/TerminalView/en-US').then((module) => module.default)
-  : import('@/i18n/pages/TerminalView/zh-TW').then((module) => module.default))
+usePhraseCatalog('TerminalView')
 const { locale, t } = useI18n()
 const toast = useToast()
 const desktopWindowCloseGuards = inject(desktopWindowCloseGuardKey, undefined)

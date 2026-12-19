@@ -1,0 +1,20 @@
+[
+  ["终端布局", "Terminal layout", "終端佈局"],
+  ["选择主机或新建终端", "Choose a host or create a terminal", "選擇主機或新增終端"],
+  ["已有终端可从顶部标签切换到此窗格", "Select an open terminal tab to place it here", "可從頂部分頁將已開啟的終端切換到此窗格"],
+  ["等待登录", "Awaiting sign-in", "等待登入"],
+  ["正在关闭终端", "Closing terminal", "正在關閉終端"],
+  ["关闭终端", "Close terminal", "關閉終端"],
+  ["收起的主机列表", "Collapsed host list", "收起的主機列表"],
+  ["多主机终端", "Multi-host terminal", "多主機終端"],
+  ["连接列表加载失败，请检查 Agent 与集群状态。", "Failed to load connections. Check the Agent and cluster status.", "連線列表載入失敗，請檢查 Agent 與叢集狀態。"],
+  ["所有主机合计的终端数已达上限，请先关闭不用的终端。", "You have reached the limit of open terminals across all hosts. Close one you no longer need first.", "所有主機合計的終端數已達上限，請先關閉不用的終端。"],
+  ["终端连接失败，请确认目标节点在线且中心与节点均已更新。", "Terminal connection failed. Confirm the target node is online and both the center and node are up to date.", "終端連線失敗，請確認目標節點線上且中心與節點均已更新。"],
+  ["打开主机选择", "Open host selector", "開啟主機選擇"],
+  ["关闭主机选择", "Close host selector", "關閉主機選擇"],
+  ["暂无可显示主机", "No hosts to display", "暫無可顯示主機"],
+  ["已打开终端", "Open terminals", "已開啟終端"],
+  ["选择主机，打开终端", "Select a host and open a terminal", "選擇主機，開啟終端"],
+  ["从连接列表选择一台可用主机，开始加密终端会话。", "Choose an available host from the connection list to start an encrypted terminal session.", "從連線列表選擇一臺可用主機，開始加密終端會話。"],
+  ["关闭窗口将终止 {0} 个终端会话，是否继续？", "Closing this window will terminate {0} terminal session(s). Continue?", "關閉視窗將終止 {0} 個終端會話，是否繼續？"]
+]

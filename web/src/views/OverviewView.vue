@@ -6,9 +6,7 @@ import { RouterLink } from 'vue-router'
 import { rememberOverviewViewport, restoreOverviewViewport } from '@/lib/overviewViewport'
 import { phrase, usePhraseCatalog } from '@/i18n/phrase'
 
-usePhraseCatalog((locale) => locale === 'en-US'
-  ? import('@/i18n/pages/OverviewView/en-US').then((module) => module.default)
-  : import('@/i18n/pages/OverviewView/zh-TW').then((module) => module.default))
+usePhraseCatalog('OverviewView')
 import {
   Activity,
   ArrowLeftRight,

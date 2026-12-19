@@ -6,9 +6,7 @@ import { clusterRemoteAccessChanged } from '@/lib/clusterSettings'
 import { phrase, usePhraseCatalog } from '@/i18n/phrase'
 import type { ClusterHost, ClusterRemoteAccess } from '@/types/api'
 
-usePhraseCatalog(locale => locale === 'en-US'
-  ? import('@/i18n/pages/ClusterView/en-US').then(module => module.default)
-  : import('@/i18n/pages/ClusterView/zh-TW').then(module => module.default))
+usePhraseCatalog('ClusterView')
 const props = withDefaults(defineProps<{ open: boolean; active: boolean; formId: string; hosts?: ClusterHost[] }>(), { hosts: () => [] })
 const emit = defineEmits<{ busy: [value: boolean]; ready: [value: boolean]; saved: [] }>()
 type Choice = Pick<ClusterRemoteAccess, 'terminalEnabled' | 'filesEnabled'>

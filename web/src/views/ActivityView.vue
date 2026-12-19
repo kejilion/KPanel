@@ -6,9 +6,7 @@ import JobsView from '@/views/JobsView.vue'
 import NotificationHistoryView from '@/views/NotificationHistoryView.vue'
 import { usePhraseCatalog } from '@/i18n/phrase'
 
-usePhraseCatalog((locale) => locale === 'en-US'
-  ? import('@/i18n/pages/ActivityView/en-US').then((module) => module.default)
-  : import('@/i18n/pages/ActivityView/zh-TW').then((module) => module.default))
+usePhraseCatalog('ActivityView')
 
 type ActivityTab = 'jobs' | 'audit' | 'notifications'
 

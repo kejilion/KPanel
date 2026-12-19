@@ -3,8 +3,8 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SystemServicesDialog from './SystemServicesDialog.vue'
 import { registerPhraseCatalog, resetPhraseLocalizationForTest } from '@/i18n/phrase'
-import servicePhrases from '@/i18n/pages/shared/en-US'
-import overviewPhrases from '@/i18n/pages/OverviewView/en-US'
+import servicePhrases from '@/i18n/pages/shared/phrases.json?locale=en-US'
+import overviewPhrases from '@/i18n/pages/OverviewView/phrases.json?locale=en-US'
 
 const mocks = vi.hoisted(() => ({ list: vi.fn(), detail: vi.fn(), logs: vi.fn(), action: vi.fn() }))
 vi.mock('@/lib/api', () => ({ api: { system: { services: mocks.list, service: mocks.detail, serviceLogs: mocks.logs, serviceAction: mocks.action } } }))

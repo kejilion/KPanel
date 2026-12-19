@@ -203,9 +203,13 @@ export function registerPhraseCatalog(entries: PhraseCatalog): () => void {
   }
 }
 
-export function usePhraseCatalog(loader: PhraseCatalogLoader): void {
+const pageCatalogs = {
+  'en-US': import.meta.glob<PhraseCatalog>('./pages/*/phrases.json', { query: '?locale=en-US', import: 'default' }),
+  'zh-TW': import.meta.glob<PhraseCatalog>('./pages/*/phrases.json', { query: '?locale=zh-TW', import: 'default' }),
+}
+
+export function usePhraseCatalog(group: string | PhraseCatalogLoader): void {
   const { locale } = useI18n()
-  const loaded = new Map<SupportedLocale, PhraseCatalog>()
   watch(locale, async (next, _, onCleanup) => {
     if (next === 'zh-CN') return
     let active = true
@@ -214,10 +218,10 @@ export function usePhraseCatalog(loader: PhraseCatalogLoader): void {
       active = false
       unregister?.()
     })
-    const entries = loaded.get(next) ?? await loader(next)
-    if (!active) return
-    loaded.set(next, entries)
-    unregister = registerPhraseCatalog(entries)
+    const load = typeof group === 'string' ? pageCatalogs[next][`./pages/${group}/phrases.json`] : group
+    if (!load) return
+    const entries = await load(next)
+    if (active) unregister = registerPhraseCatalog(entries)
   }, { immediate: true })
 }
 

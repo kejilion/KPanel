@@ -11,9 +11,7 @@ import { notificationErrorMessage } from '@/lib/notificationChannels'
 import { formatDateTime } from '@/lib/format'
 import type { ClusterNotificationChannel, ClusterNotificationProvider, ClusterNotificationRules, ClusterNotificationSnapshot } from '@/types/api'
 
-usePhraseCatalog((locale) => locale === 'en-US'
-  ? import('@/i18n/pages/ClusterNotifications/en-US').then((module) => module.default)
-  : import('@/i18n/pages/ClusterNotifications/zh-TW').then((module) => module.default))
+usePhraseCatalog('ClusterNotifications')
 
 const props = defineProps<{
   open: boolean

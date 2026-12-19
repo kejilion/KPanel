@@ -26,8 +26,8 @@ import { galleryPosterKey, readGalleryPoster } from '@/lib/galleryPosters'
 import { useMusicPlayer } from '@/stores/musicPlayer'
 import type { CinemaCheckpoint, ClusterHost } from '@/types/api'
 
-usePhraseCatalog(locale => locale === 'en-US' ? import('@/i18n/pages/GalleryView/en-US').then(m => m.default) : import('@/i18n/pages/GalleryView/zh-TW').then(m => m.default))
-usePhraseCatalog(locale => locale === 'en-US' ? import('@/i18n/pages/CinemaView/en-US').then(m => m.default) : import('@/i18n/pages/CinemaView/zh-TW').then(m => m.default))
+usePhraseCatalog('GalleryView')
+usePhraseCatalog('CinemaView')
 const route = useRoute()
 const router = useRouter()
 const i18n = useI18n()
