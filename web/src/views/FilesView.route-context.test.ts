@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { shallowMount, flushPromises } from '@vue/test-utils'
-import { beforeEach, afterEach, expect, it, vi } from 'vitest'
+import { beforeEach, afterEach, afterAll, expect, it, vi } from 'vitest'
 import FilesView from './FilesView.vue'
 import FileArchiveTools from '@/components/files/FileArchiveTools.vue'
 import { createWindowRouter, reactiveRouteFor, synchronizeWindowRoute } from '@/lib/desktopWindowRoute'
@@ -36,6 +36,8 @@ beforeEach(()=>{
  }))
 })
 afterEach(()=>{wrapper?.unmount();wrapper=undefined;vi.unstubAllGlobals();vi.useRealTimers()})
+// Vue resolves async editor components even for shallow mounts.
+afterAll(() => vi.dynamicImportSettled())
 
 it.each([false, true])('preserves archive close and directory reuse semantics (desktop=%s)', async (desktop) => {
  const closeWindow = vi.fn().mockResolvedValue(undefined)

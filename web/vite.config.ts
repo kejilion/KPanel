@@ -40,5 +40,9 @@ export default defineConfig({
     css: true,
     // Keep jsdom resource use bounded while release checks also run Go.
     maxWorkers: 2,
+    // Reuse compiled dependencies across isolated workers. Keep coverage and caller overrides intact.
+    env: process.env.NODE_COMPILE_CACHE || process.env.NODE_DISABLE_COMPILE_CACHE || process.env.NODE_V8_COVERAGE
+      ? {}
+      : { NODE_COMPILE_CACHE: fileURLToPath(new URL('./node_modules/.cache/vitest-compile', import.meta.url)) },
   },
 })
