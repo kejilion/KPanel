@@ -5,8 +5,8 @@
   "govulncheckVersion": "v1.6.0",
   "CGO_ENABLED": "0",
   "dependencyOverrides": {
-    "golang.org/x/net": "v0.62.0",
-    "golang.org/x/crypto": "v0.59.0",
+    "golang.org/x/net": "v0.64.0",
+    "golang.org/x/crypto": "v0.60.0",
     "golang.org/x/text": "v0.44.0",
     "github.com/klauspost/compress": "v1.20.4",
     "github.com/refraction-networking/utls": "v1.8.2",
@@ -18,16 +18,16 @@
       "package": "./client",
       "url": "https://gitlab.torproject.org/api/v4/projects/tpo%2Fanti-censorship%2Fpluggable-transports%2Fconjure/repository/archive.tar.gz?sha=14e660f0a64bcbb2b55f01f69c1aafdfd5a6dcfa",
       "archiveSha256": "145bb11353ca6d1b18fa29fb249e15ba603326835c2672569f972ae4d0f264c0",
-      "moduleSha256": "4d30dabd0ab2564796743e63b7be6eb3dc1da432d1be3b0db49325a0ad911781",
-      "sumSha256": "0591d4cd2e300d24edd1a5d430d1940eee8dc6844f58bf6159759c501058e73f"
+      "moduleSha256": "0786f7c52a0488366773bbe12311a7b81ccd715f1e2adf5f8a45c25bfcf81449",
+      "sumSha256": "3e06f91ab0cb38b676a351e513cbad69a7f6d6fd007fb294b8cfb67d94bc9e42"
     },
     "lyrebird": {
       "commit": "59ac7e400c384773f5584dbe366516ad04a33d9f",
       "package": "./cmd/lyrebird",
       "url": "https://gitlab.torproject.org/api/v4/projects/tpo%2Fanti-censorship%2Fpluggable-transports%2Flyrebird/repository/archive.tar.gz?sha=59ac7e400c384773f5584dbe366516ad04a33d9f",
       "archiveSha256": "a8e294e74a0737576f020e273000969ab4bb427ad93846291b6d9c8be33a7e75",
-      "moduleSha256": "ed0ae5df22195aacf02b23196d6b5672fd0e7eb87a8a4411b9b1f15672474caa",
-      "sumSha256": "d48a3f9d9c2934120b48b8d1686cf45b8926fdd211cf95867e4dfb67e61e1147",
+      "moduleSha256": "29c0878f202743f23539ebde7f52b986ba6b0b6cd480a9cdd7317f3d8f57b344",
+      "sumSha256": "6c60bcfb2a92a51dc36eff1f749e48c584f9bb08877bafec4c6bdb60dbd4024d",
       "dependencyOverrides": {
         "github.com/pion/dtls/v3": "v3.1.14"
       }
