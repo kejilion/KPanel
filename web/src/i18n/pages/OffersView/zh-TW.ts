@@ -28,7 +28,5 @@ export default [
   ["外部链接", "外部連結"],
   ["科技lion", "科技lion"],
   ["去 kejilion.pro 查看更多 VPS 优惠", "前往 kejilion.pro 查看更多 VPS 優惠"],
-  ["重试", "重試"],
-  ["刷新", "重新整理"],
   ["科技lion 推荐的厂商，链接含推广返利（AFF），你支付的价格不变。价格和配置以厂商页面为准；KPanel 不经手订单和付款，也不记录你点了哪些横幅。", "科技lion 推薦的廠商，連結含推廣回饋（AFF），你支付的價格不變。價格和配置以廠商頁面為準；KPanel 不經手訂單和付款，也不記錄你點了哪些橫幅。"],
 ] as const satisfies PhraseCatalog

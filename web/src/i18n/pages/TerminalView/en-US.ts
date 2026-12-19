@@ -2,13 +2,8 @@ import type { PhraseCatalog } from '@/i18n/phrase'
 
 export default [
   ['终端布局', 'Terminal layout'],
-  ['窗口较小，已显示当前窗格', 'Small window: showing the current pane'],
-  ['恢复分屏', 'Restore panes'],
-  ['最大化窗格', 'Maximize pane'],
   ['选择主机或新建终端', 'Choose a host or create a terminal'],
   ['已有终端可从顶部标签切换到此窗格', 'Select an open terminal tab to place it here'],
-  ['调整左右分屏比例', 'Resize columns'],
-  ['调整上下分屏比例', 'Resize rows'],
   ["等待登录","Awaiting sign-in"],
   ['正在关闭终端', 'Closing terminal'],
   ['关闭终端', 'Close terminal'],

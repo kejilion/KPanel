@@ -18,7 +18,6 @@ export default [
   ['当前值', 'Current'],
   ['状态', 'State'],
   ['用户', 'User'],
-  ['来源', 'Source'],
   ['方式', 'Method'],
   [
     "本机与集群事件默认保存在当前 KPanel，外部推送可选。",
