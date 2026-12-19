@@ -1333,7 +1333,7 @@ onBeforeUnmount(() => {
 
     <SiteBrandingSettings v-show="isSettingsSectionVisible('branding')" />
 
-    <section v-show="isSettingsSectionVisible('appearance')" class="settings-section panel-card">
+    <section v-show="isSettingsSectionVisible('appearance')" class="settings-section panel-card appearance-section">
       <header class="settings-section__header">
         <span><Palette :size="19" /></span>
         <div><h2>外观与配色</h2><p>自定义颜色和明暗模式仅保存在当前浏览器</p></div>
@@ -1485,7 +1485,7 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <section v-show="isSettingsSectionVisible('wallpaper')" class="settings-section panel-card">
+    <section v-show="isSettingsSectionVisible('wallpaper')" class="settings-section panel-card wallpaper-section">
       <header class="settings-section__header">
         <span><ImageIcon :size="19" /></span>
         <div><h2>壁纸</h2><p>桌面模式与经典模式共用一张壁纸，选择后同时套用它的配色</p></div>
@@ -1705,6 +1705,18 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+/* Keep form state and search targets mounted. Reserve space until each
+   offscreen card has a measured height, including the two long galleries. */
+@media screen {
+  .settings-browser ~ .settings-section {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 20rem;
+  }
+
+  .settings-browser ~ .appearance-section { contain-intrinsic-block-size: auto 64rem; }
+  .settings-browser ~ .wallpaper-section { contain-intrinsic-block-size: auto 100rem; }
+}
+
 .settings-browser {
   display: grid;
   gap: 13px;

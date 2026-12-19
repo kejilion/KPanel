@@ -1278,12 +1278,11 @@ html.desktop-mode-open[data-desktop-shell-style='xp'] .modal-panel .dns-guide {
   border-radius: 4px;
 }
 
-.desktop-shell-style-options__preview--modern {
-  background: url('/wallpapers/kpanel-desktop.webp') center / cover no-repeat;
-}
-
-.desktop-shell-style-options__preview--xp {
-  background: url('/wallpapers/kpanel-desktop-xp.svg') center / cover no-repeat;
+.desktop-shell-style-options__preview > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .desktop-shell-style-options__window {

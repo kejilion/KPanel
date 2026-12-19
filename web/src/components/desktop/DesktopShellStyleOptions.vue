@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { Check } from '@lucide/vue'
 import { useI18n } from '@/i18n'
+import { desktopWallpaperImage } from '@/lib/desktopWallpapers'
 import { useDesktopShellStyle } from '@/stores/desktopShellStyle'
 import { moveRadioFocus } from '@/theme/radioGroup'
 
 const { t } = useI18n()
 const { preference, setStyle } = useDesktopShellStyle()
 const options = [
-  { id: 'modern', label: 'desktop.shellStyleModern', description: 'desktop.shellStyleModernDescription' },
-  { id: 'xp', label: 'desktop.shellStyleXP', description: 'desktop.shellStyleXPDescription' },
-  { id: 'win98', label: 'desktop.shellStyleWin98', description: 'desktop.shellStyleWin98Description' },
+  { id: 'modern', label: 'desktop.shellStyleModern', description: 'desktop.shellStyleModernDescription', image: desktopWallpaperImage('classic').url },
+  { id: 'xp', label: 'desktop.shellStyleXP', description: 'desktop.shellStyleXPDescription', image: desktopWallpaperImage('xp').url },
+  { id: 'win98', label: 'desktop.shellStyleWin98', description: 'desktop.shellStyleWin98Description', image: desktopWallpaperImage('win98-teal').url },
 ] as const
 </script>
 
@@ -27,6 +28,7 @@ const options = [
       @click="setStyle(option.id)"
     >
       <span class="desktop-shell-style-options__preview" :class="`desktop-shell-style-options__preview--${option.id}`" aria-hidden="true">
+        <img :src="option.image" loading="lazy" decoding="async" draggable="false" alt="" />
         <i class="desktop-shell-style-options__window">
           <b />
           <em />

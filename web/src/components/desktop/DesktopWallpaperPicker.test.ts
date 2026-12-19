@@ -102,6 +102,9 @@ describe('DesktopWallpaperPicker uploaded wallpapers', () => {
     await settle()
 
     const modern = wrapper.get('.desktop-shell-style-options [role="radio"][aria-checked="true"]')
+    expect(modern.get('img').attributes('loading')).toBe('lazy')
+    expect(modern.get('img').attributes('src')).toBe('/wallpapers/kpanel-desktop.webp')
+    expect(wrapper.get('.desktop-shell-style-options__preview--win98 img').attributes('src')).toBe('/wallpapers/kpanel-desktop-win98-teal.svg')
     expect(modern.text()).toContain('KPanel 原生')
 
     await modern.trigger('keydown', { key: 'ArrowRight' })
