@@ -40,8 +40,8 @@ export const pageInventoryKey: InjectionKey<typeof api.apps.inventory> = Symbol(
 export function createKPanelUpdateCheck(signal: AbortSignal) {
   let pending: Promise<AppMarketInventory> | undefined
 
-  async function readInventory(pageSignal?: AbortSignal) {
-    const request = api.apps.inventory(pageSignal)
+  async function readInventory(...args: Parameters<typeof api.apps.inventory>) {
+    const request = api.apps.inventory(...args)
     pending = request
     try {
       return await request
@@ -51,7 +51,11 @@ export function createKPanelUpdateCheck(signal: AbortSignal) {
   }
 
   async function detectKPanelUpdate(): Promise<KPanelUpdateState> {
-    const shared = await pending?.catch(() => undefined)
+    let shared: AppMarketInventory | undefined
+    while (pending && !shared && !signal.aborted) {
+      // A route change can abort the first read and start another in the same turn.
+      shared = await pending.catch(() => undefined)
+    }
     if (signal.aborted) return 'unavailable'
     const inventory = shared ?? await api.apps.inventory(signal)
     const item = findKPanelApp(inventory)

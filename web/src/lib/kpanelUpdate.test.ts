@@ -131,6 +131,22 @@ describe('KPanel update detection', () => {
     expect(mocks.inventory).toHaveBeenCalledTimes(3)
   })
 
+  it('joins a replacement read when navigating away aborts its predecessor', async () => {
+    const shell = createKPanelUpdateCheck(new AbortController().signal)
+    let finish!: (value: AppMarketInventory) => void
+    mocks.inventory.mockRejectedValueOnce(new DOMException('aborted', 'AbortError'))
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    mocks.checkUpdate.mockResolvedValue({ status: 'current' })
+    const previous = shell.readInventory()
+    const check = shell.detectKPanelUpdate()
+    const next = shell.readInventory()
+    await expect(previous).rejects.toMatchObject({ name: 'AbortError' })
+    finish(inventory())
+    await expect(next).resolves.toEqual(inventory())
+    await expect(check).resolves.toBe('current')
+    expect(mocks.inventory).toHaveBeenCalledTimes(2)
+  })
+
   it.each([true, false])('only falls back after a failed page read if the shell is active (closed=%s)', async (closed) => {
     const controller = new AbortController()
     const shell = createKPanelUpdateCheck(controller.signal)

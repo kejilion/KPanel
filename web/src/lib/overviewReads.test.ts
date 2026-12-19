@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, resetApiSecurityState } from './api'
+import { createKPanelUpdateCheck } from './kpanelUpdate'
 import type { SystemOverview } from '@/types/api'
 
 function response(body: unknown, status = 200) {
@@ -19,17 +20,36 @@ const runtime = { hostname: 'fast-host', os: 'Debian', uptimeSeconds: 60, collec
 afterEach(() => { vi.unstubAllGlobals(); resetApiSecurityState() })
 
 describe('independent overview reads', () => {
-  it('starts just one page-owned inventory read after the CPU sample and forwards cancellation', async () => {
+  it.each([true, false])('shares a page-owned inventory after the CPU sample (health first=%s)', async (healthFirst) => {
     const sample = deferred<Response>()
-    const fetch = vi.fn((url: string) => url.endsWith('/runtime') ? sample.promise : Promise.resolve(response({}, 503)))
+    const market = deferred<Response>()
+    const fetch = vi.fn((url: string, _init?: RequestInit) => {
+      if (url.endsWith('/runtime')) return sample.promise
+      if (url.endsWith('/apps')) return market.promise
+      return Promise.resolve(response({}, 503))
+    })
     vi.stubGlobal('fetch', fetch)
     const controller = new AbortController()
-    const readInventory = vi.fn().mockRejectedValue(new Error('offline'))
-    const pending = api.overview.get(controller.signal, undefined, readInventory)
-    expect(readInventory).not.toHaveBeenCalled()
+    const check = createKPanelUpdateCheck(new AbortController().signal)
+    const pending = api.overview.get(controller.signal, undefined, check.readInventory)
+    const reads = () => fetch.mock.calls.filter(([url]) => url.endsWith('/apps'))
+    let indicator = healthFirst ? check.detectKPanelUpdate() : undefined
+    await Promise.resolve()
+    expect(reads()).toHaveLength(0)
     sample.resolve(response(runtime))
+    await vi.waitFor(() => expect(reads()).toHaveLength(1))
+    indicator ??= check.detectKPanelUpdate()
+    market.resolve(response({ items: [] }))
+    await expect(indicator).resolves.toBe('unavailable')
     expect((await pending).hostname).toBe('fast-host')
-    expect(readInventory.mock.calls).toEqual([[controller.signal]])
+    expect(reads()).toHaveLength(1)
+    expect(reads()[0]?.[1]?.signal).toBe(controller.signal)
+  })
+
+  it('does not start optional page reads if runtime denies access', async () => {
+    const fetch = vi.fn((url: string) => Promise.resolve(response({}, url.endsWith('/runtime') ? 403 : 503)))
+    vi.stubGlobal('fetch', fetch)
+    await expect(api.overview.get()).rejects.toMatchObject({ status: 403 })
     expect(fetch.mock.calls.some(([url]) => url.endsWith('/apps'))).toBe(false)
   })
 

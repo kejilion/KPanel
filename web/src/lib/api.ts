@@ -1331,7 +1331,8 @@ async function resizeAppTerminal(id: string, rows: number, columns: number): Pro
   }
 }
 
-function getAppInventory(signal?: AbortSignal) {
+async function getAppInventory(signal?: AbortSignal, after?: Promise<void>) {
+  if (after) await after
   return request<AppMarketInventory>('/apps', { signal })
 }
 
@@ -1562,7 +1563,7 @@ export const api = {
       // Keep the CPU sample isolated from the optional requests triggered by this page.
       let legacy = false
       let runtimeFailed = false
-      const system = await request<RawSystemSummary>('/system/runtime', { signal }).catch((error) => {
+      const runtime = request<RawSystemSummary>('/system/runtime', { signal }).catch((error) => {
         if (!(error instanceof ApiError) || ![404, 501].includes(error.status)) throw error
         legacy = true
         return request<RawSystemSummary>('/system/summary', { signal })
@@ -1577,6 +1578,11 @@ export const api = {
           memory: { totalBytes: 0, availableBytes: 0, usedBytes: 0, usagePercent: 0 },
           disks: [], network: { receivedBytes: 0, sentBytes: 0 } } as RawSystemSummary
       })
+      // Let the shell join the pending read even when health wins the race.
+      // Pass just the readiness signal. Runtime results stay in the overview,
+      // and its core reads still start before the optional market request.
+      const appsRequest = readInventory(signal, runtime.then(() => undefined)).catch(() => undefined)
+      const system = await runtime
       const resources = normalizeSystemResources(system)
       const reads: NonNullable<SystemOverview['reads']> = {
         runtime: { state: runtimeFailed ? 'error' : 'ready', observedAt: system.collectedAt || undefined },
@@ -1596,7 +1602,6 @@ export const api = {
         .catch(() => undefined)
       const publicNetworkRequest = request<RawPublicNetworkSummary>('/system/public-network', { signal })
         .catch(() => undefined)
-      const appsRequest = readInventory(signal).catch(() => undefined)
       let agent: RawAgentHealth | undefined
       let capabilitiesResult: ApiList<Capability> | Capability[] | undefined
       let sitesResult: ApiList<RawSite> | RawSite[] | undefined
