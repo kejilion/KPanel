@@ -158,28 +158,27 @@ function placeholders(value) {
   return [...value.matchAll(placeholderPattern)].map((match) => match[1]).sort().join(',')
 }
 
-const rawSharedSources = sharedFiles
-  .map((file) => normalizePhrase(fs.readFileSync(path.join(sourceRoot, file), 'utf8')))
 const rawRuntimeSources = fs.readdirSync(sourceRoot, { recursive: true })
   .filter((file) => /\.(?:ts|vue)$/.test(file))
   .filter((file) => !file.includes('i18n\\pages') && !file.includes('i18n/pages'))
   .filter((file) => !/\.test\.ts$/.test(file))
   .map((file) => normalizePhrase(fs.readFileSync(path.join(sourceRoot, file), 'utf8')))
 
-function sourceContainsPhrase(source, phrase) {
+const sourceMatches = new Map()
+function phraseExistsInSource(phrase) {
+  if (sourceMatches.has(phrase)) return sourceMatches.get(phrase)
   const parts = phrase.split(/\{\d+\}/).map(normalizePhrase).filter(Boolean)
-  if (!parts.length) return false
-  let cursor = 0
-  for (const part of parts) {
-    const index = source.indexOf(part, cursor)
-    if (index < 0) return false
-    cursor = index + part.length
-  }
-  return true
-}
-
-function phraseExistsInSource(group, phrase) {
-  return rawRuntimeSources.some((source) => sourceContainsPhrase(source, phrase))
+  const found = parts.length > 0 && rawRuntimeSources.some((source) => {
+    let cursor = 0
+    for (const part of parts) {
+      const index = source.indexOf(part, cursor)
+      if (index < 0) return false
+      cursor = index + part.length
+    }
+    return true
+  })
+  sourceMatches.set(phrase, found)
+  return found
 }
 
 const groups = new Map()
@@ -206,7 +205,7 @@ for (const [group, expected] of groups) {
       if (!actual.has(phrase) && !coveredByShared) errors.push(`${locale} ${group}: missing source phrase ${JSON.stringify(phrase)}`)
     }
     for (const [source, translation] of entries) {
-      if (!expected.has(source) && !phraseExistsInSource(group, source)) {
+      if (!expected.has(source) && !phraseExistsInSource(source)) {
         errors.push(`${locale} ${group}: stale source phrase ${JSON.stringify(source)}`)
       }
       if (!translation.trim()) errors.push(`${locale} ${group}: empty translation for ${JSON.stringify(source)}`)

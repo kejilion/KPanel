@@ -14,6 +14,8 @@
     "isolatedModules": true,
     "esModuleInterop": true,
     "noEmit": true,
+    "incremental": true,
+    "tsBuildInfoFile": "./node_modules/.cache/vue-tsc.tsbuildinfo",
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "noUnusedLocals": true,
