@@ -1,49 +1,29 @@
 import { getLocale, type SupportedLocale } from '@/i18n'
 
-const numberFormatters = new Map<SupportedLocale, Intl.NumberFormat>()
-const dateFormatters = new Map<SupportedLocale, Intl.DateTimeFormat>()
-const timeFormatters = new Map<SupportedLocale, Intl.DateTimeFormat>()
-
-function numberFormatter(): Intl.NumberFormat {
-  const locale = getLocale()
-  let formatter = numberFormatters.get(locale)
-  if (!formatter) {
-    formatter = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 })
-    numberFormatters.set(locale, formatter)
+// A single entry per format also bounds the cache when the host time zone changes.
+function cachedFormatter<T>(create: (locale: SupportedLocale, timeZone: string) => T) {
+  let last: { locale: SupportedLocale; timeZone: string; formatter: T } | undefined
+  return (timeZone = 'UTC') => {
+    const locale = getLocale()
+    if (last?.locale !== locale || last.timeZone !== timeZone) {
+      last = { locale, timeZone, formatter: create(locale, timeZone) }
+    }
+    return last.formatter
   }
-  return formatter
 }
 
-function dateFormatter(): Intl.DateTimeFormat {
-  const locale = getLocale()
-  let formatter = dateFormatters.get(locale)
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat(locale, {
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    })
-    dateFormatters.set(locale, formatter)
-  }
-  return formatter
-}
-
-function timeFormatter(): Intl.DateTimeFormat {
-  const locale = getLocale()
-  let formatter = timeFormatters.get(locale)
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat(locale, {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hour12: false,
-    })
-    timeFormatters.set(locale, formatter)
-  }
-  return formatter
-}
+const numberFormatter = cachedFormatter(locale => new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }))
+const relativeFormatter = cachedFormatter(locale => new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }))
+const dateFormatter = cachedFormatter(locale => new Intl.DateTimeFormat(locale, {
+  month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+}))
+const timeFormatter = cachedFormatter(locale => new Intl.DateTimeFormat(locale, {
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+}))
+const hostDateFormatter = cachedFormatter((locale, timeZone) => new Intl.DateTimeFormat(locale, {
+  timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit',
+  minute: '2-digit', second: '2-digit', hour12: false, timeZoneName: 'short',
+}))
 
 export function formatPercent(value?: number): string {
   if (value === undefined || !Number.isFinite(value)) return '—'
@@ -111,17 +91,7 @@ export function formatHostDateTime(value?: string, timezone?: string): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return '—'
   try {
-    return new Intl.DateTimeFormat(getLocale(), {
-      timeZone: timezone || 'UTC',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hour12: false,
-      timeZoneName: 'short',
-    }).format(date)
+    return hostDateFormatter(timezone || 'UTC').format(date)
   } catch {
     return `${dateFormatter().format(date)} ${timezone || 'UTC'}`
   }
@@ -135,7 +105,7 @@ export function relativeTime(value?: string, now = Date.now()): string {
 
   const deltaSeconds = Math.round((date.getTime() - now) / 1000)
   const absolute = Math.abs(deltaSeconds)
-  const formatter = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' })
+  const formatter = relativeFormatter()
 
   if (absolute < 60) return formatter.format(deltaSeconds, 'second')
   if (absolute < 3600) return formatter.format(Math.round(deltaSeconds / 60), 'minute')

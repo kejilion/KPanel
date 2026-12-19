@@ -21,6 +21,18 @@ describe('route phrase localization', () => {
     expect(translatePhrase('应用市场')).toBe('应用市场')
   })
 
+  it('keeps literal punctuation, dollar signs, repeated registrations and pattern precedence', () => {
+    const entries = [['清理', '$&'], ['{0} 项', 'total: {0}'], ['[已选] {0} 项', 'picked {0}']] as const
+    const remove = registerPhraseCatalog(entries)
+    const removeAgain = registerPhraseCatalog(entries)
+    remove()
+    remove()
+    expect(translatePhrase('\t清理\u3000')).toBe('\t$&\u3000')
+    expect(translatePhrase('[已选] $& 项')).toBe('picked $&')
+    removeAgain()
+    expect(translatePhrase('[已选] 3 项')).toBe('[已选] 3 项')
+  })
+
   it('keeps unknown business and third-party text unchanged', () => {
     expect(translatePhrase('container exited: 权限不足')).toBe('container exited: 权限不足')
   })

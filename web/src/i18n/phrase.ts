@@ -1,25 +1,19 @@
-import { onUnmounted, ref, watch, type WatchStopHandle } from 'vue'
+import { ref, watch, type WatchStopHandle } from 'vue'
 import { useI18n, type SupportedLocale } from '@/i18n'
 
 export type PhraseEntry = readonly [source: string, translation: string]
 export type PhraseCatalog = readonly PhraseEntry[]
 export type PhraseCatalogLoader = (locale: SupportedLocale) => Promise<PhraseCatalog>
 
-interface RegisteredCatalog {
-  id: symbol
-  entries: PhraseCatalog
-}
-
 interface PatternTranslation {
   expression: RegExp
   translation: string
+  literal: string
 }
 
-const catalogs: RegisteredCatalog[] = []
-const originalText = new WeakMap<Text, string>()
-const translatedText = new WeakMap<Text, string>()
-const originalAttributes = new WeakMap<Element, Map<string, string>>()
-const translatedAttributes = new WeakMap<Element, Map<string, string>>()
+const catalogs = new Set<{ entries: PhraseCatalog }>()
+const translated = new WeakMap<Text | Attr, PhraseEntry>()
+const translatedElements = new WeakSet<Element>()
 const translatedAttributeNames = ['placeholder', 'title', 'aria-label'] as const
 const ignoredSelector = [
   '[data-i18n-ignore]',
@@ -45,18 +39,12 @@ function escapeRegExp(value: string): string {
 }
 
 function compilePattern(source: string, translation: string): PatternTranslation | null {
-  if (!source.includes('{0}') && !/\{\d+\}/.test(source)) return null
-  let cursor = 0
-  let expression = '^'
-  const tokenPattern = /\{(\d+)\}/g
-  let match: RegExpExecArray | null
-  while ((match = tokenPattern.exec(source))) {
-    expression += escapeRegExp(source.slice(cursor, match.index))
-    expression += '([\\s\\S]*?)'
-    cursor = match.index + match[0].length
-  }
-  expression += `${escapeRegExp(source.slice(cursor))}$`
-  return { expression: new RegExp(expression), translation }
+  if (!source.includes('{')) return null
+  const parts = source.split(/\{\d+\}/)
+  if (parts.length === 1) return null
+  const literal = parts.reduce((a, b) => a.length >= b.length ? a : b)
+  const pattern = parts.map(escapeRegExp).join('([\\s\\S]*?)')
+  return { expression: new RegExp('^' + pattern + '$'), translation, literal }
 }
 
 function rebuildIndex(): void {
@@ -84,14 +72,13 @@ function interpolatePattern(template: string, captures: readonly string[]): stri
 
 export function translatePhrase(value: string): string {
   if (!value || !/[\u3400-\u9fff]/.test(value)) return value
-  const leading = value.match(/^\s*/)?.[0] || ''
-  const trailing = value.match(/\s*$/)?.[0] || ''
-  const content = value.slice(leading.length, value.length - trailing.length)
+  const content = value.trim()
   const exact = exactTranslations.get(content)
-  if (exact) return `${leading}${exact}${trailing}`
+  if (exact) return value.replace(content, () => exact)
   for (const pattern of patternTranslations) {
+    if (!content.includes(pattern.literal)) continue
     const match = pattern.expression.exec(content)
-    if (match) return `${leading}${interpolatePattern(pattern.translation, match.slice(1))}${trailing}`
+    if (match) return value.replace(content, () => interpolatePattern(pattern.translation, match.slice(1)))
   }
   return value
 }
@@ -101,77 +88,45 @@ function isIgnored(node: Node): boolean {
   return Boolean(element?.closest(ignoredSelector))
 }
 
-function translateTextNode(node: Text): void {
-  if (isIgnored(node)) return
-  const current = node.data
-  const previousTranslation = translatedText.get(node)
-  const source = previousTranslation === current ? originalText.get(node) || current : current
-  const next = translatePhrase(source)
-  originalText.set(node, source)
-  translatedText.set(node, next)
-  if (next !== current) node.data = next
+// Track only values we replaced. A later Vue update takes precedence over the saved source.
+function localize(node: Text | Attr, restore: boolean): void {
+  const previous = translated.get(node)
+  if (restore && !previous) return
+  const current = node.nodeValue
+  if (current === null) return
+  const source = previous?.[1] === current ? previous[0] : current
+  const next = restore ? source : translatePhrase(source)
+  if (source !== next) translated.set(node, [source, next])
+  else if (previous) translated.delete(node)
+  if (next !== current) node.nodeValue = next
 }
 
-function translateElementAttributes(element: Element): void {
-  if (isIgnored(element)) return
-  let originals = originalAttributes.get(element)
-  let translations = translatedAttributes.get(element)
-  if (!originals) {
-    originals = new Map<string, string>()
-    originalAttributes.set(element, originals)
-  }
-  if (!translations) {
-    translations = new Map<string, string>()
-    translatedAttributes.set(element, translations)
-  }
+function localizeAttributes(element: Element, restore: boolean): void {
+  if (restore ? !translatedElements.delete(element) : !element.hasAttributes()) return
   for (const name of translatedAttributeNames) {
-    const current = element.getAttribute(name)
-    if (current === null) continue
-    const previousTranslation = translations.get(name)
-    const source = previousTranslation === current ? originals.get(name) || current : current
-    const next = translatePhrase(source)
-    originals.set(name, source)
-    translations.set(name, next)
-    if (next !== current) element.setAttribute(name, next)
+    const attr = element.getAttributeNode(name)
+    if (!attr) continue
+    localize(attr, restore)
+    if (!restore && translated.has(attr)) translatedElements.add(element)
   }
 }
 
-function walkAndTranslate(root: Node): void {
-  if (root instanceof Text) {
-    translateTextNode(root)
-    return
-  }
-  if (!(root instanceof Element) || isIgnored(root)) return
-  translateElementAttributes(root)
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
+const skipIgnored: NodeFilter = {
+  acceptNode: node => node instanceof Element && node.matches(ignoredSelector)
+    ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+}
+
+function walkAndTranslate(root: Node, restore = false): void {
+  if (!restore && isIgnored(root)) return
+  if (root instanceof Text) return localize(root, restore)
+  if (!(root instanceof Element)) return
+  localizeAttributes(root, restore)
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, restore ? null : skipIgnored)
   let node: Node | null
   while ((node = walker.nextNode())) {
-    if (node instanceof Text) translateTextNode(node)
-    else if (node instanceof Element) translateElementAttributes(node)
+    if (node instanceof Text) localize(node, restore)
+    else if (node instanceof Element) localizeAttributes(node, restore)
   }
-}
-
-function restoreChinese(root: Node): void {
-  const restoreNode = (node: Node): void => {
-    if (node instanceof Text) {
-      const source = originalText.get(node)
-      const translated = translatedText.get(node)
-      if (source !== undefined && translated === node.data) node.data = source
-      return
-    }
-    if (!(node instanceof Element)) return
-    const originals = originalAttributes.get(node)
-    const translations = translatedAttributes.get(node)
-    if (!originals || !translations) return
-    for (const [name, source] of originals) {
-      if (node.getAttribute(name) === translations.get(name)) node.setAttribute(name, source)
-    }
-  }
-  restoreNode(root)
-  if (!(root instanceof Element)) return
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
-  let node: Node | null
-  while ((node = walker.nextNode())) restoreNode(node)
 }
 
 function scheduleRefresh(): void {
@@ -188,11 +143,11 @@ function startObserver(): void {
   observer = new MutationObserver((mutations) => {
     for (const mutation of mutations) {
       if (mutation.type === 'characterData') {
-        translateTextNode(mutation.target as Text)
+        if (mutation.target instanceof Text && !isIgnored(mutation.target)) localize(mutation.target, false)
         continue
       }
       if (mutation.type === 'attributes' && mutation.target instanceof Element) {
-        translateElementAttributes(mutation.target)
+        if (!isIgnored(mutation.target)) localizeAttributes(mutation.target, false)
         continue
       }
       for (const node of mutation.addedNodes) walkAndTranslate(node)
@@ -218,13 +173,14 @@ export function installPhraseLocalization(root: HTMLElement): WatchStopHandle {
   return watch(
     locale,
     (nextLocale) => {
+      const wasEnabled = enabled
       enabled = nextLocale !== 'zh-CN'
       if (enabled) {
         startObserver()
         scheduleRefresh()
       } else {
         stopObserver()
-        restoreChinese(root)
+        if (wasEnabled) walkAndTranslate(root, true)
       }
     },
     { immediate: true },
@@ -232,65 +188,36 @@ export function installPhraseLocalization(root: HTMLElement): WatchStopHandle {
 }
 
 export function registerPhraseCatalog(entries: PhraseCatalog): () => void {
-  const id = Symbol('phrase-catalog')
-  catalogs.push({ id, entries })
+  const catalog = { entries }
+  catalogs.add(catalog)
   rebuildIndex()
   scheduleRefresh()
   return () => {
-    const index = catalogs.findIndex((catalog) => catalog.id === id)
-    if (index < 0) return
-    catalogs.splice(index, 1)
-    rebuildIndex()
+    if (catalogs.delete(catalog)) rebuildIndex()
   }
 }
 
 export function usePhraseCatalog(loader: PhraseCatalogLoader): void {
   const { locale } = useI18n()
-  let active = true
-  const loadedEntries = new Map<SupportedLocale, PhraseCatalog>()
-  let sequence = 0
-  let disposeCatalog: (() => void) | null = null
-
-  const unregister = (): void => {
-    disposeCatalog?.()
-    disposeCatalog = null
-  }
-
-  const stop = watch(
-    locale,
-    async (nextLocale) => {
-      const request = ++sequence
-      if (nextLocale !== 'en-US') {
-        if (nextLocale !== 'zh-TW') {
-          unregister()
-          return
-        }
-      }
-      unregister()
-      const cachedEntries = loadedEntries.get(nextLocale)
-      if (cachedEntries) {
-        disposeCatalog = registerPhraseCatalog(cachedEntries)
-        return
-      }
-      const entries = await loader(nextLocale)
-      if (!active || request !== sequence) return
-      loadedEntries.set(nextLocale, entries)
-      disposeCatalog = registerPhraseCatalog(entries)
-    },
-    { immediate: true },
-  )
-
-  onUnmounted(() => {
-    active = false
-    sequence += 1
-    stop()
-    unregister()
-  })
+  const loaded = new Map<SupportedLocale, PhraseCatalog>()
+  watch(locale, async (next, _, onCleanup) => {
+    if (next === 'zh-CN') return
+    let active = true
+    let unregister: (() => void) | undefined
+    onCleanup(() => {
+      active = false
+      unregister?.()
+    })
+    const entries = loaded.get(next) ?? await loader(next)
+    if (!active) return
+    loaded.set(next, entries)
+    unregister = registerPhraseCatalog(entries)
+  }, { immediate: true })
 }
 
 export function resetPhraseLocalizationForTest(): void {
   stopObserver()
-  catalogs.splice(0, catalogs.length)
+  catalogs.clear()
   rebuildIndex()
   rootElement = null
   enabled = false

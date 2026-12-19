@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest'
 import { resetLocaleForTest, setLocale } from '@/i18n'
-import { clampPercent, formatBytes, formatDateTime, formatDuration, formatHostDateTime, formatPercent, shortId } from './format'
+import { clampPercent, formatBytes, formatDateTime, formatDuration, formatHostDateTime, formatPercent, relativeTime, shortId } from './format'
 
 afterEach(() => {
   resetLocaleForTest()
@@ -25,6 +25,19 @@ describe('format helpers', () => {
   it('formats observations in the host timezone', () => {
     expect(formatHostDateTime('2026-07-26T00:00:00Z', 'Asia/Shanghai')).toContain('08:00:00')
     expect(formatHostDateTime('invalid', 'Asia/Shanghai')).toBe('—')
+  })
+
+  it('follows changes to the locale and host zone without keeping an invalid zone', async () => {
+    const value = sampleDate.toISOString()
+    for (const locale of ['en-US', 'zh-TW', 'zh-CN', 'en-US'] as const) {
+      await setLocale(locale, false)
+      expect(relativeTime(value, sampleDate.getTime() + 90_000))
+        .toBe(new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(-1, 'minute'))
+      const utc = formatHostDateTime(value)
+      expect(formatHostDateTime(value, 'Asia/Shanghai')).not.toBe(utc)
+      expect(formatHostDateTime(value, 'invalid-zone')).toBe(`${formatDateTime(value)} invalid-zone`)
+      expect(formatHostDateTime(value, 'UTC')).toBe(utc)
+    }
   })
 
   it('follows the active locale for shared date formatting', async () => {
