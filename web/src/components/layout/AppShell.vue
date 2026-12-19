@@ -48,7 +48,7 @@ import { useToast } from '@/stores/toast'
 import { useDesktopMode } from '@/stores/desktopMode'
 import { api } from '@/lib/api'
 import {
-  prefetchNavigationRoute,
+  prefetchClassicRoute as prefetchNavigation,
   routeNavigationState,
 } from '@/lib/navigation'
 import { readSidebarCollapsed, writeSidebarCollapsed } from '@/lib/sidebarPreference'
@@ -185,8 +185,7 @@ const agentStatus = computed(() => {
   return { status: 'connected', label: i18n.t('agent.online') }
 })
 let agentTimer: number | undefined
-let navigationWarmupTimer: number | undefined
-let navigationWarmupCancelled = false
+let filesWarmup: number | undefined
 let lastKPanelUpdateCheckAt = 0
 const kpanelUpdateCheckInterval = 60 * 60 * 1000
 
@@ -202,22 +201,6 @@ function toggleSidebar(): void {
 function navigationItemPending(path: string): boolean {
   if (!routeNavigationState.pending) return false
   return routeNavigationState.targetPath === path || routeNavigationState.targetPath.startsWith(`${path}/`)
-}
-
-function prefetchNavigation(path: string): void {
-  void prefetchNavigationRoute(path)
-}
-
-async function warmNavigation(): Promise<void> {
-  const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection
-  if (connection?.saveData) return
-
-  for (const item of navigation) {
-    if (navigationWarmupCancelled) return
-    if (route.path === item.to || route.path.startsWith(`${item.to}/`)) continue
-    await prefetchNavigationRoute(item.to)
-    await new Promise<void>((resolve) => window.setTimeout(resolve, 120))
-  }
 }
 
 function toggleTheme(): void {
@@ -297,17 +280,23 @@ onMounted(() => {
   void startAppearanceSync(session.takeAppearanceSnapshot(), session.state.user?.id)
   void refreshAgent()
   agentTimer = window.setInterval(refreshAgent, 30_000)
-  navigationWarmupTimer = window.setTimeout(() => {
-    void warmNavigation()
-  }, 2_000)
+  // Bound idle work to the classic overview's file manager. Importing the whole menu
+  // also retained the terminal and every management workspace for the full session.
+  const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection
+  if (!connection?.saveData && !desktopActive.value && route.path === '/overview') {
+    filesWarmup = window.setTimeout(() => {
+      if (!document.hidden && !desktopActive.value && route.path === '/overview' && !routeNavigationState.pending) {
+        void prefetchNavigation('/files')
+      }
+    }, 2_000)
+  }
 })
 
 onBeforeUnmount(() => {
   stopAppearanceSync()
   desktopBrowserHistory.dispose()
   if (agentTimer) window.clearInterval(agentTimer)
-  navigationWarmupCancelled = true
-  if (navigationWarmupTimer) window.clearTimeout(navigationWarmupTimer)
+  if (filesWarmup !== undefined) window.clearTimeout(filesWarmup)
 })
 
 watch(

@@ -1,8 +1,9 @@
-import { createSSRApp, ssrContextKey, type ComputedRef, type Ref } from 'vue'
+import { createSSRApp, nextTick, ref, ssrContextKey, type ComputedRef, type Ref } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import OverviewView from './OverviewView.vue'
 import type { SystemOverview } from '@/types/api'
 import { pendingOverview } from '@/lib/overviewState'
+import { desktopWindowActiveKey } from '@/lib/desktopRouteKeys'
 
 const mocks = vi.hoisted(() => ({
   overviewGet: vi.fn(),
@@ -35,6 +36,9 @@ interface OverviewBindings {
   overviewSystemTools: ComputedRef<Array<{ id: string; title: string; capability: string }>>
   systemCenterSections: ComputedRef<Array<{ id: string; title: string; tools: Array<{ id: string; recommended?: boolean }> }>>
   selectedResourceDialog: Ref<string | undefined>
+  resourceModules: { load: (id: string) => Promise<{ default: object }> }
+  openedDialogs: Map<string, object>
+  closeResourceDialog: () => void
   toolAvailabilityLabel: (tool: { id: string; capability: string }) => string
   maintenanceActionFor: (toolID: string) => string | undefined
   actionForm: { timezone: string; timezonePreset: string }
@@ -44,12 +48,13 @@ interface OverviewBindings {
   load: (silent?: boolean) => Promise<void>
 }
 
-function setupView(systemCenterOnly = false): OverviewBindings {
+function setupView(systemCenterOnly = false, active = ref(true)): OverviewBindings {
   const component = OverviewView as unknown as {
     setup: (props: { systemCenterOnly: boolean }, context: { expose: () => void }) => OverviewBindings
   }
   const app = createSSRApp({ render: () => null })
   app.provide(ssrContextKey, { modules: new Set<string>() })
+  app.provide(desktopWindowActiveKey, active)
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
   try {
     return app.runWithContext(() => component.setup({ systemCenterOnly }, { expose: () => undefined }))
@@ -76,11 +81,61 @@ function overview(id: string): SystemOverview {
   } as unknown as SystemOverview
 }
 
+function pendingDialog() {
+  let finish!: (module: { default: object }) => void
+  const promise = new Promise<{ default: object }>((resolve) => { finish = resolve })
+  return { promise, finish }
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
 })
 
 describe('OverviewView refresh stability', () => {
+  it('loads only visited tools, ignores stale results and can recover from a failed import', async () => {
+    const view = setupView(true)
+    view.data.value = overview('ready')
+    const hosts = pendingDialog()
+    const dialog = { default: {} }
+    const load = vi.spyOn(view.resourceModules, 'load')
+      .mockReturnValueOnce(hosts.promise)
+      .mockRejectedValueOnce(new Error('unavailable'))
+      .mockResolvedValue(dialog)
+    expect(view.openedDialogs.size).toBe(0)
+    view.openTool({ id: 'hosts' })
+    await nextTick()
+    view.openTool({ id: 'cron' })
+    await nextTick()
+    hosts.finish(dialog)
+    await nextTick()
+    expect(view.selectedResourceDialog.value).toBeUndefined()
+    expect(view.openedDialogs.size).toBe(0)
+    view.openTool({ id: 'cron' })
+    await nextTick()
+    await nextTick()
+    expect(view.openedDialogs.get('cron')).toBe(dialog.default)
+    view.closeResourceDialog()
+    await nextTick()
+    view.openTool({ id: 'cron' })
+    await nextTick()
+    expect(load.mock.calls).toEqual([['hosts'], ['cron'], ['cron']])
+  })
+
+  it('does not open a delayed dialog above another active window', async () => {
+    const active = ref(true)
+    const view = setupView(true, active)
+    view.data.value = overview('ready')
+    const hosts = pendingDialog()
+    vi.spyOn(view.resourceModules, 'load').mockReturnValueOnce(hosts.promise)
+    view.openTool({ id: 'hosts' })
+    await nextTick()
+    active.value = false
+    await nextTick()
+    hosts.finish({ default: {} })
+    await nextTick()
+    expect(view.selectedResourceDialog.value).toBeUndefined()
+    expect(view.openedDialogs.size).toBe(0)
+  })
   it('keeps observed resources during partial refresh, but accepts genuine empty completion', async () => {
     const initial = pendingOverview()
     initial.reads!.runtime = { state: 'ready' }

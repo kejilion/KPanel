@@ -71,6 +71,15 @@ describe('responsive application shell comfort', () => {
     expect(appShellSource).not.toContain('documentFullscreen')
   })
 
+  it('prefetches sidebar views on pointer, keyboard or touch intent without loading the entire menu', () => {
+    for (const event of ['pointerenter', 'focus', 'touchstart.passive']) {
+      expect(appShellSource).toContain(`@${event}="prefetchNavigation(item.to)"`)
+    }
+    expect(appShellSource).toContain("!connection?.saveData && !desktopActive.value && route.path === '/overview'")
+    expect(appShellSource).toContain("!document.hidden && !desktopActive.value && route.path === '/overview' && !routeNavigationState.pending")
+    expect(appShellSource.match(/void prefetchNavigation\([^)]+\)/g)).toEqual(["void prefetchNavigation('/files')"])
+  })
+
   it('keeps section navigation active on nested workspace routes', () => {
     expect(appShellSource).toContain(
       "'router-link-active': route.path === item.to || route.path.startsWith(`${item.to}/`)",

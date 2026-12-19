@@ -34,6 +34,20 @@ export default defineConfig({
     emptyOutDir: true,
     sourcemap: false,
     assetsDir: 'assets',
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            // Keep static startup dependencies together without pulling in lazy pages.
+            { name: 'boot', tags: ['$initial'], priority: 3 },
+            { name: 'icons', test: /[\\/]@lucide[\\/]vue[\\/]/, minShareCount: 2, priority: 2 },
+            // Both the login page and the shell use these controls. Keep them independent of the shell.
+            { name: 'common', test: /[\\/]components[\\/]common[\\/](LogoMark|LanguageSelector)\.vue$/, priority: 1 },
+            { name: 'shell', test: /[\\/]AppShell\.vue$/ },
+          ],
+        },
+      },
+    },
   },
   test: {
     environment: 'node',

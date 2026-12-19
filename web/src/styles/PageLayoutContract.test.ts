@@ -53,7 +53,9 @@ describe('shared classic and desktop page layout', () => {
   })
   it('keeps the classic file split wrapper distinct from the desktop file workspace', () => {
     const router = readFileSync(new URL('../router.ts', import.meta.url), 'utf8')
-    expect(router).toContain("import('@/components/files/FilesSplitWorkspace.vue')")
+    expect(router).toContain('component: () => loadClassicRoute(path)')
+    expect(navigation).toContain("import('@/components/files/FilesSplitWorkspace.vue')")
+    expect(navigation).toContain("path === '/files' ? splitFiles.load('files') : loadNavigationRoute(path)")
     expect(rootClasses('components/files/FilesSplitWorkspace.vue')).toContain('files-workspace')
   })
 })

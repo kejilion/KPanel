@@ -40,7 +40,7 @@ vi.mock('@/components/layout/AuthLayout.vue', () => ({
 }))
 
 vi.mock('@/lib/navigation', () => ({
-  prefetchNavigationRoute: mocks.prefetch,
+  prefetchClassicRoute: mocks.prefetch,
 }))
 
 vi.mock('@/stores/session', () => ({
@@ -154,7 +154,9 @@ describe('LoginView console transition', () => {
     view.form.username = 'admin'
     view.form.password = 'StrongPassword123'
 
+    expect(mocks.prefetch).not.toHaveBeenCalled()
     const submission = view.submit()
+    expect(mocks.prefetch).toHaveBeenCalledWith('/overview')
     await vi.waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/overview'))
 
     expect(view.loginPhase.value).toBe('entering')

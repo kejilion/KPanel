@@ -14,7 +14,7 @@ describe('OverviewView service status layout', () => {
     expect(source).not.toContain('<small v-if="toolObservedAt(tool)">')
     expect(source).toContain(':description="selectedTool ? phrase(selectedTool.description) : \'\'"')
     expect(source.match(/:title="toolObservedAt\(tool\)"/g)).toHaveLength(2)
-    expect(source).toContain(':aria-busy="toolReadState(tool) === \'loading\'"')
+    expect(source.match(/:aria-busy="loadingDialog === tool.id \|\| toolReadState\(tool\) === 'loading'"/g)).toHaveLength(2)
   })
   it('gates the complete overview body together, keeping its original section order', () => {
     expect(source).toContain('<template v-if="contentReady">')
@@ -43,10 +43,16 @@ describe('OverviewView service status layout', () => {
   it('keeps resource dialogs on the overview route and preserves the read-only DNS fact', () => {
     expect(source).toContain("title: '网络与流量'")
     expect(source).toContain('<dt>DNS 地址</dt>')
-    expect(source).toContain('<HostsManagerDialog')
-    expect(source).toContain('<CronManagerDialog')
-    expect(source).toContain('<NetworkInterfacesDialog')
-    expect(source).toContain('<FirewallManagerDialog')
+    expect(source).toContain('v-for="[id, dialog] in openedDialogs"')
+    expect(source).toContain(':open="selectedResourceDialog === id"')
+    expect(source).toContain("id === 'port-usage' ? {} : { writable: resourceCapability(id, 'write').enabled }")
+    for (const name of [
+      'HostsManager', 'CronManager', 'NetworkInterfaces', 'FirewallManager', 'PortUsage',
+      'TrafficShutdown', 'AccountManagement', 'SSHDefense', 'SystemTuning', 'SystemPackages',
+      'DiskPartition', 'SystemServices', 'SystemLogs', 'VirusScan',
+    ]) {
+      expect(source).toContain(`import('@/components/overview/${name}Dialog.vue')`)
+    }
   })
 
   it('gives the longer application summary its own full-width detail row', () => {
@@ -84,10 +90,6 @@ describe('OverviewView service status layout', () => {
     expect(source).toContain('v-if="tool.recommended" class="system-tool__recommend">推荐</span>')
     expect(source).not.toContain('<h2>基础系统设置</h2>')
     expect(source).not.toContain('<h2>网络工具</h2>')
-    expect(source).toContain('<SystemTuningDialog')
-    expect(source).toContain('<SystemPackagesDialog')
-    expect(source).toContain('<DiskPartitionDialog')
-    expect(source).toContain('<SystemLogsDialog')
     expect(source).toContain("id: 'system-logs'")
     expect(source).toContain("capability: 'system.logs.read'")
     expect(source).toContain("capability: 'system.packages.read'")

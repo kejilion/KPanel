@@ -1,10 +1,10 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import AppShell from '@/components/layout/AppShell.vue'
 import {
   beginRouteNavigation,
   failRouteNavigation,
   finishRouteNavigation,
-  loadNavigationRoute,
+  loadClassicRoute,
+  panelPages,
 } from '@/lib/navigation'
 import { resolveNavigationScroll } from '@/lib/navigationScroll'
 import { useSession } from '@/stores/session'
@@ -26,13 +26,13 @@ export const router = createRouter({
     {
       path: '/setup',
       name: 'setup',
-      component: () => loadNavigationRoute('/setup'),
+      component: () => loadClassicRoute('/setup'),
       meta: { titleKey: 'route.setup', public: true, guestOnly: true },
     },
     {
       path: '/login',
       name: 'login',
-      component: () => loadNavigationRoute('/login'),
+      component: () => loadClassicRoute('/login'),
       meta: { titleKey: 'route.login', public: true, guestOnly: true },
     },
     {
@@ -49,41 +49,15 @@ export const router = createRouter({
     },
     {
       path: '/',
-      component: AppShell,
+      component: () => import('@/components/layout/AppShell.vue'),
       children: [
-        { path: 'browser', name: 'browser', component: () => loadNavigationRoute('/browser'), meta: { titleKey: 'route.browser' } },
- { path: 'virtual-machines', name: 'virtual-machines', component: () => loadNavigationRoute('/virtual-machines'), meta: { titleKey: 'route.virtualMachines' } },
         { path: '', redirect: '/overview' },
-        {
-          path: 'overview',
-          name: 'overview',
-          component: () => loadNavigationRoute('/overview'),
-          meta: { titleKey: 'route.overview' },
-        },
-        {
-          path: 'system',
-          name: 'system',
-          component: () => loadNavigationRoute('/system'),
-          meta: { titleKey: 'route.systemCenter' },
-        },
-        {
-          path: 'monitoring',
-          name: 'monitoring',
-          component: () => loadNavigationRoute('/monitoring'),
-          meta: { titleKey: 'route.monitoring' },
-        },
-        {
-          path: 'processes',
-          name: 'processes',
-          component: () => loadNavigationRoute('/processes'),
-          meta: { titleKey: 'route.processes' },
-        },
-        {
-          path: 'cluster',
-          name: 'cluster',
-          component: () => loadNavigationRoute('/cluster'),
-          meta: { titleKey: 'route.cluster' },
-        },
+        ...panelPages.map(({ path, name, titleKey }) => ({
+          path: path.slice(1),
+          name,
+          component: () => loadClassicRoute(path),
+          meta: { titleKey },
+        })),
         {
           path: 'ai',
           name: 'ai',
@@ -97,106 +71,12 @@ export const router = createRouter({
           meta: { titleKey: 'route.ai' },
         },
         {
-          path: 'sites',
-          name: 'sites',
-          component: () => loadNavigationRoute('/sites'),
-          meta: { titleKey: 'route.sites' },
-        },
-        {
-          path: 'sites/monitor',
-          name: 'sites-monitor',
-          component: () => loadNavigationRoute('/sites/monitor'),
-          meta: { titleKey: 'route.siteMonitoring' },
-        },
-        {
-          path: 'sites/environment',
-          name: 'sites-environment',
-          component: () => loadNavigationRoute('/sites/environment'),
-          meta: { titleKey: 'route.environment' },
-        },
-        {
-          path: 'apps',
-          name: 'apps',
-          component: () => loadNavigationRoute('/apps'),
-          meta: { titleKey: 'route.apps' },
-        },
-        {
-          path: 'files',
-          name: 'files',
-          // Classic mode wraps FilesView in the split workspace; desktop
-          // windows keep loading FilesView directly. Loading FilesView first
-          // keeps its prefetch and retry; the wrapper chunk is tiny.
-          component: () => loadNavigationRoute('/files')
-            .then(() => import('@/components/files/FilesSplitWorkspace.vue')),
-          meta: { titleKey: 'route.files' },
-        },
-        {
-          path: 'music',
-          name: 'music',
-          component: () => loadNavigationRoute('/music'),
-          meta: { titleKey: 'route.music' },
-        },
-        {
-          path: 'gallery',
-          name: 'gallery',
-          component: () => loadNavigationRoute('/gallery'),
-          meta: { titleKey: 'route.gallery' },
-        },
-        {
-          path: 'cinema',
-          name: 'cinema',
-          component: () => loadNavigationRoute('/cinema'),
-          meta: { titleKey: 'route.cinema' },
-        },
-        {
-          path: 'offers',
-          name: 'offers',
-          component: () => loadNavigationRoute('/offers'),
-          meta: { titleKey: 'route.offers' },
-        },
-        {
-          path: 'terminal',
-          name: 'terminal',
-          component: () => loadNavigationRoute('/terminal'),
-          meta: { titleKey: 'route.terminal' },
-        },
-        {
-          path: 'diagnostics',
-          name: 'diagnostics',
-          component: () => loadNavigationRoute('/diagnostics'),
-          meta: { titleKey: 'route.diagnostics' },
-        },
-        {
-          path: 'docker',
-          name: 'docker',
-          component: () => loadNavigationRoute('/docker'),
-          meta: { titleKey: 'route.docker' },
-        },
-        {
-          path: 'activity',
-          name: 'activity',
-          component: () => loadNavigationRoute('/activity'),
-          meta: { titleKey: 'route.activity' },
-        },
-        {
           path: 'jobs',
           redirect: { path: '/activity', query: { tab: 'jobs' } },
         },
         {
           path: 'audit',
           redirect: { path: '/activity', query: { tab: 'audit' } },
-        },
-        {
-          path: 'settings',
-          name: 'settings',
-          component: () => loadNavigationRoute('/settings'),
-          meta: { titleKey: 'route.settings' },
-        },
-        {
-          path: 'guides',
-          name: 'guides',
-          component: () => loadNavigationRoute('/guides'),
-          meta: { titleKey: 'route.guides' },
         },
         {
           path: 'settings/guides',

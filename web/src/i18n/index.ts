@@ -1,6 +1,5 @@
 import { computed, readonly, ref, shallowRef } from 'vue'
 import { zhCNMessages, type LocaleMessages, type MessageKey } from './messages/zh-CN'
-import { zhTWMessages } from './messages/zh-TW'
 
 export type SupportedLocale = 'zh-CN' | 'zh-TW' | 'en-US'
 export type TranslationParams = Record<string, string | number>
@@ -72,8 +71,8 @@ async function loadMessages(locale: SupportedLocale): Promise<LocaleMessages> {
   if (locale === 'zh-CN') return zhCNMessages
   // App registers shared phrases on activation. Load them before committing the preference.
   if (locale === 'zh-TW') {
-    await import('./pages/shared/zh-TW')
-    return zhTWMessages
+    const [messages] = await Promise.all([import('./messages/zh-TW'), import('./pages/shared/zh-TW')])
+    return messages.zhTWMessages
   }
   const [messages] = await Promise.all([import('./messages/en-US'), import('./pages/shared/en-US')])
   return messages.enUSMessages

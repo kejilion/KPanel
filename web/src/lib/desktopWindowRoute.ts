@@ -8,7 +8,7 @@ import {
   type RouteRecordRaw,
 } from 'vue-router'
 import type { Component } from 'vue'
-import { loadNavigationRoute } from '@/lib/navigation'
+import { loadNavigationRoute, panelPages } from '@/lib/navigation'
 import { canonicalDesktopAppPath } from '@/lib/desktopApps'
 
 /**
@@ -105,15 +105,6 @@ export async function synchronizeWindowRoute(
   }
 }
 
-/** AiView is not part of the shared lazy route registry; load it directly. */
-function aiComponentLoader() {
-  return () => import('@/views/AiView.vue').then((module) => module.default)
-}
-
-function appScriptComponentLoader() {
-  return () => import('@/views/AppScriptView.vue').then((module) => module.default)
-}
-
 // DesktopWindow renders the resolved view directly and never mounts a nested
 // RouterView. Route records therefore use a synchronous placeholder: this
 // keeps navigation deterministic and leaves lazy loading, error UI and retry
@@ -122,8 +113,8 @@ const WINDOW_ROUTE_PLACEHOLDER: Component = {}
 
 /** Resolve the page component for a window route path. */
 export function resolveWindowComponent(path: string): Promise<Component> {
-  if (path === '/ai' || path.startsWith('/ai/s/')) return aiComponentLoader()()
-  if (/^\/app-script\/[A-Za-z0-9_-]{1,128}$/.test(path)) return appScriptComponentLoader()()
+  if (path === '/ai' || path.startsWith('/ai/s/')) return import('@/views/AiView.vue').then(module => module.default)
+  if (/^\/app-script\/[A-Za-z0-9_-]{1,128}$/.test(path)) return import('@/views/AppScriptView.vue').then(module => module.default)
   if (/^\/command-shortcut\/[a-f0-9]{32}$/.test(path)) return import('@/components/terminal/ShortcutCommandWorkspace.vue').then(module => module.default)
   return loadNavigationRoute(path as NavigationPath).then((module) => module.default)
 }
@@ -131,129 +122,14 @@ export function resolveWindowComponent(path: string): Promise<Component> {
 /** Build the complete route table used by every desktop window. */
 export function windowRouteRecords(): RouteRecordRaw[] {
   return [
-    { path: '/browser', name: 'browser', component: WINDOW_ROUTE_PLACEHOLDER },
-    { path: '/command-shortcut/:shortcutId([a-f0-9]{32})', name: 'command-shortcut', component: WINDOW_ROUTE_PLACEHOLDER },
+    ...panelPages.map(({ path, name }) => ({ path, name, component: WINDOW_ROUTE_PLACEHOLDER })),
     { path: '/', redirect: '/overview' },
-    {
-      path: '/setup',
-      name: 'setup',
-      component: WINDOW_ROUTE_PLACEHOLDER,
-    },
-    {
-      path: '/login',
-      name: 'login',
-      component: WINDOW_ROUTE_PLACEHOLDER,
-    },
-    {
-      path: '/overview',
-      name: 'overview',
-      component: WINDOW_ROUTE_PLACEHOLDER,
-    },
-    {
-      path: '/system',
-      name: 'system',
-      component: WINDOW_ROUTE_PLACEHOLDER,
-    },
-    {
-      path: '/monitoring',
-      name: 'monitoring',
-      component: WINDOW_ROUTE_PLACEHOLDER,
-    },
-    {
-      path: '/processes',
-      name: 'processes',
-      component: WINDOW_ROUTE_PLACEHOLDER,
-    },
-    {
-      path: '/cluster',
-      name: 'cluster',
-      component: WINDOW_ROUTE_PLACEHOLDER,
-    },
-    {
-      path: '/ai',
-      name: 'ai',
-      component: WINDOW_ROUTE_PLACEHOLDER,
-    },
-    {
-      path: '/ai/s/:sessionId',
-      name: 'ai-session',
-      component: WINDOW_ROUTE_PLACEHOLDER,
-    },
-    {
-      path: '/sites',
-      name: 'sites',
-      component: WINDOW_ROUTE_PLACEHOLDER,
-    },
-    {
-      path: '/sites/environment',
-      name: 'sites-environment',
-      component: WINDOW_ROUTE_PLACEHOLDER,
-    },
-    {
-      path: '/sites/monitor',
-      name: 'sites-monitor',
-      component: WINDOW_ROUTE_PLACEHOLDER,
-    },
-    {
-      path: '/apps',
-      name: 'apps',
-      component: WINDOW_ROUTE_PLACEHOLDER,
-    },
-    {
-      path: '/app-script/:appId',
-      name: 'app-script',
-      component: WINDOW_ROUTE_PLACEHOLDER,
-    },
-    {
-      path: '/files',
-      name: 'files',
-      component: WINDOW_ROUTE_PLACEHOLDER,
-    },
-    {
-      path: '/music',
-      name: 'music',
-      component: WINDOW_ROUTE_PLACEHOLDER,
-    },
-    {
-      path: '/gallery',
-      name: 'gallery',
-      component: WINDOW_ROUTE_PLACEHOLDER,
-    },
-    {
-      path: '/cinema',
-      name: 'cinema',
-      component: WINDOW_ROUTE_PLACEHOLDER,
-    },
-    {
-      path: '/offers',
-      name: 'offers',
-      component: WINDOW_ROUTE_PLACEHOLDER,
-    },
-    {
-      path: '/terminal',
-      name: 'terminal',
-      component: WINDOW_ROUTE_PLACEHOLDER,
-    },
-    {
-      path: '/diagnostics',
-      name: 'diagnostics',
-      component: WINDOW_ROUTE_PLACEHOLDER,
-    },
-    {
-      path: '/docker',
-      name: 'docker',
-      component: WINDOW_ROUTE_PLACEHOLDER,
-    },
-    {
-      path: '/virtual-machines',
-      name: 'virtual-machines',
-      component: WINDOW_ROUTE_PLACEHOLDER,
-    },
-    {
-      path: '/activity',
-      name: 'activity',
-      component: WINDOW_ROUTE_PLACEHOLDER,
-    },
+    { path: '/setup', name: 'setup', component: WINDOW_ROUTE_PLACEHOLDER },
+    { path: '/login', name: 'login', component: WINDOW_ROUTE_PLACEHOLDER },
+    { path: '/ai', name: 'ai', component: WINDOW_ROUTE_PLACEHOLDER },
+    { path: '/ai/s/:sessionId', name: 'ai-session', component: WINDOW_ROUTE_PLACEHOLDER },
+    { path: '/app-script/:appId', name: 'app-script', component: WINDOW_ROUTE_PLACEHOLDER },
+    { path: '/command-shortcut/:shortcutId([a-f0-9]{32})', name: 'command-shortcut', component: WINDOW_ROUTE_PLACEHOLDER },
     {
       path: '/jobs',
       redirect: { path: '/activity', query: { tab: 'jobs' } },
@@ -261,16 +137,6 @@ export function windowRouteRecords(): RouteRecordRaw[] {
     {
       path: '/audit',
       redirect: { path: '/activity', query: { tab: 'audit' } },
-    },
-    {
-      path: '/settings',
-      name: 'settings',
-      component: WINDOW_ROUTE_PLACEHOLDER,
-    },
-    {
-      path: '/guides',
-      name: 'guides',
-      component: WINDOW_ROUTE_PLACEHOLDER,
     },
     {
       path: '/settings/guides',

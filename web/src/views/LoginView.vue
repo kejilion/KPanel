@@ -10,7 +10,7 @@ import { ApiError, api } from '@/lib/api'
 import { getPasskey, passkeyError, passkeysSupported } from '@/lib/passkeys'
 import { useI18n } from '@/i18n'
 import { localizeError } from '@/i18n/errors'
-import { prefetchNavigationRoute } from '@/lib/navigation'
+import { prefetchClassicRoute } from '@/lib/navigation'
 import { useSession } from '@/stores/session'
 
 const route = useRoute()
@@ -64,6 +64,8 @@ async function submit(): Promise<void> {
   if (!canSubmit.value || busy.value) return
   error.value = ''
   loginPhase.value = 'authenticating'
+  // Warm the destination during sign-in, leaving an idle login page lightweight.
+  void prefetchClassicRoute(destinationPath.value)
 
   try {
     if (passkeyMode.value) {
@@ -161,12 +163,7 @@ async function copyRecoveryCommand(): Promise<void> {
   recoveryCommandCopyFailed.value = !copied
 }
 
-onMounted(() => {
-  void loadPasskeyStatus()
-  // Warm only the destination view. This overlaps the small chunk download
-  // with credential entry without loading protected data or the full console.
-  void prefetchNavigationRoute(destinationPath.value)
-})
+onMounted(loadPasskeyStatus)
 onBeforeUnmount(() => passkeyController.abort())
 </script>
 

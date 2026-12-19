@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, type Component } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowReactive, watch, type Component } from 'vue'
+import { t } from '@/i18n'
+import { createLazyModuleLoader } from '@/lib/lazyModuleLoader'
 import { RouterLink } from 'vue-router'
 import { rememberOverviewViewport, restoreOverviewViewport } from '@/lib/overviewViewport'
 import { phraseCatalogVersion, translatePhrase, usePhraseCatalog } from '@/i18n/phrase'
@@ -52,20 +54,6 @@ import LoadingState from '@/components/feedback/LoadingState.vue'
 import StatusBadge from '@/components/feedback/StatusBadge.vue'
 import MetricCard from '@/components/overview/MetricCard.vue'
 import OperatingSystemIcon from '@/components/overview/OperatingSystemIcon.vue'
-import CronManagerDialog from '@/components/overview/CronManagerDialog.vue'
-import FirewallManagerDialog from '@/components/overview/FirewallManagerDialog.vue'
-import HostsManagerDialog from '@/components/overview/HostsManagerDialog.vue'
-import NetworkInterfacesDialog from '@/components/overview/NetworkInterfacesDialog.vue'
-import PortUsageDialog from '@/components/overview/PortUsageDialog.vue'
-import TrafficShutdownDialog from '@/components/overview/TrafficShutdownDialog.vue'
-import AccountManagementDialog from '@/components/overview/AccountManagementDialog.vue'
-import SSHDefenseDialog from '@/components/overview/SSHDefenseDialog.vue'
-import SystemTuningDialog from '@/components/overview/SystemTuningDialog.vue'
-import SystemPackagesDialog from '@/components/overview/SystemPackagesDialog.vue'
-import DiskPartitionDialog from '@/components/overview/DiskPartitionDialog.vue'
-import SystemLogsDialog from '@/components/overview/SystemLogsDialog.vue'
-import SystemServicesDialog from '@/components/overview/SystemServicesDialog.vue'
-import VirusScanDialog from '@/components/overview/VirusScanDialog.vue'
 import { detectOperatingSystemIdentity } from '@/lib/operatingSystem'
 import CountryFlagIcon from '@/components/overview/CountryFlagIcon.vue'
 import { ApiError, api } from '@/lib/api'
@@ -142,7 +130,29 @@ interface SystemCenterSection {
 
 type KernelProfile = 'high' | 'balanced' | 'web' | 'stream' | 'game' | 'off'
 type BBRv3Policy = 'install' | 'update' | 'uninstall'
-type ResourceDialogID = 'hosts' | 'cron' | 'network-interfaces' | 'firewall' | 'port-usage' | 'traffic-shutdown' | 'accounts' | 'ssh-defense' | 'system-tuning' | 'packages' | 'disk-partitions' | 'system-logs' | 'virus-scan' | 'services'
+
+function resourceDialog(capability: string, unavailable: string, load: () => Promise<{ default: Component }>) {
+  return Object.assign(load, { capability, unavailable })
+}
+
+const resourceDialogLoaders = {
+  hosts: resourceDialog('system.hosts', '当前 Agent 的 Hosts 适配器未就绪。', () => import('@/components/overview/HostsManagerDialog.vue')),
+  cron: resourceDialog('system.cron', '当前 Agent 的定时任务适配器未就绪。', () => import('@/components/overview/CronManagerDialog.vue')),
+  'network-interfaces': resourceDialog('system.network-interfaces', '当前 Agent 的网卡适配器未就绪。', () => import('@/components/overview/NetworkInterfacesDialog.vue')),
+  firewall: resourceDialog('system.firewall', '当前 Agent 的防火墙适配器未就绪。', () => import('@/components/overview/FirewallManagerDialog.vue')),
+  'port-usage': resourceDialog('system.port-usage', '当前 Agent 的端口占用适配器未就绪。', () => import('@/components/overview/PortUsageDialog.vue')),
+  'traffic-shutdown': resourceDialog('system.traffic-shutdown', '当前 Agent 的限流关机适配器未就绪。', () => import('@/components/overview/TrafficShutdownDialog.vue')),
+  accounts: resourceDialog('system.accounts', '当前 Agent 的账户管理适配器未就绪。', () => import('@/components/overview/AccountManagementDialog.vue')),
+  'ssh-defense': resourceDialog('system.ssh-defense', '当前 Agent 的 SSH 防御适配器未就绪。', () => import('@/components/overview/SSHDefenseDialog.vue')),
+  'system-tuning': resourceDialog('system.tuning', '当前 Agent 的系统综合调优能力尚未就绪。', () => import('@/components/overview/SystemTuningDialog.vue')),
+  packages: resourceDialog('system.packages', '当前 Agent 的软件包管理适配器尚未就绪。', () => import('@/components/overview/SystemPackagesDialog.vue')),
+  'disk-partitions': resourceDialog('system.disk-partitions', '当前 Agent 的磁盘管理 worker 尚未就绪。', () => import('@/components/overview/DiskPartitionDialog.vue')),
+  services: resourceDialog('system.services', '当前 Agent 的 systemd 服务适配器尚未就绪。', () => import('@/components/overview/SystemServicesDialog.vue')),
+  'system-logs': resourceDialog('system.logs', '当前 Agent 的系统日志适配器尚未就绪。', () => import('@/components/overview/SystemLogsDialog.vue')),
+  'virus-scan': resourceDialog('system.virus-scan', '当前 Agent 的病毒扫描适配器尚未就绪。', () => import('@/components/overview/VirusScanDialog.vue')),
+}
+type ResourceDialogID = keyof typeof resourceDialogLoaders
+const resourceModules = createLazyModuleLoader<ResourceDialogID, { default: Component }>(resourceDialogLoaders)
 
 const mirrorPresets: Array<{
   value: MirrorPreset
@@ -178,6 +188,26 @@ const mirrorPresets: Array<{
 
 const selectedTool = ref<ManagementTool>()
 const selectedResourceDialog = ref<ResourceDialogID>()
+// Keep visited dialogs alive for their existing close watchers, drafts and task cleanup.
+const openedDialogs = shallowReactive(new Map<ResourceDialogID, Component>())
+const loadingDialog = computed(() => {
+  const id = selectedResourceDialog.value
+  return id && !openedDialogs.has(id) ? id : undefined
+})
+
+watch(loadingDialog, async (id, _, onCleanup) => {
+  if (!id) return
+  let active = true
+  onCleanup(() => { active = false })
+  try {
+    const dialog = await resourceModules.load(id)
+    if (active) openedDialogs.set(id, dialog.default)
+  } catch {
+    if (!active) return
+    closeResourceDialog()
+    toast.danger(t('nav.loadFailedTitle'), t('error.network'))
+  }
+})
 const actionRunning = ref(false)
 const actionForm = reactive({
   hostname: '',
@@ -820,51 +850,16 @@ const systemCenterSections = computed<SystemCenterSection[]>(() => {
   ]
 })
 
-const resourceCapabilityNames: Record<ResourceDialogID, string> = {
-  services: 'system.services',
-  hosts: 'system.hosts',
-  cron: 'system.cron',
-  'network-interfaces': 'system.network-interfaces',
-  firewall: 'system.firewall',
-	'port-usage': 'system.port-usage',
-		'traffic-shutdown': 'system.traffic-shutdown',
-		accounts: 'system.accounts',
-		'ssh-defense': 'system.ssh-defense',
-	'system-tuning': 'system.tuning',
-	packages: 'system.packages',
-	'disk-partitions': 'system.disk-partitions',
-	'system-logs': 'system.logs',
-	'virus-scan': 'system.virus-scan',
-}
-
-const resourceCapabilityUnavailableReasons: Record<ResourceDialogID, string> = {
-  services: '当前 Agent 的 systemd 服务适配器尚未就绪。',
-  hosts: '当前 Agent 的 Hosts 适配器未就绪。',
-  cron: '当前 Agent 的定时任务适配器未就绪。',
-  'network-interfaces': '当前 Agent 的网卡适配器未就绪。',
-  firewall: '当前 Agent 的防火墙适配器未就绪。',
-	'port-usage': '当前 Agent 的端口占用适配器未就绪。',
-		'traffic-shutdown': '当前 Agent 的限流关机适配器未就绪。',
-		accounts: '当前 Agent 的账户管理适配器未就绪。',
-		'ssh-defense': '当前 Agent 的 SSH 防御适配器未就绪。',
-	'system-tuning': '当前 Agent 的系统综合调优能力尚未就绪。',
-	packages: '当前 Agent 的软件包管理适配器尚未就绪。',
-	'disk-partitions': '当前 Agent 的磁盘管理 worker 尚未就绪。',
-	'system-logs': '当前 Agent 的系统日志适配器尚未就绪。',
-	'virus-scan': '当前 Agent 的病毒扫描适配器尚未就绪。',
-}
-
 function isResourceDialogID(id: string): id is ResourceDialogID {
-  return id in resourceCapabilityNames
+  return Object.hasOwn(resourceDialogLoaders, id)
 }
 
 function resourceCapability(id: ResourceDialogID, mode: 'read' | 'write'): { enabled: boolean; reason: string } {
-  const capabilityID = `${resourceCapabilityNames[id]}.${mode}`
-  const capability = data.value?.management.capabilities[capabilityID]
-  if (!capability) {
-    return { enabled: false, reason: resourceCapabilityUnavailableReasons[id] }
-  }
-  return { enabled: Boolean(capability.enabled), reason: capability.reason || '' }
+  const { capability: name, unavailable } = resourceDialogLoaders[id]
+  const capability = data.value?.management.capabilities[`${name}.${mode}`]
+  return capability
+    ? { enabled: Boolean(capability.enabled), reason: capability.reason || '' }
+    : { enabled: false, reason: unavailable }
 }
 
 function toolAvailabilityLabel(tool: ManagementTool): string {
@@ -882,6 +877,7 @@ function openTool(tool: ManagementTool): void {
     selectedResourceDialog.value = tool.id
     return
   }
+  closeResourceDialog()
   const management = data.value?.management
   actionForm.hostname = data.value?.hostname || ''
   actionForm.port = nextSSHPort(management?.ssh.ports || [])
@@ -1159,6 +1155,7 @@ onMounted(() => {
 watch(windowActive, (active) => {
   refreshActive = active
   if (!active) {
+    if (loadingDialog.value) closeResourceDialog()
     controller?.abort()
     if (refreshTimer) window.clearInterval(refreshTimer)
     refreshTimer = undefined
@@ -1533,12 +1530,14 @@ onBeforeUnmount(() => {
                 :class="{ 'is-featured': tool.id === 'system-tuning' }"
                 type="button"
                 :disabled="!toolCanOpen(tool)"
-                :aria-busy="toolReadState(tool) === 'loading'"
+                :aria-busy="loadingDialog === tool.id || toolReadState(tool) === 'loading'"
                 @click="openTool(tool)"
+                @keydown.esc="closeResourceDialog"
               >
                 <span class="system-tool__top">
                   <span class="system-tool__icon" :class="tool.tone ? `is-${tool.tone}` : ''">
-                    <component :is="tool.icon" :size="19" />
+                    <RefreshCw v-if="loadingDialog === tool.id" class="spin" :size="19" />
+                    <component :is="tool.icon" v-else :size="19" />
                   </span>
                   <span class="system-tool__badges">
                     <span v-if="tool.recommended" class="system-tool__recommend">推荐</span>
@@ -1651,12 +1650,14 @@ onBeforeUnmount(() => {
             class="overview-system-card"
             type="button"
             :disabled="!toolCanOpen(tool)"
-            :aria-busy="toolReadState(tool) === 'loading'"
+            :aria-busy="loadingDialog === tool.id || toolReadState(tool) === 'loading'"
             @click="openTool(tool)"
+            @keydown.esc="closeResourceDialog"
           >
             <span class="overview-system-card__top">
               <span class="overview-system-card__icon" :class="tool.tone ? `is-${tool.tone}` : ''">
-                <component :is="tool.icon" :size="20" />
+                <RefreshCw v-if="loadingDialog === tool.id" class="spin" :size="20" />
+                <component :is="tool.icon" v-else :size="20" />
               </span>
               <span class="overview-system-card__state">{{ toolAvailabilityLabel(tool) }}</span>
             </span>
@@ -1939,102 +1940,15 @@ onBeforeUnmount(() => {
       </template>
     </ModalDialog>
 
-    <HostsManagerDialog
-      :open="selectedResourceDialog === 'hosts'"
-      :readable="resourceCapability('hosts', 'read').enabled"
-      :writable="resourceCapability('hosts', 'write').enabled"
-      :unavailable-reason="resourceCapability('hosts', 'read').reason"
+    <component
+      v-for="[id, dialog] in openedDialogs"
+      :is="dialog"
+      :key="id"
+      :open="selectedResourceDialog === id"
+      :readable="resourceCapability(id, 'read').enabled"
+      v-bind="id === 'port-usage' ? {} : { writable: resourceCapability(id, 'write').enabled }"
+      :unavailable-reason="resourceCapability(id, 'read').reason"
       @close="closeResourceDialog"
     />
-    <CronManagerDialog
-      :open="selectedResourceDialog === 'cron'"
-      :readable="resourceCapability('cron', 'read').enabled"
-      :writable="resourceCapability('cron', 'write').enabled"
-      :unavailable-reason="resourceCapability('cron', 'read').reason"
-      @close="closeResourceDialog"
-    />
-    <NetworkInterfacesDialog
-      :open="selectedResourceDialog === 'network-interfaces'"
-      :readable="resourceCapability('network-interfaces', 'read').enabled"
-      :writable="resourceCapability('network-interfaces', 'write').enabled"
-      :unavailable-reason="resourceCapability('network-interfaces', 'read').reason"
-      @close="closeResourceDialog"
-    />
-    <FirewallManagerDialog
-      :open="selectedResourceDialog === 'firewall'"
-      :readable="resourceCapability('firewall', 'read').enabled"
-      :writable="resourceCapability('firewall', 'write').enabled"
-      :unavailable-reason="resourceCapability('firewall', 'read').reason"
-      @close="closeResourceDialog"
-    />
-	<PortUsageDialog
-		:open="selectedResourceDialog === 'port-usage'"
-		:readable="resourceCapability('port-usage', 'read').enabled"
-		:unavailable-reason="resourceCapability('port-usage', 'read').reason"
-		@close="closeResourceDialog"
-	/>
-	<TrafficShutdownDialog
-		:open="selectedResourceDialog === 'traffic-shutdown'"
-		:readable="resourceCapability('traffic-shutdown', 'read').enabled"
-		:writable="resourceCapability('traffic-shutdown', 'write').enabled"
-		:unavailable-reason="resourceCapability('traffic-shutdown', 'read').reason"
-		@close="closeResourceDialog"
-	/>
-	<AccountManagementDialog
-		:open="selectedResourceDialog === 'accounts'"
-		:readable="resourceCapability('accounts', 'read').enabled"
-		:writable="resourceCapability('accounts', 'write').enabled"
-		:unavailable-reason="resourceCapability('accounts', 'read').reason"
-		@close="closeResourceDialog"
-	/>
-	<SSHDefenseDialog
-		:open="selectedResourceDialog === 'ssh-defense'"
-		:readable="resourceCapability('ssh-defense', 'read').enabled"
-		:writable="resourceCapability('ssh-defense', 'write').enabled"
-		:unavailable-reason="resourceCapability('ssh-defense', 'read').reason"
-		@close="closeResourceDialog"
-	/>
-	<SystemTuningDialog
-		:open="selectedResourceDialog === 'system-tuning'"
-		:readable="resourceCapability('system-tuning', 'read').enabled"
-		:writable="resourceCapability('system-tuning', 'write').enabled"
-		:unavailable-reason="resourceCapability('system-tuning', 'read').reason"
-		@close="closeResourceDialog"
-	/>
-	<SystemPackagesDialog
-		:open="selectedResourceDialog === 'packages'"
-		:readable="resourceCapability('packages', 'read').enabled"
-		:writable="resourceCapability('packages', 'write').enabled"
-		:unavailable-reason="resourceCapability('packages', 'read').reason"
-		@close="closeResourceDialog"
-	/>
-	<DiskPartitionDialog
-		:open="selectedResourceDialog === 'disk-partitions'"
-		:readable="resourceCapability('disk-partitions', 'read').enabled"
-		:writable="resourceCapability('disk-partitions', 'write').enabled"
-		:unavailable-reason="resourceCapability('disk-partitions', 'read').reason"
-		@close="closeResourceDialog"
-	/>
-  <SystemServicesDialog
-    :open="selectedResourceDialog === 'services'"
-    :readable="resourceCapability('services', 'read').enabled"
-    :writable="resourceCapability('services', 'write').enabled"
-    :unavailable-reason="resourceCapability('services', 'read').reason"
-    @close="closeResourceDialog"
-  />
-	<SystemLogsDialog
-		:open="selectedResourceDialog === 'system-logs'"
-		:readable="resourceCapability('system-logs', 'read').enabled"
-		:writable="resourceCapability('system-logs', 'write').enabled"
-		:unavailable-reason="resourceCapability('system-logs', 'read').reason"
-		@close="closeResourceDialog"
-	/>
-	<VirusScanDialog
-		:open="selectedResourceDialog === 'virus-scan'"
-		:readable="resourceCapability('virus-scan', 'read').enabled"
-		:writable="resourceCapability('virus-scan', 'write').enabled"
-		:unavailable-reason="resourceCapability('virus-scan', 'read').reason"
-		@close="closeResourceDialog"
-	/>
   </div>
 </template>

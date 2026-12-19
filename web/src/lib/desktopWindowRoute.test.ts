@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { router as classic } from '@/router'
 import { desktopApps } from './desktopApps'
 import {
   createWindowRouter,
@@ -92,6 +93,21 @@ describe('desktop window route', () => {
       'settings',
       'guides',
     ]))
+  })
+
+  it('keeps classic and desktop page names in sync without exposing protected pages', () => {
+    const records = windowRouteRecords()
+    for (const app of desktopApps) {
+      const route = classic.resolve(app.path)
+      expect(route.name, app.path).toBe(records.find(record => record.path === app.path)?.name)
+      expect(route.meta.titleKey, app.path).toBe(app.labelKey)
+      expect(route.matched, app.path).toHaveLength(2)
+      expect(route.meta.public || route.meta.skipSessionCheck, app.path).toBeFalsy()
+    }
+    expect(classic.getRoutes().filter(r => r.meta.public).map(r => r.name).sort())
+      .toEqual(['cluster-share', 'file-share', 'login', 'setup'])
+    expect(classic.getRoutes().filter(r => r.meta.skipSessionCheck).map(r => r.name).sort())
+      .toEqual(['cluster-share', 'file-share'])
   })
 
   it('resolves dynamic ai session paths to the ai workspace component', async () => {
