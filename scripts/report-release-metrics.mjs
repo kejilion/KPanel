@@ -915,42 +915,48 @@ function median(values) {
   return Number(((sorted[middle - 1] + sorted[middle]) / 2).toFixed(2));
 }
 
-function collectTaggedReleases(repo, evidenceCommit, acceptanceLimit, accepts) {
-  const mergedTags = new Set(
-    runGit(repo, ['tag', '--merged', evidenceCommit, '--list', 'v*']).split(/\r?\n/).filter(Boolean),
-  );
-  const output = runGit(repo, ['for-each-ref', '--sort=-creatordate', '--format=%(refname:short)%09%(creatordate:iso-strict)', 'refs/tags']);
-  if (!output) return [];
+function collectReleases(repo, evidenceCommit) {
+  const output = runGit(repo, ['for-each-ref', '--merged=' + evidenceCommit, '--sort=-creatordate',
+    '--format=%(refname:short)%09%(creatordate:iso-strict)%09%(objectname)', 'refs/tags/v*']);
+  const releases = output.split(/\r?\n/).map((line) => {
+    const [tag, created, object] = line.split('\t');
+    return { tag, createdAt: new Date(created), object, path: 'docs/release-' + tag + '-acceptance.md' };
+  }).filter(({ tag, createdAt }) => (isStableReleaseTag(tag) || isPreviewReleaseTag(tag)) && !Number.isNaN(createdAt.getTime()));
+  if (!releases.length) return [];
 
-  return output
-    .split(/\r?\n/)
-    .map((line) => {
-      const [tag, created] = line.split('\t');
-      return { tag, createdAt: new Date(created) };
-    })
-    .filter((release) => mergedTags.has(release.tag) && accepts(release.tag) && !Number.isNaN(release.createdAt.getTime()))
-    .map((release, index) => {
-      const acceptancePath = 'docs/release-' + release.tag + '-acceptance.md';
-      const markdown = index < acceptanceLimit ? tryGit(repo, ['show', evidenceCommit + ':' + acceptancePath]) : null;
-      return {
-        tag: release.tag,
-        createdAt: release.createdAt,
-        commit: runGit(repo, ['rev-parse', release.tag + '^{commit}']),
-        acceptance: {
-          exists: markdown !== null,
-          path: acceptancePath,
-          metrics: extractAcceptanceMetrics(markdown ?? ''),
-        },
-      };
-    });
-}
-
-function collectReleases(repo, evidenceCommit, acceptanceLimit) {
-  return collectTaggedReleases(repo, evidenceCommit, acceptanceLimit, isStableReleaseTag);
-}
-
-function collectPreviewReleases(repo, evidenceCommit, acceptanceLimit) {
-  return collectTaggedReleases(repo, evidenceCommit, acceptanceLimit, isPreviewReleaseTag);
+  // Pin the listed tag objects and read all records at the evidence commit, never from the working tree.
+  const input = releases.map(({ object, path }) =>
+    'info ' + object + '^{commit}\ncontents ' + evidenceCommit + ':' + path + '\n').join('');
+  const data = execFileSync('git', ['-C', repo, 'cat-file', '--batch-command', '--buffer'], {
+    input: input + 'flush\n', env: gitEnvironment(repo), maxBuffer: 64 * 1024 * 1024,
+  });
+  let cursor = 0;
+  function header() {
+    const end = data.indexOf(10, cursor);
+    if (end < 0) throw new Error('Incomplete git cat-file header');
+    const line = data.toString('utf8', cursor, end);
+    cursor = end + 1;
+    return line;
+  }
+  const result = releases.map(({ tag, createdAt, path }) => {
+    const commit = /^([0-9a-f]+) commit \d+$/.exec(header())?.[1];
+    if (!commit) throw new Error('Invalid release commit for ' + tag);
+    const record = header();
+    const exists = record !== evidenceCommit + ':' + path + ' missing';
+    let markdown = '';
+    if (exists) {
+      // Git reports bytes, not JavaScript string lengths. Only decode after locating the trailing LF.
+      const blob = /^[0-9a-f]+ blob (\d+)$/.exec(record);
+      if (!blob) throw new Error('Invalid acceptance blob for ' + tag);
+      const end = cursor + Number(blob[1]);
+      if (data[end] !== 10) throw new Error('Incomplete acceptance blob for ' + tag);
+      markdown = data.toString('utf8', cursor, end).trim();
+      cursor = end + 1;
+    }
+    return { tag, createdAt, commit, acceptance: { exists, path, metrics: extractAcceptanceMetrics(markdown) } };
+  });
+  if (cursor !== data.length) throw new Error('Unexpected trailing git cat-file data');
+  return result;
 }
 
 function percentage(value) {
@@ -1130,10 +1136,11 @@ export function main(argv) {
   runGit(options.repo, ['rev-parse', '--is-inside-work-tree']);
   options.evidenceRef = options.ref ?? (tryGit(options.repo, ['rev-parse', '--verify', 'origin/main^{commit}']) ? 'origin/main' : 'HEAD');
   options.evidenceCommit = runGit(options.repo, ['rev-parse', '--verify', options.evidenceRef + '^{commit}']);
-  const stableReleases = collectReleases(options.repo, options.evidenceCommit, Number.MAX_SAFE_INTEGER);
+  const releases = collectReleases(options.repo, options.evidenceCommit);
+  const stableReleases = releases.filter(({ tag }) => isStableReleaseTag(tag));
   const report = summarizeReleaseMetrics(stableReleases, options);
   report.preview = summarizePreviewMetrics(
-    collectPreviewReleases(options.repo, options.evidenceCommit, Number.MAX_SAFE_INTEGER),
+    releases.filter(({ tag }) => isPreviewReleaseTag(tag)),
     options,
     new Set(stableReleases.map((release) => release.tag)),
   );
