@@ -1,4 +1,6 @@
 import type { FileEntry } from '@/types/api'
+import { GALLERY_PREFERENCES_KEY, normalizeGalleryRoot } from './mediaLocations'
+export { GALLERY_PREFERENCES_KEY, galleryParentPath, normalizeGalleryRoot } from './mediaLocations'
 
 /**
  * Media gallery model. The gallery is a presentation of ordinary host folders:
@@ -48,7 +50,6 @@ interface StorageLike {
 }
 
 export const GALLERY_DEFAULT_ROOT = '/home/gallery'
-export const GALLERY_PREFERENCES_KEY = 'kpanel:gallery:v1'
 /** Matches the Agent thumbnail source limit (internal/agent/files.go). */
 export const GALLERY_THUMBNAIL_SOURCE_MAX_BYTES = 64 * 1024 * 1024
 /**
@@ -195,22 +196,8 @@ export function formatGalleryDuration(seconds: number): string {
   return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`
 }
 
-/** Canonical absolute folder path, or undefined. The filesystem root is refused on purpose. */
-export function normalizeGalleryRoot(value: string): string | undefined {
-  const trimmed = value.trim().replace(/\/+$/u, '')
-  if (!trimmed.startsWith('/') || trimmed.length > 1024 || /[\u0000-\u001f\\]/u.test(trimmed)) return undefined
-  const parts = trimmed.slice(1).split('/')
-  if (!parts.length || parts.some((part) => !part || part === '.' || part === '..')) return undefined
-  return `/${parts.join('/')}`
-}
-
 export function joinGalleryPath(parent: string, name: string): string {
   return parent === '/' ? `/${name}` : `${parent}/${name}`
-}
-
-export function galleryParentPath(path: string): string {
-  const index = path.lastIndexOf('/')
-  return index <= 0 ? '/' : path.slice(0, index)
 }
 
 export function galleryBaseName(path: string): string {

@@ -12,7 +12,7 @@ import (
 
 const mysqlContainerName = "mysql"
 
-var databaseNamePattern = regexp.MustCompile(`^[A-Za-z0-9_]{1,64}$`)
+var databaseNamePattern = boundedASCII{64, regexp.MustCompile(`^[A-Za-z0-9_]+$`)}
 
 // DropSiteDatabase mirrors kejilion.sh web_del for a validated domain while
 // keeping the root password out of command arguments, logs, and API responses.

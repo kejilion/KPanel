@@ -315,9 +315,9 @@ const automaticUpdateState = computed(() => {
   }
 })
 
-const automaticUpdateChannelLabel = computed(() => (
-  automaticUpdate.value?.channel === 'preview' ? '预览版' : '稳定版'
-))
+const updateChannel = computed(() => automaticUpdate.value?.channel === 'preview'
+  ? { label: '预览版', checked: '预览版检查完成', failed: '预览版检查失败', current: '预览版已是最新版本。' }
+  : { label: '稳定版', checked: '稳定版检查完成', failed: '稳定版检查失败', current: '稳定版已是最新版本。' })
 
 const manualUpdateButtonLabel = computed(() => (
   automaticUpdate.value?.canInstall && automaticUpdate.value.candidateVersion
@@ -540,10 +540,10 @@ async function checkAutomaticUpdate(showToast = true): Promise<AutomaticUpdateSt
   try {
     const status = await api.settings.automaticUpdate.check()
     automaticUpdate.value = status
-    if (showToast) toast.success(`${automaticUpdateChannelLabel.value}检查完成`)
+    if (showToast) toast.success(updateChannel.value.checked)
     return status
   } catch (reason) {
-    toast.danger(`${automaticUpdateChannelLabel.value}检查失败`, reason instanceof ApiError ? reason.message : '请检查网络后重试。')
+    toast.danger(updateChannel.value.failed, reason instanceof ApiError ? reason.message : '请检查网络后重试。')
     return undefined
   } finally {
     checkingAutomaticUpdate.value = false
@@ -616,7 +616,7 @@ async function manuallyUpdateKPanel(): Promise<void> {
       toast.show('当前没有可手动安装的更新', {
         message: checked.state === 'blocked'
           ? '该候选版本因上次更新失败已暂停。'
-          : `${automaticUpdateChannelLabel.value}已是最新版本。`,
+          : updateChannel.value.current,
       })
       return
     }
@@ -1562,7 +1562,7 @@ onBeforeUnmount(() => settingsReads.abort())
           你已加入预览版计划。预览版可能存在兼容性或稳定性问题；退出计划只切回稳定版来源，不会自动降级当前版本。
         </div>
         <dl class="settings-list automatic-update-details">
-          <div><dt>更新通道</dt><dd>{{ automaticUpdateChannelLabel }}</dd></div>
+          <div><dt>更新通道</dt><dd>{{ updateChannel.label }}</dd></div>
           <div><dt>当前版本</dt><dd>{{ automaticUpdate.currentVersion || '—' }}</dd></div>
           <div><dt>候选版本</dt><dd>{{ automaticUpdate.candidateVersion || '—' }}</dd></div>
           <div><dt>候选镜像摘要</dt><dd class="automatic-update-digest">{{ automaticUpdate.candidateImageDigest || '—' }}</dd></div>

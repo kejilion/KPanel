@@ -32,8 +32,8 @@ const (
 
 var (
 	dockerJobIDPattern = regexp.MustCompile(`^[a-f0-9]{32}$`)
-	dockerNamePattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
-	imageNamePattern   = regexp.MustCompile(`^[a-z0-9][a-z0-9._/-]{0,254}(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}|@sha256:[a-f0-9]{64})?$`)
+	dockerNamePattern  = boundedASCII{128, regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)}
+	imageNamePattern   = boundedASCII{255, regexp.MustCompile(`^[a-z0-9][a-z0-9._/-]*$`)}
 	imageIDPattern     = regexp.MustCompile(`^(?:sha256:)?[a-f0-9]{64}$`)
 )
 
@@ -535,14 +535,14 @@ func splitImageReference(reference string) (string, string) {
 
 func validImageReference(value string) bool {
 	value = strings.TrimSpace(value)
-	repository := value
-	if index := strings.LastIndex(repository, "@"); index > 0 {
-		repository = repository[:index]
-	} else if index := strings.LastIndex(repository, ":"); index > strings.LastIndex(repository, "/") {
-		repository = repository[:index]
+	if strings.Contains(value, "..") || strings.Contains(value, "//") {
+		return false
 	}
-	return value != "" && repository == strings.ToLower(repository) && imageNamePattern.MatchString(value) &&
-		!strings.Contains(value, "..") && !strings.Contains(value, "//")
+	if name, digest, ok := strings.Cut(value, "@"); ok {
+		return imageNamePattern.MatchString(name) && digestPattern.MatchString(digest)
+	}
+	name, tag, tagged := strings.Cut(value, ":")
+	return imageNamePattern.MatchString(name) && (!tagged || dockerTagPattern.MatchString(tag))
 }
 
 func validImageTarget(value string) bool {

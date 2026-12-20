@@ -35,7 +35,18 @@ const (
 	maxLogTail   = 1000
 )
 
-var containerIDPattern = regexp.MustCompile(`^[a-fA-F0-9]{12,64}$`)
+// Go expands counted repetitions when compiling regexps. For anchored ASCII
+// patterns each accepted character is one byte, so cap the length up front.
+type boundedASCII struct {
+	maxBytes int
+	pattern  *regexp.Regexp
+}
+
+func (p boundedASCII) MatchString(s string) bool {
+	return len(s) <= p.maxBytes && p.pattern.MatchString(s)
+}
+
+var containerIDPattern = boundedASCII{64, regexp.MustCompile(`^[a-fA-F0-9]{12,}$`)}
 
 type Client struct {
 	httpClient            *http.Client

@@ -79,9 +79,9 @@ func defaultDockerRestoreOps() dockerRestoreOps {
 
 var (
 	dockerBackupIDPattern  = regexp.MustCompile(`^docker-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}\.tar\.gz$`)
-	dockerBackupTopPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
-	migrationHostPattern   = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
-	migrationUserPattern   = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+	dockerBackupTopPattern = boundedASCII{128, regexp.MustCompile(`^[A-Za-z0-9._-]+$`)}
+	migrationHostPattern   = boundedASCII{253, regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$`)}
+	migrationUserPattern   = boundedASCII{32, regexp.MustCompile(`^[a-z_][a-z0-9_-]*$`)}
 )
 
 type DockerBackup struct {
@@ -517,8 +517,7 @@ func validMigrationHost(value string) bool {
 	if parsed := net.ParseIP(value); parsed != nil {
 		return true
 	}
-	return len(value) <= 253 && migrationHostPattern.MatchString(value) &&
-		!strings.Contains(value, "..")
+	return migrationHostPattern.MatchString(value) && !strings.Contains(value, "..")
 }
 
 func (c *Client) migrateDockerBackup(

@@ -1,45 +1,14 @@
 import { api, ApiError } from '@/lib/api'
 import { useSession } from '@/stores/session'
+import { pendingCleanupKeys, pendingIDs, retryInBatches } from './pendingCleanup'
 
-const pendingKey = 'kpanel:pending-terminal-closes'
+const { readPending, writePending, forgetPending } = pendingIDs('kpanel:pending-terminal-closes', /^[a-f0-9]{64}$/)
 const active = new Set<string>()
 const currentOwner = () => {
   const state = useSession().state
   return state.authenticated ? state.user?.id || '' : ''
 }
 export const terminalCleanupOwner = currentOwner
-function readPending(owner: string): string[] {
-  if (!owner) return []
-  try {
-    const base = `${pendingKey}:${encodeURIComponent(owner)}`
-    const ids = new Set<string>()
-    try {
-      const value: unknown = JSON.parse(window.localStorage.getItem(base) || '[]')
-      if (Array.isArray(value)) for (const id of value) if (typeof id === 'string' && /^[a-f0-9]{64}$/.test(id)) ids.add(id)
-    } catch { /* Ignore an invalid legacy value. */ }
-    for (let index = 0; index < window.localStorage.length; index++) {
-      const key = window.localStorage.key(index)
-      if (key?.startsWith(`${base}:`)) {
-        const id = key.slice(base.length + 1)
-        if (/^[a-f0-9]{64}$/.test(id)) ids.add(id)
-      }
-    }
-    return [...ids]
-  } catch { return [] }
-}
-function writePending(owner: string, id: string): void {
-  if (!owner) return
-  try { window.localStorage.setItem(`${pendingKey}:${encodeURIComponent(owner)}:${id}`, '1') } catch { /* best effort */ }
-}
-function forgetPending(owner: string, id: string): void {
-  if (!owner) return
-  try {
-    const base = `${pendingKey}:${encodeURIComponent(owner)}`
-    window.localStorage.removeItem(`${base}:${id}`)
-    const value: unknown = JSON.parse(window.localStorage.getItem(base) || '[]')
-    if (Array.isArray(value) && value.includes(id)) window.localStorage.setItem(base, JSON.stringify(value.filter(entry => entry !== id)))
-  } catch { /* best effort */ }
-}
 function queuePending(id: string, owner: string): void {
   if (!owner || !/^[a-f0-9]{64}$/.test(id)) return
   const key = `${owner}\0${id}`
@@ -76,39 +45,31 @@ export async function closeTerminalForOwner(id: string, owner: string, close: ()
 }
 
 const scanningCloses = new Set<string>()
-export function retryPendingTerminalCloses(): void {
+export function retryPendingTerminalCloses(keys?: readonly string[]): void {
   const owner = currentOwner()
-  retryLaunchAcks(owner)
-  if (!owner || scanningCloses.has(owner)) return
-  const pending: Array<() => void> = [
-    ...readPending(owner).map(id => () => queuePending(id, owner)),
-    ...readLaunches(owner).map(launch => () => queueTerminalLaunchClose(launch, owner)),
-  ]
-  if (!pending.length) return
-  scanningCloses.add(owner)
-  let index = 0
-  const batch = () => {
-    if (currentOwner() !== owner) { scanningCloses.delete(owner); return }
-    for (const retry of pending.slice(index, index + 64)) retry()
-    index += 64
-    if (index < pending.length) window.setTimeout(batch, 2000)
-    else scanningCloses.delete(owner)
+  if (!owner) return
+  keys ??= pendingCleanupKeys()
+  if (!scanningAcks.has(owner)) {
+    retryInBatches(scanningAcks, owner, currentOwner, readLaunchAcks(owner, keys), ack =>
+      queueTerminalLaunchAck(ack.sessionId, ack.launchId, owner, ack.target))
   }
-  batch()
+  if (!scanningCloses.has(owner)) {
+    const pending = [...readPending(owner, keys), ...readLaunches(owner, keys)]
+    retryInBatches(scanningCloses, owner, currentOwner, pending, item =>
+      typeof item === 'string' ? queuePending(item, owner) : queueTerminalLaunchClose(item, owner))
+  }
 }
 
 type AckTarget = { shortcutId?: string; purpose?: 'site-management' }
 type LaunchAck = { sessionId: string; launchId: string; target: AckTarget }
 const ackKey = 'kpanel:pending-terminal-launch-acks'
 const scanningAcks = new Set<string>()
-function readLaunchAcks(owner: string): LaunchAck[] {
-  if (!owner) return []
+function readLaunchAcks(owner: string, keys: readonly string[] = pendingCleanupKeys()): LaunchAck[] {
   try {
     const prefix = `${ackKey}:${encodeURIComponent(owner)}:`
     const result: LaunchAck[] = []
-    for (let index = 0; index < window.localStorage.length; index++) {
-      const key = window.localStorage.key(index)
-      if (!key?.startsWith(prefix)) continue
+    for (const key of keys) {
+      if (!key.startsWith(prefix)) continue
       const [sessionId, launchId, extra] = key.slice(prefix.length).split(':')
       if (!extra && /^[a-f0-9]{64}$/.test(sessionId || '') && /^[a-f0-9]{64}$/.test(launchId || '')) {
         let target: AckTarget = {}
@@ -148,21 +109,6 @@ export async function flushPendingTerminalLaunchAcks(owner: string, target?: Ack
       }
     }
   }))
-}
-function retryLaunchAcks(owner: string): void {
-  if (!owner || scanningAcks.has(owner)) return
-  const pending = readLaunchAcks(owner)
-  if (!pending.length) return
-  scanningAcks.add(owner)
-  let index = 0
-  const batch = () => {
-    if (currentOwner() !== owner) { scanningAcks.delete(owner); return }
-    for (const ack of pending.slice(index, index + 64)) queueTerminalLaunchAck(ack.sessionId, ack.launchId, owner, ack.target)
-    index += 64
-    if (index < pending.length) window.setTimeout(batch, 2000)
-    else scanningAcks.delete(owner)
-  }
-  batch()
 }
 
 // The server keeps a launch identity until the browser confirms receipt.
@@ -207,8 +153,7 @@ function validLaunch(value: unknown): value is PendingLaunch {
   const item = value as Partial<PendingLaunch>
   return typeof item.launchId === 'string' && /^[a-f0-9]{64}$/.test(item.launchId) && typeof item.hostId === 'string' && item.hostId.length <= 128 && (item.purpose === 'site-management' || typeof item.shortcutId === 'string' && /^[a-f0-9]{32}$/.test(item.shortcutId))
 }
-function readLaunches(owner: string): PendingLaunch[] {
-  if (!owner) return []
+function readLaunches(owner: string, keys: readonly string[]): PendingLaunch[] {
   try {
     const base = `${launchKey}:${encodeURIComponent(owner)}`
     const entries = new Map<string, PendingLaunch>()
@@ -216,9 +161,8 @@ function readLaunches(owner: string): PendingLaunch[] {
       const value: unknown = JSON.parse(window.localStorage.getItem(base) || '[]')
       if (Array.isArray(value)) for (const item of value) if (validLaunch(item)) entries.set(item.launchId, item)
     } catch { /* Ignore an invalid legacy value. */ }
-    for (let index = 0; index < window.localStorage.length; index++) {
-      const key = window.localStorage.key(index)
-      if (!key?.startsWith(`${base}:`)) continue
+    for (const key of keys) {
+      if (!key.startsWith(`${base}:`)) continue
       try {
         const value: unknown = JSON.parse(window.localStorage.getItem(key) || 'null')
         if (validLaunch(value) && key === `${base}:${value.launchId}`) entries.set(value.launchId, value)

@@ -115,6 +115,28 @@ describe('browser tab title', () => {
     await mountAt('/settings')
     expect(document.title).toBe('桌面模式 · KPanel')
   })
+  it('scans local storage once per login or reconnect for all pending cleanup queues', async () => {
+    const session = useSession()
+    session.state.user = { id: 'one', username: 'one' }
+    window.localStorage.setItem('kpanel:pending-terminal-closes:other:' + 'a'.repeat(64), '1')
+    window.localStorage.setItem('kpanel:pending-app-job-stops:other:job', '1')
+    window.localStorage.setItem('unrelated', 'data')
+    await mountAt('/overview')
+    const count = window.localStorage.length
+    const key = vi.spyOn(Storage.prototype, 'key')
+    try {
+      session.state.authenticated = true
+      expect(key).toHaveBeenCalledTimes(count)
+      key.mockClear()
+      window.dispatchEvent(new Event('online'))
+      expect(key).toHaveBeenCalledTimes(count)
+      key.mockClear()
+      session.state.authenticated = false
+      window.dispatchEvent(new Event('online'))
+      expect(key).not.toHaveBeenCalled()
+    } finally { key.mockRestore() }
+  })
+
   it('retains the listening session across navigation and releases it when authentication ends', async () => {
     const session = useSession(), music = useMusicPlayer()
     session.state.user = { id: 'listener', username: 'listener' }; session.state.authenticated = true

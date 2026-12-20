@@ -23,7 +23,7 @@ const maxComposeSourceBytes = 24 << 10
 const maxComposeEnvironmentBytes = 24 << 10
 const maxComposeProjectFiles = 8
 
-var composeProjectPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
+var composeProjectPattern = boundedASCII{63, regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)}
 
 type ComposeProjectFile struct {
 	Path            string `json:"path"`

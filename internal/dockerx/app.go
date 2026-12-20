@@ -21,9 +21,9 @@ const (
 )
 
 var (
-	appNamePattern  = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,62}$`)
-	appTokenPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
-	appImagePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9./_:@-]{0,254}$`)
+	appNamePattern  = boundedASCII{63, regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]*$`)}
+	appTokenPattern = boundedASCII{64, regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)}
+	appImagePattern = boundedASCII{255, regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9./_:@-]*$`)}
 )
 
 type DeclarativeAppSpec struct {

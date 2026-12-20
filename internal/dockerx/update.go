@@ -15,7 +15,7 @@ var (
 	dockerHubPathPattern = regexp.MustCompile(
 		`^[a-z0-9]+(?:[._-][a-z0-9]+)*(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)*$`,
 	)
-	dockerTagPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
+	dockerTagPattern = boundedASCII{128, regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)}
 )
 
 const (

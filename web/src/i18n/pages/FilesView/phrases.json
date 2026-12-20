@@ -1,4 +1,5 @@
 [
+  ["正在读取目录…", "Loading folder…", "正在讀取目錄…"],
   ["正在连接远程服务器", "Connecting to the remote server", "正在連線遠端伺服器"],
   ["正在下载 {0}", "Downloading {0}", "正在下載 {0}"],
   ["正在接收远程文件", "Receiving the remote file", "正在接收遠端檔案"],

@@ -7028,6 +7028,11 @@ body.has-modal:has(.toast-region .toast) {
   --modal-toast-space: calc(var(--modal-toast-top) + var(--modal-toast-height) + 12px);
 }
 
+/* Fit two short notices above the dialog. Keep longer stacks scrollable on short screens. */
+body.has-modal:has(.toast-region .toast + .toast) {
+  --modal-toast-height: min(25dvh, 152px);
+}
+
 @media (width > 680px) {
   body.has-modal:has(.kpanel-update-dialog) .toast-region:has(.toast) {
     top: var(--modal-toast-top);

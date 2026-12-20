@@ -50,6 +50,28 @@ describe('quiet application job stop', () => {
     expect(window.localStorage.getItem('kpanel:pending-app-job-stops:bulk-owner:bulk-0')).toBe('1')
     expect(window.localStorage.getItem('kpanel:pending-app-job-stops:bulk-owner:bulk-39')).toBe('1')
   })
+  it('deduplicates old records and rechecks the owner before resuming a large queue', async () => {
+    let owner = 'a:b'
+    const base = 'kpanel:pending-app-job-stops:a%3Ab'
+    const current = () => owner
+    window.localStorage.setItem(base, JSON.stringify(['id-0', 'wrong:id', 2]))
+    for (let i = 0; i < 65; i++) window.localStorage.setItem(`${base}:id-${i}`, '1')
+    window.localStorage.setItem('kpanel:pending-app-job-stops:a:other', '1')
+    mocks.cancel.mockResolvedValue({ status: 'cancelled' })
+    retryPendingAppJobStops(owner, current)
+    retryPendingAppJobStops(owner, current)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.cancel).toHaveBeenCalledTimes(64)
+    owner = 'other'
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(mocks.cancel).toHaveBeenCalledTimes(64)
+    owner = 'a:b'
+    retryPendingAppJobStops(owner, current)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.cancel).toHaveBeenCalledTimes(65)
+    expect(new Set(mocks.cancel.mock.calls.map(([id]) => id))).toEqual(new Set(Array.from({ length: 65 }, (_, i) => `id-${i}`)))
+    expect(window.localStorage.getItem('kpanel:pending-app-job-stops:a:other')).toBe('1')
+  })
   it('continues to retry records saved in the earlier array format', async () => {
     window.localStorage.setItem('kpanel:pending-app-job-stops:legacy-owner', JSON.stringify(['legacy-job']))
     mocks.cancel.mockResolvedValue({ status: 'cancelled' })

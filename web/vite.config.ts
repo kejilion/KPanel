@@ -64,7 +64,16 @@ export default defineConfig({
       output: {
         codeSplitting: {
           groups: [
-            // Keep static startup dependencies together without pulling in lazy pages.
+            // A page edit changes the router's import hashes. Keep Vue and the
+            // default dictionary cacheable across such builds, without lazy pages.
+            {
+              name: 'framework', test: /[\\/]node_modules[\\/](?:@vue|vue|vue-router)[\\/]/,
+              priority: 4, includeDependenciesRecursively: false,
+            },
+            {
+              name: 'labels', test: /i18n[\\/]messages[\\/]labels\.json\?messages=zh-CN$/,
+              priority: 4, includeDependenciesRecursively: false,
+            },
             { name: 'boot', tags: ['$initial'], priority: 3 },
             // Login, public shares and the panel use the same controls and shared icons.
             {

@@ -123,10 +123,30 @@ it('loads only the selected column for an active page, then restores its source 
   expect(view.text()).toBe('全部设置')
   await setLocale('en-US', false)
   await vi.waitFor(() => expect(view.text()).toBe('All settings'))
+  expect(phrase('预览版检查完成')).toBe('Preview check completed')
+  expect(phrase('稳定版检查失败')).toBe('Stable check failed')
+  expect(phrase('预览版已是最新版本。')).toBe('The latest preview release is already installed.')
   expect(translatePhrase('全部应用')).toBe('全部应用')
   await setLocale('zh-TW', false)
   await vi.waitFor(() => expect(view.text()).toBe('全部設定'))
+  expect(phrase('稳定版检查完成')).toBe('穩定版檢查完成')
+  expect(phrase('预览版检查失败')).toBe('預覽版檢查失敗')
+  expect(phrase('稳定版已是最新版本。')).toBe('穩定版已是最新版本。')
   await setLocale('zh-CN', false)
   expect(view.text()).toBe('全部设置')
+  view.unmount()
+})
+
+it('localizes the folder loading message for the file list and editor', async () => {
+  const view = mount({
+    setup() {
+      usePhraseCatalog('FilesView')
+      return () => phrase('正在读取目录…')
+    },
+  })
+  await setLocale('en-US', false)
+  await vi.waitFor(() => expect(view.text()).toBe('Loading folder…'))
+  await setLocale('zh-TW', false)
+  await vi.waitFor(() => expect(view.text()).toBe('正在讀取目錄…'))
   view.unmount()
 })

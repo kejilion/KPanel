@@ -282,6 +282,40 @@ func TestScopedPruneUsesOnlySelectedDockerEndpoint(t *testing.T) {
 	}
 }
 
+func TestDockerIdentifierBounds(t *testing.T) {
+	for _, tc := range []struct {
+		pattern  boundedASCII
+		min, max int
+	}{
+		{containerIDPattern, 12, 64}, {dockerNamePattern, 1, 128}, {containerEnvNamePattern, 1, 128},
+		{appNamePattern, 1, 63}, {appTokenPattern, 1, 64}, {appImagePattern, 1, 255},
+		{composeProjectPattern, 1, 63}, {databaseNamePattern, 1, 64}, {dockerBackupTopPattern, 1, 128},
+		{migrationUserPattern, 1, 32}, {migrationHostPattern, 1, 253},
+	} {
+		for _, n := range []int{tc.min - 1, tc.min, tc.max, tc.max + 1} {
+			if tc.pattern.MatchString(strings.Repeat("a", n)) != (n >= tc.min && n <= tc.max) {
+				t.Errorf("%s: unexpected result at length %d, want %d..%d", tc.pattern.pattern, n, tc.min, tc.max)
+			}
+		}
+	}
+}
+
+func TestImageReferenceComponentBounds(t *testing.T) {
+	name, tag := strings.Repeat("a", 255), strings.Repeat("B", 128)
+	digest := "sha256:" + strings.Repeat("c", 64)
+	for _, image := range []string{name, name + ":" + tag, name + "@" + digest, " ghcr.io/app:_RC.5 "} {
+		if !validImageReference(image) {
+			t.Errorf("rejected valid image %q", image)
+		}
+	}
+	for _, image := range []string{name + "a", name + "a:x", "a:" + tag + "B", "a:", "a:b:c", "A:b", "a:b@" + digest,
+		"a@" + digest + "d", "a@" + digest[1:], "a:..", "a//b", "a:b/c", "a:测试"} {
+		if validImageReference(image) {
+			t.Errorf("accepted invalid image %q", image)
+		}
+	}
+}
+
 func TestMaintenanceRejectsUnsafeNamesAndProtectsPanelResources(t *testing.T) {
 	server := httptest.NewServer(http.NotFoundHandler())
 	defer server.Close()

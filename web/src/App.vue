@@ -15,20 +15,26 @@ import { useLiveNotifications } from '@/composables/useLiveNotifications'
 import { stopPreferencesSync } from '@/lib/preferencesSync'
 import { retryPendingTerminalCloses } from '@/lib/terminalClose'
 import { retryPendingAppJobStops } from '@/lib/appJobQuietStop'
+import { pendingCleanupKeys } from '@/lib/pendingCleanup'
 
 const route = useRoute()
 const i18n = useI18n()
 const desktop = useDesktopMode()
 const session = useSession()
 const music = useMusicPlayer()
+const currentOwner = () => session.state.authenticated ? session.state.user?.id || '' : ''
+function retryCleanup() {
+  const owner = currentOwner()
+  if (!owner) return
+  const keys = pendingCleanupKeys()
+  retryPendingTerminalCloses(keys)
+  retryPendingAppJobStops(owner, currentOwner, keys)
+}
 // Navigation does not own audio. Authentication and app teardown do.
 watch(() => session.state.authenticated ? session.state.user?.id : undefined, (id, previous) => {
   if (!id || id !== previous) cancelFileConflicts()
   if ((!id || (previous && id !== previous)) && music.state.current) { stopPreferencesSync(); music.stop() }
-  if (id) {
-    retryPendingTerminalCloses()
-    retryPendingAppJobStops(id, () => session.state.authenticated ? session.state.user?.id || '' : '')
-  }
+  if (id) retryCleanup()
 }, { flush: 'sync', immediate: true })
 onBeforeUnmount(() => { stopPreferencesSync(); music.stop() })
 const branding = useSiteBranding()
@@ -41,20 +47,13 @@ let stopPhraseLocalization: WatchStopHandle | null = null
 
 usePhraseCatalog('shared')
 
-const retryAfterOnline = () => {
-  const owner = session.state.authenticated ? session.state.user?.id || '' : ''
-  if (!owner) return
-  retryPendingTerminalCloses()
-  retryPendingAppJobStops(owner, () => session.state.authenticated ? session.state.user?.id || '' : '')
-}
-
 onMounted(() => {
-  window.addEventListener('online', retryAfterOnline)
+  window.addEventListener('online', retryCleanup)
   const root = document.querySelector<HTMLElement>('#app')
   if (root) stopPhraseLocalization = installPhraseLocalization(root)
 })
 
-onBeforeUnmount(() => { window.removeEventListener('online', retryAfterOnline); stopPhraseLocalization?.() })
+onBeforeUnmount(() => { window.removeEventListener('online', retryCleanup); stopPhraseLocalization?.() })
 
 watchEffect(() => {
   const title = desktop.mode.value === 'desktop' && !route.meta.public

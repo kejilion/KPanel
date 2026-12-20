@@ -36,6 +36,7 @@ it('keeps the update label intact and reserves separate space for notifications 
   expect(rule(footer)).toContain('flex-wrap: wrap')
   expect(rule(footer + ' .button')).toContain('flex-basis: auto')
   expect(rule(footer + ' .button')).toContain('overflow-wrap: anywhere')
+  expect(rule('body.has-modal:has(.toast-region .toast + .toast)')).toContain('--modal-toast-height: min(25dvh, 152px)')
   expect(rule('body.has-modal:has(.kpanel-update-dialog) .toast-region:has(.toast)')).toContain('max-height: var(--modal-toast-height)')
   expect(rule('.modal-backdrop:has(.kpanel-update-dialog)')).toContain('padding-top: var(--modal-toast-space)')
   expect(rule(updatePanel)).toContain('max-height: min(100%, 860px)')

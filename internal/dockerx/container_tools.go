@@ -22,7 +22,7 @@ const (
 	maxContainerCommandRun   = 20 * time.Second
 )
 
-var containerEnvNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
+var containerEnvNamePattern = boundedASCII{128, regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)}
 
 type ContainerStats struct {
 	ContainerID          string    `json:"containerId"`

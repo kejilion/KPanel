@@ -5,7 +5,7 @@ import { Music2, Pause, Play, SkipForward, X } from '@lucide/vue'
 import { useMusicPlayer } from '@/stores/musicPlayer'
 import { useDesktopMode } from '@/stores/desktopMode'
 import { phrase } from '@/i18n/phrase'
-import { galleryParentPath } from '@/lib/gallery'
+import { galleryParentPath } from '@/lib/mediaLocations'
 const player = useMusicPlayer(), state = player.state, desktop = useDesktopMode(), router = useRouter()
 const failed = ref(false)
 watch(player.cover, () => { failed.value = false })
