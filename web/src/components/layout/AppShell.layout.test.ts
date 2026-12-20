@@ -62,10 +62,8 @@ describe('responsive application shell comfort', () => {
 
   it('unmounts and deactivates the classic shell while desktop mode is open', () => {
     expect(appShellSource).toContain("const desktopActive = computed(() => desktop.mode.value === 'desktop')")
-    expect(appShellSource.match(/v-show="!desktopActive"/g)).toHaveLength(2)
-    expect(appShellSource).toContain(':inert="desktopActive ? true : undefined"')
-    expect(appShellSource).toContain(':aria-hidden="desktopActive ? \'true\' : undefined"')
-    expect(appShellSource).toContain('<RouterView v-if="!desktopActive" />')
+    expect(appShellSource).toMatch(/<aside\s+v-if="!desktopActive"\s+class="sidebar"/)
+    expect(appShellSource).toMatch(/<div\s+v-if="!desktopActive"\s+class="app-shell__main"[\s\S]*?<RouterView \/>\s*<\/main>\s*<\/div>\s*<DesktopView\s+v-else/)
     expect(appShellSource).toContain('@click="enterDesktopSafely"')
     expect(appShellSource).toContain('desktopCloseGuardCoordinator.checkAll()')
     expect(appShellSource).not.toContain('documentFullscreen')
@@ -99,6 +97,7 @@ describe('responsive application shell comfort', () => {
   })
 
   it('falls back to the classic shell when the lazy desktop chunk cannot load', () => {
+    expect(appShellSource).toContain("await Promise.all([import('@/components/desktop/DesktopView.vue'), loadDesktopStyles()])")
     expect(appShellSource).toContain('loadingComponent: DesktopLoadingView')
     expect(appShellSource).toContain('delay: 0')
     expect(appShellSource).toContain("class: 'desktop'")

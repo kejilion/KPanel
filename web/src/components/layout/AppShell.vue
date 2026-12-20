@@ -46,6 +46,7 @@ import { usePanelState } from '@/stores/panel'
 import { useTheme } from '@/stores/theme'
 import { useToast } from '@/stores/toast'
 import { useDesktopMode } from '@/stores/desktopMode'
+import { loadDesktopStyles } from '@/lib/desktopStyles'
 import { api } from '@/lib/api'
 import {
   allowRouteWarmup,
@@ -132,7 +133,10 @@ const DesktopLoadingView = defineComponent({
   },
 })
 const DesktopView = defineAsyncComponent({
-  loader: () => import('@/components/desktop/DesktopView.vue'),
+  async loader() {
+    const [view] = await Promise.all([import('@/components/desktop/DesktopView.vue'), loadDesktopStyles()])
+    return view
+  },
   loadingComponent: DesktopLoadingView,
   delay: 0,
   onError(_error, retry, fail, attempts) {
@@ -328,14 +332,12 @@ watch(
       <button v-if="menuOpen && !desktopActive" class="mobile-overlay" type="button" :aria-label="i18n.t('nav.close')" @click="closeMenu" />
     </Transition>
     <aside
-      v-show="!desktopActive"
+      v-if="!desktopActive"
       class="sidebar"
       :class="{
         'sidebar--open': menuOpen,
         'sidebar--collapsed': sidebarCollapsed,
       }"
-      :inert="desktopActive ? true : undefined"
-      :aria-hidden="desktopActive ? 'true' : undefined"
     >
       <div class="sidebar__brand">
         <LogoMark site />
@@ -424,11 +426,9 @@ watch(
     </aside>
 
     <div
-      v-show="!desktopActive"
+      v-if="!desktopActive"
       class="app-shell__main"
       :class="{ 'app-shell__main--sidebar-collapsed': sidebarCollapsed }"
-      :inert="desktopActive ? true : undefined"
-      :aria-hidden="desktopActive ? 'true' : undefined"
     >
       <Transition name="fade">
         <div
@@ -487,12 +487,12 @@ watch(
       <AgentBanner v-if="!isAIWorkspace" />
 
       <main class="page-content" :class="{ 'page-content--ai': isAIWorkspace }">
-        <RouterView v-if="!desktopActive" />
+        <RouterView />
       </main>
     </div>
 
     <DesktopView
-      v-if="desktop.mode.value === 'desktop'"
+      v-else
       :agent="panel.state.agent"
       :kpanel-update-available="kpanelUpdateAvailable"
       :kpanel-update-description="kpanelUpdateDescription"

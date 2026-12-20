@@ -1,7 +1,4 @@
 <script setup lang="ts">
-import '@/styles/desktop.css'
-import '@/styles/desktopXp.css'
-import '@/styles/desktopWin98.css'
 import { isDesktopCommandShortcut } from '@/lib/desktopCommandShortcuts'
 import { browserLinksKey, browserInput, browserStartLinks, browserLaunchKey, type BrowserLaunch } from '@/lib/webBrowser'
 import { useBrowserText } from '@/i18n/webBrowser'
