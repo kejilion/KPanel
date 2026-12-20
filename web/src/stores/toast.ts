@@ -30,12 +30,14 @@ function show(title: string, options: { message?: string; tone?: ToastTone; dura
   return item.id
 }
 
+const toast = {
+  items: readonly(items),
+  show,
+  success: (title: string, message?: string) => show(title, { message, tone: 'success' }),
+  danger: (title: string, message?: string) => show(title, { message, tone: 'danger', duration: 6500 }),
+  remove,
+}
+
 export function useToast() {
-  return {
-    items: readonly(items),
-    show,
-    success: (title: string, message?: string) => show(title, { message, tone: 'success' }),
-    danger: (title: string, message?: string) => show(title, { message, tone: 'danger', duration: 6500 }),
-    remove,
-  }
+  return toast
 }

@@ -11,7 +11,7 @@ interface PatternTranslation {
   literal: string
 }
 
-const catalogs = new Set<{ entries: PhraseCatalog }>()
+const catalogs: ReturnType<typeof indexCatalog>[] = []
 const translated = new WeakMap<Text | Attr, PhraseEntry>()
 const translatedElements = new WeakSet<Element>()
 const translatedAttributeNames = ['placeholder', 'title', 'aria-label'] as const
@@ -30,7 +30,6 @@ let rootElement: HTMLElement | null = null
 let observer: MutationObserver | null = null
 let enabled = false
 let refreshQueued = false
-let exactTranslations = new Map<string, string>()
 let patternTranslations: PatternTranslation[] = []
 export const phraseCatalogVersion = ref(0)
 
@@ -47,19 +46,22 @@ function compilePattern(source: string, translation: string): PatternTranslation
   return { expression: new RegExp('^' + pattern + '$'), translation, literal }
 }
 
-function rebuildIndex(): void {
+function indexCatalog(entries: PhraseCatalog) {
   const exact = new Map<string, string>()
   const patterns: PatternTranslation[] = []
-  for (const catalog of catalogs) {
-    for (const [source, translation] of catalog.entries) {
-      if (!source || !translation || source === translation) continue
-      const compiled = compilePattern(source, translation)
-      if (compiled) patterns.push(compiled)
-      else exact.set(source, translation)
-    }
+  for (const [source, translation] of entries) {
+    if (!source || !translation || source === translation) continue
+    const compiled = compilePattern(source, translation)
+    if (compiled) patterns.push(compiled)
+    else exact.set(source, translation)
   }
-  exactTranslations = exact
-  patternTranslations = patterns.sort((left, right) => right.expression.source.length - left.expression.source.length)
+  return { entries, exact, patterns }
+}
+
+function refreshPatterns(): void {
+  // Stable ties prefer the first registration. Multiple windows can share the same patterns.
+  const active = new Set(catalogs.map(catalog => catalog.patterns))
+  patternTranslations = [...active].flat().sort((a, b) => b.expression.source.length - a.expression.source.length)
   phraseCatalogVersion.value += 1
 }
 
@@ -79,8 +81,11 @@ export function phrase(value: string): string {
 export function translatePhrase(value: string): string {
   if (!value || !/[\u3400-\u9fff]/.test(value)) return value
   const content = value.trim()
-  const exact = exactTranslations.get(content)
-  if (exact) return value.replace(content, () => exact)
+  // Exact labels prefer the last registration, unlike equal-length patterns.
+  for (let i = catalogs.length - 1; i >= 0; i--) {
+    const exact = catalogs[i]!.exact.get(content)
+    if (exact) return value.replace(content, () => exact)
+  }
   for (const pattern of patternTranslations) {
     if (!content.includes(pattern.literal)) continue
     const match = pattern.expression.exec(content)
@@ -194,12 +199,16 @@ export function installPhraseLocalization(root: HTMLElement): WatchStopHandle {
 }
 
 export function registerPhraseCatalog(entries: PhraseCatalog): () => void {
-  const catalog = { entries }
-  catalogs.add(catalog)
-  rebuildIndex()
+  const active = catalogs.find(catalog => catalog.entries === entries)
+  const catalog = active ? { ...active } : indexCatalog(entries)
+  catalogs.push(catalog)
+  refreshPatterns()
   scheduleRefresh()
   return () => {
-    if (catalogs.delete(catalog)) rebuildIndex()
+    const index = catalogs.indexOf(catalog)
+    if (index < 0) return
+    catalogs.splice(index, 1)
+    refreshPatterns()
   }
 }
 
@@ -233,8 +242,8 @@ export function usePhraseCatalog(group: string | PhraseCatalogLoader): void {
 
 export function resetPhraseLocalizationForTest(): void {
   stopObserver()
-  catalogs.clear()
-  rebuildIndex()
+  catalogs.length = 0
+  refreshPatterns()
   rootElement = null
   enabled = false
   refreshQueued = false

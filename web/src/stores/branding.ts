@@ -9,10 +9,12 @@ export function applySiteBranding(value?: SiteBranding): void {
   branding.value = { name: value?.name || '', icon: value?.icon || '' }
 }
 
+const siteBranding = {
+  value: readonly(branding),
+  name: computed(() => branding.value.name || 'KPanel'),
+  icon: computed(() => branding.value.icon || DEFAULT_SITE_ICON),
+}
+
 export function useSiteBranding() {
-  return {
-    value: readonly(branding),
-    name: computed(() => branding.value.name || 'KPanel'),
-    icon: computed(() => branding.value.icon || DEFAULT_SITE_ICON),
-  }
+  return siteBranding
 }

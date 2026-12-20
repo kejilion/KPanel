@@ -33,6 +33,23 @@ describe('route phrase localization', () => {
     expect(translatePhrase('[已选] 3 项')).toBe('[已选] 3 项')
   })
 
+  it('keeps overlapping windows independent when registrations close out of order', () => {
+    const first = [['设置', 'First'], ['选择 {0}', 'pick {0}']] as const
+    const close = registerPhraseCatalog(first)
+    const middle = registerPhraseCatalog([['设置', 'Second'], ['选择 {0}', 'select {0}']])
+    const last = registerPhraseCatalog(first)
+    expect(translatePhrase('设置')).toBe('First')
+    expect(translatePhrase('选择 5')).toBe('pick 5')
+    close()
+    expect(translatePhrase('设置')).toBe('First')
+    expect(translatePhrase('选择 5')).toBe('select 5')
+    last()
+    expect(translatePhrase('设置')).toBe('Second')
+    middle()
+    expect(translatePhrase('设置')).toBe('设置')
+    expect(translatePhrase('选择 5')).toBe('选择 5')
+  })
+
   it('keeps unknown business and third-party text unchanged', () => {
     expect(translatePhrase('container exited: 权限不足')).toBe('container exited: 权限不足')
   })

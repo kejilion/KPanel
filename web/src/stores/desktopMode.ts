@@ -483,7 +483,7 @@ export function initializeDesktopMode(
   }
 }
 
-export function useDesktopMode() {
+function createDesktopMode() {
   const windows = computed(() => state.windows)
 
   function enterDesktop(): void {
@@ -749,6 +749,13 @@ export function useDesktopMode() {
     updateWindowRoute,
     resizeForViewport,
   }
+}
+
+// The window list and its controls belong to the desktop, not to each window.
+const desktopMode = createDesktopMode()
+
+export function useDesktopMode() {
+  return desktopMode
 }
 
 export function resetDesktopModeForTest(): void {

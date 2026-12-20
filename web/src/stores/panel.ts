@@ -12,13 +12,15 @@ function setAgent(agent?: AgentStatus): void {
   state.agent = agent
 }
 
+const panel = {
+  state,
+  setAgent,
+  isOffline: computed(() => state.agent?.connected === false),
+  isReadOnly: computed(
+    () => Boolean(state.agent && (!state.agent.connected || state.agent.readOnly || !state.agent.compatible)),
+  ),
+}
+
 export function usePanelState() {
-  return {
-    state,
-    setAgent,
-    isOffline: computed(() => state.agent?.connected === false),
-    isReadOnly: computed(
-      () => Boolean(state.agent && (!state.agent.connected || state.agent.readOnly || !state.agent.compatible)),
-    ),
-  }
+  return panel
 }

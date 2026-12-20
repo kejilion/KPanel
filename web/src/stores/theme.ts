@@ -195,39 +195,37 @@ export function applyLoginTheme(value: { theme: ThemePreference; colors: ThemeCo
   applyTheme()
 }
 
-export function useTheme() {
-  const setTheme = (value: ThemePreference) => {
+const theme = {
+  preference: computed(() => preference.value),
+  resolved: computed(resolvedTheme),
+  colors: computed(() => colors.value),
+  isCustom: computed(() => customColors.value),
+  setTheme(value: ThemePreference) {
     preference.value = value
     persistPreference(STORAGE_KEY, value)
     applyTheme(true)
     window.dispatchEvent(new CustomEvent('kpanel:appearance-changed', { detail: { theme: value } }))
-  }
+  },
 
-  const setColors = (value: ThemeColorIntent) => {
+  setColors(value: ThemeColorIntent) {
     const next = normalizeThemeColors(value)
     colors.value = next
     customColors.value = true
     persistPreference(COLOR_STORAGE_KEY, serializeThemeColors(next))
     applyTheme(true)
     window.dispatchEvent(new CustomEvent('kpanel:appearance-changed', { detail: { colors: next } }))
-  }
+  },
 
-  const resetColors = () => {
+  resetColors() {
     resetColorsInMemory()
     removePreference(COLOR_STORAGE_KEY)
     applyTheme(true)
     window.dispatchEvent(new CustomEvent('kpanel:appearance-changed', { detail: { colors: null } }))
-  }
+  },
+}
 
-  return {
-    preference: computed(() => preference.value),
-    resolved: computed(resolvedTheme),
-    colors: computed(() => colors.value),
-    isCustom: computed(() => customColors.value),
-    setTheme,
-    setColors,
-    resetColors,
-  }
+export function useTheme() {
+  return theme
 }
 
 export type { ThemeColorIntent } from '@/theme/colors'

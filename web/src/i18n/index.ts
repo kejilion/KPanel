@@ -135,14 +135,16 @@ export function getLocale(): SupportedLocale {
   return activeLocale.value
 }
 
+const i18n = {
+  locale: readonly(activeLocale),
+  localeOption: computed(() => localeOptions.find((item) => item.id === activeLocale.value) || defaultLocaleOption),
+  localeOptions,
+  setLocale,
+  t,
+}
+
 export function useI18n() {
-  return {
-    locale: readonly(activeLocale),
-    localeOption: computed(() => localeOptions.find((item) => item.id === activeLocale.value) || defaultLocaleOption),
-    localeOptions,
-    setLocale,
-    t,
-  }
+  return i18n
 }
 
 export function resetLocaleForTest(): void {
