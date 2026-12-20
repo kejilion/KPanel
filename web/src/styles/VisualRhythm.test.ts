@@ -324,7 +324,7 @@ describe('visual rhythm contract', () => {
    * The selector lists are the machine side of the spec's layer table.
    */
   const MATERIAL_SURFACES = {
-    chrome: ['.desktop__menubar', '.desktop__taskbar'],
+    chrome: ['.desktop__taskbar'],
     overlay: ['.k-context-menu', '.desktop-start-menu'],
   } as const
   // Panels rest on the wallpaper alone: translucent fill, no resident live blur.
@@ -632,7 +632,6 @@ describe('visual rhythm contract', () => {
     // A white inset line on a neutral surface reads as fake gloss. It stays
     // only on saturated icon tiles, where it behaves like real shading.
     expect(desktop).toMatch(/\.desktop-window\s*\{[^}]*box-shadow:\s*var\(--shadow-md\);/)
-    expect(desktop).not.toMatch(/\.desktop__menubar\s*\{[^}]*inset 0 1px 0 rgb\(255 255 255/)
     expect(desktop).not.toMatch(/\.desktop__taskbar\s*\{[^}]*inset 0 1px 0 rgb\(255 255 255/)
     const group = readFileSync(new URL('../components/desktop/DesktopGroupCard.vue', import.meta.url), 'utf8')
     expect(group.match(/\.desktop-group\s*\{([^}]+)\}/)?.[1]).toContain('box-shadow: var(--shadow-md);')
@@ -688,9 +687,7 @@ describe('visual rhythm contract', () => {
   })
 
   it('reserves landscape top space only for chrome that actually renders', () => {
-    // .desktop__menubar is a legacy selector the theme contract still pins,
-    // but no component renders it. Reserving height for it would waste the
-    // scarcest axis in landscape, so the reserve is measured from the taskbar.
+    // Only the taskbar needs a reserved strip in landscape.
     const desktopBlock = landscapeBlock(desktop)
     const icons = desktopBlock.match(/\.desktop__icons\s*\{([^}]*)\}/)?.[1] ?? ''
     expect(icons).toMatch(/inset:\s*\n?\s*max\(8px, env\(safe-area-inset-top\)\)/)

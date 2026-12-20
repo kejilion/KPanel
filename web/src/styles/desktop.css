@@ -74,77 +74,13 @@ body.desktop-mode-open::-webkit-scrollbar {
   outline: none;
 }
 
-/* Menu bar --------------------------------------------------------------- */
+/* Clock and taskbar controls --------------------------------------------- */
 
-.desktop__menubar {
-  position: absolute;
-  z-index: 1200;
-  top: 10px;
-  right: 12px;
-  left: 12px;
-  display: grid;
-  height: 46px;
-  grid-template-columns: minmax(148px, auto) minmax(360px, 1fr) minmax(320px, auto);
-  align-items: center;
-  gap: 16px;
-  padding: 0 8px 0 14px;
-  color: var(--desktop-label);
-  background: var(--material-chrome-fill);
-  border: 1px solid var(--material-chrome-edge);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-md);
-  -webkit-backdrop-filter: var(--material-chrome-filter);
-  backdrop-filter: var(--material-chrome-filter);
-}
-
-.desktop__identity,
-.desktop__tray,
-.desktop__identity > span,
 .desktop-clock,
 .desktop-clock__local,
 .desktop-clock__server {
   display: flex;
   align-items: center;
-}
-
-.desktop__identity {
-  min-width: 0;
-  gap: 9px;
-}
-
-.desktop__identity > :first-child {
-  flex: 0 0 auto;
-  width: 25px;
-  height: 25px;
-}
-
-.desktop__identity > span {
-  min-width: 0;
-  align-items: flex-start;
-  flex-direction: column;
-  line-height: 1.05;
-}
-
-.desktop__identity strong {
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.desktop__identity small {
-  margin-top: 3px;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: 12px;
-  letter-spacing: .07em;
-  text-overflow: ellipsis;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.desktop__tray {
-  min-width: 0;
-  justify-content: flex-end;
-  gap: 6px;
 }
 
 .desktop__tray-button,
@@ -2579,18 +2515,6 @@ body.desktop-mode-open::-webkit-scrollbar {
   min-height: 0;
 }
 
-.desktop-window__body .page-header {
-  gap: 12px;
-}
-
-.desktop-window__body .page-header h1 {
-  font-size: clamp(19px, 3cqw, 27px);
-}
-
-.desktop-window__body .page-header p {
-  max-width: 70ch;
-}
-
 .desktop-window__body .ai-workspace {
   height: 100%;
   min-height: 0;
@@ -3402,25 +3326,6 @@ body.desktop-mode-open::-webkit-scrollbar {
   white-space: nowrap;
 }
 
-.desktop__rename-form label {
-  display: grid;
-  gap: 7px;
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.desktop__rename-form input {
-  width: 100%;
-}
-
-.desktop__rename-form small {
-  display: block;
-  margin-top: 8px;
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
 .desktop__new-item-form label {
   display: grid;
   gap: 8px;
@@ -3974,7 +3879,6 @@ body.desktop-mode-open::-webkit-scrollbar {
     .summary-grid,
     .chart-grid,
     .container-layout,
-    .management-layout,
     .workspace-grid,
     .workspace-grid--environment,
     .form-grid--two,
@@ -3988,7 +3892,7 @@ body.desktop-mode-open::-webkit-scrollbar {
     grid-template-columns: minmax(0, 1fr) !important;
   }
 
-  .desktop-window__body :is(.market-stats, .docker-summary, .stats-grid) {
+  .desktop-window__body :is(.market-stats, .stats-grid) {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   }
 
@@ -3996,8 +3900,7 @@ body.desktop-mode-open::-webkit-scrollbar {
     .metric-grid,
     .resource-summary--horizontal,
     .service-grid,
-    .system-center-grid,
-    .system-tool-grid
+    .system-center-grid
   ) {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   }
@@ -4135,11 +4038,6 @@ body.desktop-mode-open::-webkit-scrollbar {
     max-height: 240px;
   }
 
-  .desktop-window__body .container-detail > header {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
   .desktop-window__body .terminal-workspace {
     grid-template-columns: minmax(0, 1fr) !important;
     grid-template-rows: minmax(0, 1fr) !important;
@@ -4270,8 +4168,6 @@ body.desktop-mode-open::-webkit-scrollbar {
     padding: 0;
   }
 
-  .desktop-window__body .page-header,
-  .desktop-window__body .page-header__actions,
   .desktop-window__body .card-actions {
     align-items: stretch;
     flex-direction: column;
@@ -4395,7 +4291,7 @@ body.desktop-mode-open::-webkit-scrollbar {
     overflow-wrap: anywhere;
   }
 
-  .desktop-window__body :is(.docker-summary, .stats-grid) {
+  .desktop-window__body .stats-grid {
     grid-template-columns: minmax(0, 1fr) !important;
   }
 
@@ -4423,7 +4319,6 @@ body.desktop-mode-open::-webkit-scrollbar {
     .resource-summary--horizontal,
     .service-grid,
     .system-center-grid,
-    .system-tool-grid,
     .detail-list--grid,
     .network-summary
   ) {
@@ -4462,11 +4357,6 @@ body.desktop-mode-open::-webkit-scrollbar {
   .desktop-window__body .cluster-grid.is-list .cluster-card__footer > div,
   .desktop-window__body .cluster-grid.is-list .cluster-card__footer .button {
     width: 100%;
-  }
-
-  .desktop-window__body :is(.diagnostic-result__header, .diagnostic-result__actions) {
-    align-items: stretch;
-    flex-direction: column;
   }
 
   .desktop-window__body .files-page:focus {
@@ -4795,20 +4685,10 @@ body.desktop-mode-open::-webkit-scrollbar {
 
 /* Landscape short viewport ----------------------------------------------
    Held sideways, a phone gives the desktop shell ~390px of height. The
-   menubar and taskbar together would eat a quarter of it, so both shrink
-   and the window work area is re-cut against the smaller taskbar reserve.
+   compact taskbar leaves room for the window work area above it.
    Placed after the coarse-pointer and 420px blocks so it wins on short
    landscape viewports; touch targets stay at 40px or above. */
 @media (max-height: 560px) and (orientation: landscape) {
-  .desktop__menubar {
-    top: 6px;
-    right: 8px;
-    left: 8px;
-    height: 38px;
-    gap: 10px;
-    padding: 0 6px 0 10px;
-    border-radius: var(--radius);
-  }
 
   .desktop__taskbar {
     right: 6px;

@@ -1365,7 +1365,7 @@ onBeforeUnmount(() => {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 14%, transparent), var(--shadow-sm);
 }
 .chart-card--wide { grid-column: 1 / -1; }
-.chart-card > header, .section-heading, .container-detail > header {
+.chart-card > header, .section-heading {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px;
 }
 .chart-card > header div, .section-heading > div { display: flex; align-items: center; gap: 8px; }
@@ -1542,7 +1542,6 @@ onBeforeUnmount(() => {
   .chart-card--wide { grid-column: auto; }
   .container-list-shell { min-height: 0; }
   .container-list { position: static; max-height: 240px; }
-  .container-detail > header { align-items: flex-start; flex-direction: column; }
   .operator-latency-heading, .operator-latency-controls, .service-check-heading__actions { align-items: flex-start; flex-direction: column; }
   .service-check-heading__actions { width: 100%; }
   .service-check-heading__actions .button { width: 100%; justify-content: center; }
@@ -1565,7 +1564,7 @@ onBeforeUnmount(() => {
   .summary-card strong { font-size: 1.05rem; }
   .summary-card small { font-size: .7rem; }
   .chart-card, .container-section { padding: 12px; border-radius: 12px; }
-  .chart-card > header, .section-heading, .container-detail > header { align-items: flex-start; flex-direction: column; }
+  .chart-card > header, .section-heading { align-items: flex-start; flex-direction: column; }
   .container-compare { padding: 10px; }
   .operator-route { flex-basis: 100%; }
 }

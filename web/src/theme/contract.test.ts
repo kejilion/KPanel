@@ -107,7 +107,7 @@ describe('theme contract', () => {
     expect(mainSource).toMatch(/\.table-card\s*\{[^}]*background:\s*var\(--surface\)/)
     expect(mainSource).toMatch(/\.button\s*\{[^}]*border-radius:\s*var\(--radius-sm\)/)
     expect(mainSource).toMatch(/\.modal-panel\s*\{[^}]*border-radius:\s*var\(--radius-lg\)/)
-    expect(desktopSource).toMatch(/\.desktop__menubar\s*\{[^}]*border-radius:\s*var\(--radius-lg\)/)
+    expect(desktopSource).not.toContain('.desktop__menubar')
     expect(desktopSource).toMatch(/\.desktop-window\s*\{[^}]*border-radius:\s*var\(--radius-lg\)/)
     expect(desktopSource).toMatch(/\.desktop__taskbar\s*\{[^}]*border-radius:\s*var\(--radius\)/)
     expect(desktopSource).toContain('background: var(--desktop-wallpaper-base)')
