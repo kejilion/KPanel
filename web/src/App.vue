@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, watch, watchEffect, type WatchStopHandle } from 'vue'
-import { RouterView } from 'vue-router'
-import { useRoute } from 'vue-router'
+import { RouterView, useRoute } from 'vue-router'
 import ToastHost from '@/components/feedback/ToastHost.vue'
 import FileConflictDialog from '@/components/files/FileConflictDialog.vue'
 import { cancelFileConflicts } from '@/lib/fileConflicts'
@@ -36,7 +35,8 @@ const branding = useSiteBranding()
 const brandIcons = Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="icon"], link[rel="apple-touch-icon"]')).map((link) => ({
   link, href: link.href, type: link.type, sizes: link.getAttribute('sizes'),
 }))
-useLiveNotifications(computed(() => session.state.authenticated && !route.meta.public))
+const panelActive = computed(() => session.state.authenticated && !route.meta.public)
+useLiveNotifications(panelActive)
 let stopPhraseLocalization: WatchStopHandle | null = null
 
 usePhraseCatalog('shared')
@@ -61,20 +61,27 @@ watchEffect(() => {
     ? i18n.t('desktop.aboutTitle')
     : route.meta.titleKey ? i18n.t(route.meta.titleKey) : ''
   document.title = title ? `${title} · ${branding.name.value}` : branding.name.value
+})
+
+watchEffect(() => {
   document.querySelector<HTMLMetaElement>('meta[name="application-name"]')?.setAttribute('content', branding.name.value)
+})
+
+// Reassigning a link can trigger another favicon request even for the same URL.
+watch(() => branding.value.value.icon, (custom, previous) => {
+  if (!custom && !previous) return
   brandIcons.forEach(({ link, href, type, sizes }) => {
-    const custom = branding.value.value.icon
     link.href = custom || href
     link.type = custom ? 'image/png' : type
     if (custom || sizes === null) link.removeAttribute('sizes')
     else link.setAttribute('sizes', sizes)
   })
-})
+}, { immediate: true })
 </script>
 
 <template>
   <RouterView />
-  <MusicMiniPlayer v-if="session.state.authenticated && !route.meta.public" />
+  <MusicMiniPlayer v-if="panelActive && music.state.current" />
   <ToastHost />
-  <FileConflictDialog v-if="session.state.authenticated && !route.meta.public" />
+  <FileConflictDialog v-if="panelActive" />
 </template>

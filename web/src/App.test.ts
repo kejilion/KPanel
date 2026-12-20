@@ -7,6 +7,7 @@ import App from './App.vue'
 import { resetLocaleForTest, setLocale, t } from '@/i18n'
 import { initializeDesktopMode, resetDesktopModeForTest, useDesktopMode } from '@/stores/desktopMode'
 import { useSession } from '@/stores/session'
+import { applySiteBranding } from '@/stores/branding'
 import { useMusicPlayer } from '@/stores/musicPlayer'
 import type { Track } from '@/lib/music'
 
@@ -15,7 +16,7 @@ vi.mock('@/i18n/phrase', () => ({
   installPhraseLocalization: () => () => {},
 }))
 vi.mock('@/components/feedback/ToastHost.vue', () => ({ default: { template: '<div />' } }))
-vi.mock('@/components/music/MusicMiniPlayer.vue', () => ({ default: { template: '<div />' } }))
+vi.mock('@/components/music/MusicMiniPlayer.vue', () => ({ default: { template: '<div data-player />' } }))
 
 let wrapper: VueWrapper | undefined
 
@@ -75,6 +76,38 @@ describe('browser tab title', () => {
     expect(document.title).toBe(`${t('route.overview')} · KPanel`)
   })
 
+  it('updates and restores the site icon without reassigning it on navigation', async () => {
+    const link = document.createElement('link')
+    link.rel = 'icon'
+    link.href = '/panel.svg'
+    link.type = 'image/svg+xml'
+    link.setAttribute('sizes', '64x64')
+    document.head.append(link)
+    const changed = vi.fn()
+    const changes = new MutationObserver(changed)
+    try {
+      const router = await mountAt('/overview')
+      const icon = 'data:image/png;base64,AAAA'
+      applySiteBranding({ name: 'Local', icon })
+      await nextTick()
+      expect(link.href).toBe(icon)
+      expect(link.hasAttribute('sizes')).toBe(false)
+      changes.observe(link, { attributes: true })
+      await router.push('/settings')
+      expect(changed).not.toHaveBeenCalled()
+      changes.disconnect()
+      applySiteBranding()
+      await nextTick()
+      expect(link.getAttribute('sizes')).toBe('64x64')
+      expect(link.type).toBe('image/svg+xml')
+      expect(link.href).toMatch(/\/panel\.svg$/)
+    } finally {
+      changes.disconnect()
+      link.remove()
+      applySiteBranding()
+    }
+  })
+
   it('uses the desktop title after restoring the saved mode', async () => {
     useDesktopMode().enterDesktop()
     resetDesktopModeForTest()
@@ -86,8 +119,10 @@ describe('browser tab title', () => {
     const session = useSession(), music = useMusicPlayer()
     session.state.user = { id: 'listener', username: 'listener' }; session.state.authenticated = true
     const router = await mountAt('/overview')
+    expect(wrapper!.find('[data-player]').exists()).toBe(false)
     music.state.current = { title: 'Listening', hostId: '' } as Track
     await router.push('/settings')
+    expect(wrapper!.find('[data-player]').exists()).toBe(true)
     expect(music.state.current?.title).toBe('Listening')
     session.state.authenticated = false
     expect(music.state.current).toBeUndefined()
