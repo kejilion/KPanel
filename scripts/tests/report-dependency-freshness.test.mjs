@@ -29,6 +29,16 @@ import {
   validatePolicy,
 } from '../report-dependency-freshness.mjs';
 
+test('daily source scan can read both trusted observation commits without retaining credentials', () => {
+  const workflow = readFileSync('.github/workflows/dependency-freshness.yml', 'utf8');
+  const daily = workflow.split(/^  (?=\S)/m).find(job => job.startsWith('security-advisories:'));
+  assert.ok(daily);
+  const checkouts = daily.split(/^      - /m).filter(step => /^ *uses: actions\/checkout@/m.test(step));
+  assert.equal(checkouts.length, 1);
+  assert.match(checkouts[0], /^ +fetch-depth: 0\s*$/m);
+  assert.match(checkouts[0], /^ +persist-credentials: false\s*$/m);
+});
+
 test('blocking module checks finish before network request deadlines start', () => {
   assert.deepEqual(COLLECTORS.slice(0, 2).map(({ id }) => id).sort(), ['go-modules', 'npm-packages']);
 });
