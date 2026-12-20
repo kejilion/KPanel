@@ -104,11 +104,7 @@ const DesktopView = defineAsyncComponent({
   loader: loadDesktopView,
   loadingComponent: DesktopLoadingView,
   delay: 0,
-  onError(_error, retry, fail, attempts) {
-    if (attempts < 2) {
-      retry()
-      return
-    }
+  onError(_error, _retry, fail) {
     desktop.enterClassic()
     toast.danger(i18n.t('nav.loadFailedTitle'), i18n.t('nav.loadFailedMessage'))
     fail()

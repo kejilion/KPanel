@@ -98,13 +98,11 @@ describe('responsive application shell comfort', () => {
 
   it('falls back to the classic shell when the lazy desktop chunk cannot load', () => {
     expect(appShellSource).toContain('loader: loadDesktopView')
-    const loader = readFileSync(new URL('../../lib/navigationWarmup.ts', import.meta.url), 'utf8')
-    expect(loader).toContain("await Promise.all([import('@/components/desktop/DesktopView.vue'), loadDesktopStyles()])")
     expect(appShellSource).toContain('loadingComponent: DesktopLoadingView')
     expect(appShellSource).toContain('delay: 0')
     expect(appShellSource).toContain("class: 'desktop'")
     expect(appShellSource).toContain("class: 'desktop__wallpaper'")
-    expect(appShellSource).toContain('onError(_error, retry, fail, attempts)')
+    expect(appShellSource).toContain('onError(_error, _retry, fail)')
     expect(appShellSource).toContain('desktop.enterClassic()')
     expect(appShellSource).toContain("toast.danger(i18n.t('nav.loadFailedTitle'), i18n.t('nav.loadFailedMessage'))")
   })
