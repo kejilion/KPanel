@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "observedAt": "2026-12-19",
-  "expiresAt": "2027-01-02",
+  "observedAt": "2026-12-20",
+  "expiresAt": "2027-01-03",
   "owner": "KPanel release maintainers",
   "sourceManifestSha256": "d71dfdf7706b65bcc97fde40b8c44081164bb525be11c12d01a30f500e9a6965",
   "sourceManifestEncoding": "SHA256 of UTF-8 MODULE@VERSION followed by a space and the Go h1 module content checksum; go mod verify checks the downloaded archive and extracted module.",
@@ -13,7 +13,7 @@
     "Makefile": "c4aba38a7e5cbb48e67b9e358a93a705856dc42db0cda24c07b3c4ec8b25a034"
   },
   "closureSha256": "8d686665e4a3d7e0d72e4db733297b94abcc7899b9825fedb0a71cafe8830b25",
-  "firstPartySourceSha256": "2c4674282317786a43453a0cd3754a9712f83759c7cb8171f2dd9cad3f5164a8",
+  "firstPartySourceSha256": "13867e5b136c9a8cf05eb41812df770dc082f0899b64421f93e9c3fb26d6e7bf",
   "buildTargetHashEncoding": "UTF-8 with LF line endings",
   "closureEncoding": "SHA256 of JSON.stringify of ordered OS/architecture rows; packages sorted by import path; path, module and selected version; stdlib go1.27.4; main-module packages additionally bind relative sourceDirectory and sorted actual GoFiles.",
   "firstPartySourceEncoding": "SHA256 of JSON.stringify of all cmd/internal Go source path and SHA256 pairs sorted by relative path; contents normalized to UTF-8 LF. All actual main-module production GoFiles must be covered. Generated .pb.go and .proto files or symlinks require a new review.",
@@ -208,8 +208,8 @@
     "mainAutomation20261209EvidenceSha256": "201b69acaa53d0d0b0f6dbe077e44e8bcd0b21108e22f655b0bdae7123a69797",
     "mainAutomation20261209Summary": "Exact origin/main 66fda070 Go 1.27.4 canonical inventory reproduced the existing source, module graph, build-target and six-target closure identities; 1,353 first-party source files, 114 production / 474 selected / 147 standalone modules, and closures 683/682/239/238/342/341 packages. The 42 finding IDs and dispositions are unchanged. This records source identity and a renewed 14-day observation window only; local Trivy was not run and exact GitHub CI remains required.",
     "scanObservation": {
-      "observedAt": "2026-12-19",
-      "expiresAt": "2027-01-02",
+      "observedAt": "2026-12-20",
+      "expiresAt": "2027-01-03",
       "workflowRunId": "50487038261",
       "sourceWorkflowRunId": "50485066759",
       "candidateSha": "21521d3ba45a90f0a83b925b99163fec6ec17f4a",
@@ -218,7 +218,7 @@
       "workflowFileSha256": "22cfb31c7a991d0d484ecfb6f9d2ff7b3370be37f663f6efa67f3f09dbce4ff7",
       "scanAnnotationsSha256": "a64b1600358fca5720d650832405c705d564f500b6e2367bd2b25f63aee8d81b",
       "receiptSha256": "40e1bc41abb6a22cfa4ea7082de7c12c055c6b6c61e1eddee84868dd8490fc1d",
-      "bindingSha256": "6dd30f85a00ab86c039347c6def6882fbe2f07d22b2c5c77b6e2981cf0254d62"
+      "bindingSha256": "e6e758842fd8bf6635d75053b4851fdffc30e1a4c592a84e25236217b9a5c9dd"
     }
   },
   "findings": [
