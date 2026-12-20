@@ -1994,7 +1994,7 @@ textarea:focus-visible,
 
   .sidebar__version > span,
   .sidebar__version > small {
-    max-width: 72px;
+    max-width: 100%;
   }
 
   .sidebar .sidebar__user {
@@ -2023,7 +2023,8 @@ textarea:focus-visible,
     padding: 0 0 0 20px;
   }
 
-  .sidebar--collapsed .sidebar__brand .brand {
+  .sidebar--collapsed .sidebar__brand .brand,
+  .sidebar--collapsed .sidebar__version {
     gap: 0;
   }
 
@@ -2076,8 +2077,7 @@ textarea:focus-visible,
   }
 
   .sidebar--collapsed .sidebar__agent {
-    justify-content: flex-start;
-    padding-inline: 16px;
+    justify-content: center;
   }
 
   .sidebar--collapsed .sidebar__agent .status-badge {
@@ -2113,9 +2113,15 @@ textarea:focus-visible,
 
 .sidebar__agent {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  transition: padding var(--motion-duration-base) var(--motion-ease-standard);
+  gap: 4px;
+}
+
+.sidebar__agent .status-badge {
+  max-width: 100%;
+  white-space: normal;
 }
 
 .sidebar__agent small {
@@ -2127,6 +2133,7 @@ textarea:focus-visible,
   display: inline-flex;
   min-width: 0;
   min-height: 24px;
+  margin-inline-start: auto;
   align-items: center;
   gap: 5px;
   padding: 3px 6px;
@@ -2152,6 +2159,12 @@ textarea:focus-visible,
 .sidebar__version--update:focus-visible {
   color: #ffb86b;
   background: rgb(255 159 67 / 17%);
+}
+
+.sidebar__version--current span {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .sidebar__version span {

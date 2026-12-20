@@ -88,6 +88,12 @@ describe('responsive application shell comfort', () => {
     )
   })
 
+  it('lets long sidebar versions use the available width and wrap without clipping the RC suffix', () => {
+    expect(styles).not.toMatch(/\.sidebar__version > span[^{]*\{[^}]*max-width:\s*\d+px;/)
+    expect(styles).toMatch(/\.sidebar__agent\s*\{[^}]*flex-wrap:\s*wrap;/)
+    expect(styles).toMatch(/\.sidebar__version--current span\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/)
+  })
+
   it('opens sidebar update availability in the shared settings flow', () => {
     expect(appShellSource).toContain('void router.push(kpanelUpdateSettingsPath)')
     expect(appShellSource).toContain('v-if="panel.state.agent?.version"')
