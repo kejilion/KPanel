@@ -117,7 +117,11 @@ const isPreview=process.env.EXPECTED_VERSION.includes('-rc.');
 const report={mode,candidate:process.env.EXPECTED_SHA,startedAt:new Date().toISOString(),mocked:false,frontendVersion:process.env.EXPECTED_VERSION,targetDigest:digest,checks:[],errors:[],screenshots:[]};
 const check=(n,v)=>{assert(v,n);report.checks.push(n)};const unwrap=x=>x&&typeof x.data==='object'&&x.data!==null&&!Array.isArray(x.data)?x.data:x;
 (async()=>{const browser=await chromium.launch({headless:true,args:['--no-sandbox']});let diagnostics;try{
- const ctx=await browser.newContext({viewport:{width:1280,height:900}});diagnostics=createDiagnostics(ctx,base);report.diagnostics=diagnostics.data;await ctx.addInitScript(()=>localStorage.setItem('kejilion-panel-locale','zh-CN'));
+ const ctx=await browser.newContext({viewport:{width:1280,height:900}});diagnostics=createDiagnostics(ctx,base);report.diagnostics=diagnostics.data;
+ await ctx.addInitScript(panelOrigin => {
+  // The initial about:blank and sandboxed frames can have opaque origins without storage.
+  if (globalThis.origin === panelOrigin) localStorage.setItem('kejilion-panel-locale', 'zh-CN');
+ }, new URL(base).origin);
  const boot=await diagnostics.apiRequest('/auth/bootstrap','POST',()=>ctx.request.post(base+'/api/v1/auth/bootstrap',{headers:{Origin:base},data:{token:fs.readFileSync('/work/bootstrap.token','utf8').trim(),username:'rc127acceptance',password:'Accept!'+crypto.randomBytes(32).toString('hex')}}));check('real isolated bootstrap',boot.status()===201);
  const session=unwrap(await boot.json()),headers={Origin:base,'X-CSRF-Token':session.csrfToken};
  async function api(path,method='GET',data){const r=await diagnostics.apiRequest(path,method,()=>ctx.request.fetch(base+'/api/v1'+path,{method,headers,data,timeout:90000}));check('real API '+method+' '+path,r.ok());return unwrap(await r.json())}

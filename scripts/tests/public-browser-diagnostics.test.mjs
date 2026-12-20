@@ -209,13 +209,13 @@ test('diagnostics identify the recovery card produced by the real bootstrap fail
   assert.equal(marker.visible, 1);
 });
 
-async function navigationFailure({ captureFails = false, closeFails = false } = {}) {
+async function navigationFailure({ captureFails = false, closeFails = false, addInitScript = async () => {} } = {}) {
   const { context, pages, order } = fixture();
   if (captureFails) pages[0].evaluate = async () => { order.push('capture'); throw new Error('capture failed'); };
   let written;
   const secret = 'PRIVATE_BOOTSTRAP_TOKEN';
   const response = (status, body) => ({ status: () => status, ok: () => status < 400, json: async () => body });
-  context.addInitScript = async () => {};
+  context.addInitScript = addInitScript;
   context.request = {
     post: async () => response(201, { csrfToken: secret }),
     async fetch(url) {
@@ -259,6 +259,22 @@ async function navigationFailure({ captureFails = false, closeFails = false } = 
   assert.ok(written.checks.includes('real PTY execution output marker'));
   return written;
 }
+
+test('runner initializes the locale only on the panel origin and surfaces storage failures there', async () => {
+  let initialize;
+  await navigationFailure({ addInitScript(fn, arg) {
+    initialize = (origin, storage) => runInNewContext(`(${fn})(arg)`, { arg, origin, localStorage: storage });
+  } });
+  const writes = [];
+  const storage = { setItem: (...args) => writes.push(args) };
+  initialize('null');
+  initialize('http://127.0.0.1:8081', storage);
+  initialize('https://127.0.0.1:8080', storage);
+  assert.deepEqual(writes, []);
+  initialize(base, storage);
+  assert.deepEqual(writes, [['kejilion-panel-locale', 'zh-CN']]);
+  assert.throws(() => initialize(base, { setItem() { throw Error('storage denied'); } }), /storage denied/);
+});
 
 test('runner navigation failure captures before close and preserves the original failure exit', () => navigationFailure());
 
