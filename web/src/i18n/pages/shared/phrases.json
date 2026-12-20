@@ -1813,6 +1813,7 @@
   ["提交官方：在 GitHub 发起 PR，审核后所有用户可见", "Submit: open a GitHub PR; visible to everyone after review", "提交官方：在 GitHub 發起 PR，審核後所有使用者可見"],
   ["已在本机完成安装、更新、卸载验证", "Install, update and uninstall were verified on this server", "已在本機完成安裝、更新、解除安裝驗證"],
   ["编辑器分屏", "Editor split", "編輯器分割"],
+  ["终端布局", "Terminal layout", "終端佈局"],
   ["窗口较小，已显示当前窗格", "Small window: showing the current pane", "視窗較小，已顯示目前窗格"],
   ["恢复分屏", "Restore panes", "還原分割"],
   ["最大化窗格", "Maximize pane", "最大化窗格"],

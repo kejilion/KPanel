@@ -1,5 +1,4 @@
 [
-  ["终端布局", "Terminal layout", "終端佈局"],
   ["选择主机或新建终端", "Choose a host or create a terminal", "選擇主機或新增終端"],
   ["已有终端可从顶部标签切换到此窗格", "Select an open terminal tab to place it here", "可從頂部分頁將已開啟的終端切換到此窗格"],
   ["等待登录", "Awaiting sign-in", "等待登入"],

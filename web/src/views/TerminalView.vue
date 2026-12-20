@@ -7,7 +7,7 @@ import { clusterRemoteAccessChanged } from '@/lib/clusterSettings'
 import BatchTerminalPanel from '@/components/terminal/BatchTerminalPanel.vue'
 import HostTerminal from '@/components/terminal/HostTerminal.vue'
 import TerminalWorkspace from '@/components/terminal/TerminalWorkspace.vue'
-import TerminalLayoutSelector from '@/components/terminal/TerminalLayoutSelector.vue'
+import SplitLayoutMenu from '@/components/common/SplitLayoutMenu.vue'
 import TerminalQuickCommands from '@/components/terminal/TerminalQuickCommands.vue'
 import TerminalToolbar from '@/components/terminal/TerminalToolbar.vue'
 import OperatingSystemIcon from '@/components/overview/OperatingSystemIcon.vue'
@@ -790,7 +790,7 @@ onBeforeUnmount(() => {
               </button>
             </div>
           </nav>
-          <TerminalLayoutSelector :model-value="workspaceRef?.layout || 'single'" :compact="workspaceRef?.compact"
+          <SplitLayoutMenu :model-value="workspaceRef?.layout || 'single'" :compact="workspaceRef?.compact"
             @update:model-value="workspaceRef?.setLayout($event)" />
           <TerminalToolbar
             :fullscreen="workspaceFullscreen"

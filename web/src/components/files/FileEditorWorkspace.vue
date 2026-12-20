@@ -24,7 +24,7 @@ import {
   X,
 } from '@lucide/vue'
 import CodeEditor from './CodeEditor.vue'
-import FileEditorLayoutMenu from './FileEditorLayoutMenu.vue'
+import SplitLayoutMenu from '@/components/common/SplitLayoutMenu.vue'
 import FileEditorPanes from './FileEditorPanes.vue'
 import FileEntryIcon from './FileEntryIcon.vue'
 import { fileAPIForHost } from '@/lib/fileHostContext'
@@ -633,10 +633,11 @@ defineExpose({ openFile })
           </button>
         </div>
       </div>
-      <FileEditorLayoutMenu
+      <SplitLayoutMenu
         v-if="splitAvailable"
+        editor
         :model-value="panes?.layout ?? 'single'"
-        :cramped="panes?.cramped"
+        :compact="panes?.cramped"
         @update:model-value="panes?.setLayout($event)"
       />
       <button
