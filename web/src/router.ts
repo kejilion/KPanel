@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory, START_LOCATION } from 'vue-router'
-import { warmPanel } from '@/lib/navigationWarmup'
+import { warmPanel, warmRestoredDesktop } from '@/lib/navigationWarmup'
 import {
   beginRouteNavigation,
   failRouteNavigation,
@@ -110,8 +110,10 @@ router.beforeEach(async (to, from) => {
 
   if (session.state.authenticated && (!to.meta.public || to.meta.guestOnly)) {
     const restored = session.restorePreferences()
-    if (from === START_LOCATION && !to.meta.public) warmPanel(to.path)
+    const initialPanel = from === START_LOCATION && !to.meta.public
+    if (initialPanel) warmPanel(to.path)
     if (!(await restored)) return { name: 'login', query: { redirect: to.fullPath } }
+    if (initialPanel) warmRestoredDesktop()
   }
 
   if (to.meta.guestOnly && session.state.authenticated) {

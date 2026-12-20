@@ -34,7 +34,7 @@ import { usePanelState } from '@/stores/panel'
 import { useTheme } from '@/stores/theme'
 import { useToast } from '@/stores/toast'
 import { useDesktopMode } from '@/stores/desktopMode'
-import { loadDesktopStyles } from '@/lib/desktopStyles'
+import { loadDesktopView } from '@/lib/navigationWarmup'
 import { api } from '@/lib/api'
 import {
   allowRouteWarmup,
@@ -100,10 +100,7 @@ const DesktopLoadingView = defineComponent({
   },
 })
 const DesktopView = defineAsyncComponent({
-  async loader() {
-    const [view] = await Promise.all([import('@/components/desktop/DesktopView.vue'), loadDesktopStyles()])
-    return view
-  },
+  loader: loadDesktopView,
   loadingComponent: DesktopLoadingView,
   delay: 0,
   onError(_error, retry, fail, attempts) {

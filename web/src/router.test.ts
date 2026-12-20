@@ -2,11 +2,12 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const warm = vi.fn()
+const warmRestoredDesktop = vi.fn()
 const restore = vi.fn<() => Promise<boolean>>()
 const state = { checked: true, authenticated: true, setupRequired: false }
 const component = { render: () => null }
 const shell = vi.fn(async () => ({ default: component }))
-vi.mock('@/lib/navigationWarmup', () => ({ warmPanel: warm }))
+vi.mock('@/lib/navigationWarmup', () => ({ warmPanel: warm, warmRestoredDesktop }))
 vi.mock('@/lib/navigation', async (original) => ({
   ...await original<typeof import('@/lib/navigation')>(),
   loadPanelShell: shell,
@@ -32,11 +33,13 @@ it('only warms the first authenticated path and waits for preferences before ent
   await vi.waitFor(() => expect(warm).toHaveBeenCalledWith('/settings'))
   expect(restore).toHaveBeenCalledBefore(warm)
   expect(shell).not.toHaveBeenCalled()
+  expect(warmRestoredDesktop).not.toHaveBeenCalled()
   ready(true)
   await start
   expect(router.currentRoute.value.path).toBe('/settings')
   await router.push('/apps')
   expect(warm).toHaveBeenCalledTimes(1)
+  expect(warmRestoredDesktop).toHaveBeenCalledTimes(1)
 })
 
 it('still redirects if the session changes during preferences sync', async () => {
@@ -46,6 +49,7 @@ it('still redirects if the session changes during preferences sync', async () =>
     return false
   })
   await router.push('/apps?tab=installed')
+  expect(warmRestoredDesktop).not.toHaveBeenCalled()
   expect(router.currentRoute.value.name).toBe('login')
   expect(router.currentRoute.value.query.redirect).toBe('/apps?tab=installed')
   expect(shell).not.toHaveBeenCalled()
@@ -61,6 +65,7 @@ it.each([
   await router.push(path)
   expect(router.currentRoute.value.name).toBe(name)
   expect(warm).not.toHaveBeenCalled()
+  expect(warmRestoredDesktop).not.toHaveBeenCalled()
   expect(shell).not.toHaveBeenCalled()
   expect(restore).not.toHaveBeenCalled()
 })
