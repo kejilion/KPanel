@@ -10,7 +10,7 @@ import { ApiError, api } from '@/lib/api'
 import { getPasskey, passkeyError, passkeysSupported } from '@/lib/passkeys'
 import { useI18n } from '@/i18n'
 import { localizeError } from '@/i18n/errors'
-import { allowRouteWarmup, loadPanelShell, prefetchClassicRoute } from '@/lib/navigation'
+import { warmPanel } from '@/lib/navigationWarmup'
 import { useSession } from '@/stores/session'
 
 const route = useRoute()
@@ -62,9 +62,7 @@ const canSubmit = computed(() =>
 
 // Only static modules. Authentication and navigation stay on the submit path.
 function preparePanel(): void {
-  if (!allowRouteWarmup()) return
-  void loadPanelShell().catch(() => undefined)
-  void prefetchClassicRoute(destinationPath.value)
+  warmPanel(destinationPath.value)
 }
 
 async function submit(): Promise<void> {
