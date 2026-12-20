@@ -2,46 +2,49 @@ import type { Component } from 'vue'
 import { reactive } from 'vue'
 import type { MessageKey } from '@/i18n/messages/zh-CN'
 import { createLazyModuleLoader } from './lazyModuleLoader'
+import { launcherFor } from './desktopApps'
 
 interface RouteViewModule {
   default: Component
 }
 
-function page(titleKey: MessageKey, load: () => Promise<RouteViewModule>) {
-  return Object.assign(load, { titleKey })
-}
-
 // Only these entries become authenticated shell routes. Public routes keep explicit guards.
 const panelViews = {
-  '/browser': page('route.browser', () => import('@/views/WebBrowserView.vue')),
-  '/virtual-machines': page('route.virtualMachines', () => import('@/views/VirtualMachinesView.vue')),
-  '/overview': page('route.overview', () => import('@/views/OverviewView.vue')),
-  '/system': page('route.systemCenter', () => import('@/views/SystemCenterView.vue')),
-  '/monitoring': page('route.monitoring', () => import('@/views/MonitoringView.vue')),
-  '/processes': page('route.processes', () => import('@/views/ProcessManagerView.vue')),
-  '/cluster': page('route.cluster', () => import('@/views/ClusterView.vue')),
-  '/sites/monitor': page('route.siteMonitoring', () => import('@/views/SiteMonitoringView.vue')),
-  '/sites': page('route.sites', () => import('@/views/SitesView.vue')),
-  '/sites/environment': page('route.environment', () => import('@/views/EnvironmentView.vue')),
-  '/apps': page('route.apps', () => import('@/views/AppsView.vue')),
-  '/files': page('route.files', () => import('@/views/FilesView.vue')),
-  '/music': page('route.music', () => import('@/views/MusicView.vue')),
-  '/cinema': page('route.cinema', () => import('@/views/CinemaView.vue')),
-  '/gallery': page('route.gallery', () => import('@/views/GalleryView.vue')),
-  '/offers': page('route.offers', () => import('@/views/OffersView.vue')),
-  '/terminal': page('route.terminal', () => import('@/views/TerminalView.vue')),
-  '/diagnostics': page('route.diagnostics', () => import('@/views/DiagnosticsView.vue')),
-  '/docker': page('route.docker', () => import('@/views/DockerView.vue')),
-  '/activity': page('route.activity', () => import('@/views/ActivityView.vue')),
-  '/settings': page('route.settings', () => import('@/views/SettingsView.vue')),
-  '/guides': page('route.guides', () => import('@/views/SettingsGuidesView.vue')),
+  '/browser': () => import('@/views/WebBrowserView.vue'),
+  '/virtual-machines': () => import('@/views/VirtualMachinesView.vue'),
+  '/overview': () => import('@/views/OverviewView.vue'),
+  '/system': () => import('@/views/SystemCenterView.vue'),
+  '/monitoring': () => import('@/views/MonitoringView.vue'),
+  '/processes': () => import('@/views/ProcessManagerView.vue'),
+  '/cluster': () => import('@/views/ClusterView.vue'),
+  '/sites/monitor': () => import('@/views/SiteMonitoringView.vue'),
+  '/sites': () => import('@/views/SitesView.vue'),
+  '/sites/environment': () => import('@/views/EnvironmentView.vue'),
+  '/apps': () => import('@/views/AppsView.vue'),
+  '/files': () => import('@/views/FilesView.vue'),
+  '/music': () => import('@/views/MusicView.vue'),
+  '/cinema': () => import('@/views/CinemaView.vue'),
+  '/gallery': () => import('@/views/GalleryView.vue'),
+  '/offers': () => import('@/views/OffersView.vue'),
+  '/terminal': () => import('@/views/TerminalView.vue'),
+  '/diagnostics': () => import('@/views/DiagnosticsView.vue'),
+  '/docker': () => import('@/views/DockerView.vue'),
+  '/activity': () => import('@/views/ActivityView.vue'),
+  '/settings': () => import('@/views/SettingsView.vue'),
+  '/guides': () => import('@/views/SettingsGuidesView.vue'),
+}
+
+function panelTitle(path: keyof typeof panelViews): MessageKey {
+  if (path === '/sites/monitor') return 'route.siteMonitoring'
+  if (path === '/sites/environment') return 'route.environment'
+  return launcherFor(path).labelKey
 }
 
 const panelPaths = Object.keys(panelViews) as (keyof typeof panelViews)[]
 export const panelPages = panelPaths.map((path) => ({
   path,
   name: path.slice(1).replaceAll('/', '-'),
-  titleKey: panelViews[path].titleKey,
+  titleKey: panelTitle(path),
 }))
 
 const routeViewLoaders = {

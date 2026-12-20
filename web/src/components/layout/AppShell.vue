@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import type { Component } from 'vue'
 import {
   computed,
   defineAsyncComponent,
@@ -13,27 +12,16 @@ import {
 } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  Boxes,
-  Bot,
-  HeartPulse,
-  ClipboardList,
   CircleArrowUp,
-  Container,
-  Folder,
-  LayoutDashboard,
   LogOut,
   LoaderCircle,
   Megaphone,
   Menu,
   Monitor,
   Moon,
-  Network,
   PanelLeftClose,
   PanelLeftOpen,
-  Settings,
-  Store,
   Sun,
-  SquareTerminal,
   X,
 } from '@lucide/vue'
 import AgentBanner from '@/components/layout/AgentBanner.vue'
@@ -66,33 +54,12 @@ import {
   pageInventoryKey,
 } from '@/lib/kpanelUpdate'
 import { useI18n } from '@/i18n'
-import type { MessageKey } from '@/i18n/messages/zh-CN'
+import { classicNavigation as navigation } from '@/lib/desktopApps'
 import {
   desktopBrowserHistoryKey,
   desktopCloseGuardCoordinator,
 } from '@/lib/desktopRouteKeys'
 import { createDesktopBrowserHistory } from '@/lib/desktopBrowserHistory'
-
-interface NavigationItem {
-  labelKey: MessageKey
-  to: string
-  icon: Component
-}
-
-const navigation: NavigationItem[] = [
-  { labelKey: 'route.overview', to: '/overview', icon: LayoutDashboard },
-  { labelKey: 'route.ai', to: '/ai', icon: Bot },
-  { labelKey: 'route.sites', to: '/sites', icon: Boxes },
-  { labelKey: 'route.apps', to: '/apps', icon: Store },
-  { labelKey: 'route.docker', to: '/docker', icon: Container },
-  { labelKey: 'route.virtualMachines', to: '/virtual-machines', icon: Monitor },
-  { labelKey: 'route.files', to: '/files', icon: Folder },
-  { labelKey: 'route.terminal', to: '/terminal', icon: SquareTerminal },
-  { labelKey: 'route.diagnostics', to: '/diagnostics', icon: HeartPulse },
-  { labelKey: 'route.cluster', to: '/cluster', icon: Network },
-  { labelKey: 'route.activity', to: '/activity', icon: ClipboardList },
-  { labelKey: 'route.settings', to: '/settings', icon: Settings },
-]
 
 const route = useRoute()
 const router = useRouter()

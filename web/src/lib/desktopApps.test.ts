@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_WINDOW_GRADIENT, desktopApps, findDesktopApp, removableDesktopAppKeys } from './desktopApps'
+import { classicNavigation, DEFAULT_WINDOW_GRADIENT, desktopApps, findDesktopApp, removableDesktopAppKeys } from './desktopApps'
 
 function webpDimensions(image: Buffer): { width: number; height: number } {
   expect(image.toString('ascii', 0, 4)).toBe('RIFF')
@@ -63,6 +63,18 @@ describe('desktop app catalogue', () => {
       ]),
     )
     expect(desktopApps).toHaveLength(21)
+  })
+
+  it('preserves the independent sidebar order and uses each launcher’s label and icon', () => {
+    expect(classicNavigation.map(item => item.to)).toEqual([
+      '/overview', '/ai', '/sites', '/apps', '/docker', '/virtual-machines',
+      '/files', '/terminal', '/diagnostics', '/cluster', '/activity', '/settings',
+    ])
+    for (const { to, icon, labelKey } of classicNavigation) {
+      const launcher = findDesktopApp(to)
+      expect(launcher?.icon).toBe(icon)
+      expect(launcher?.labelKey).toBe(labelKey)
+    }
   })
 
   it('lets every fixed system entry be hidden from the desktop', () => {
