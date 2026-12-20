@@ -4,6 +4,7 @@ import {
   defineAsyncComponent,
   defineComponent,
   h,
+  type ObjectDirective,
   onBeforeUnmount,
   onMounted,
   provide,
@@ -142,6 +143,11 @@ const desktopEntrySeen = ref(readDesktopEntrySeen())
 const menuOpen = ref(false)
 const signingOut = ref(false)
 const sidebarCollapsed = ref(readSidebarCollapsed())
+let sidebarOffset = 0
+const vSidebarScroll: ObjectDirective<HTMLElement> = {
+  beforeUnmount(nav) { sidebarOffset = nav.scrollTop },
+  mounted(nav) { if (sidebarOffset) nav.scrollTop = sidebarOffset },
+}
 const kpanelUpdateAvailable = ref(false)
 const checkingKPanelUpdate = ref(false)
 const kpanelUpdateDescription = computed(() => kpanelUpdateAvailable.value
@@ -321,7 +327,7 @@ watch(
         </button>
       </div>
 
-      <nav class="sidebar__nav" :aria-label="i18n.t('nav.main')">
+      <nav v-sidebar-scroll class="sidebar__nav" :aria-label="i18n.t('nav.main')">
         <RouterLink
           v-for="item in navigation"
           :key="item.to"
