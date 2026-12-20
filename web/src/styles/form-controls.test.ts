@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 const styles = readFileSync(new URL('./main.css', import.meta.url), 'utf8')
 const desktopStyles = readFileSync(new URL('./desktop.css', import.meta.url), 'utf8')
+  + readFileSync(new URL('./desktopForms.css', import.meta.url), 'utf8')
 const appsSource = readFileSync(new URL('../views/AppsView.vue', import.meta.url), 'utf8')
 const clusterSource = readFileSync(new URL('../views/ClusterView.vue', import.meta.url), 'utf8')
 const dockerSource = readFileSync(new URL('../views/DockerView.vue', import.meta.url), 'utf8')

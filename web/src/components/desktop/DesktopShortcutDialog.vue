@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import '@/styles/desktopForms.css'
 import { isDesktopCommandShortcut } from '@/lib/desktopCommandShortcuts'
 import { api } from '@/lib/api'
 import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'

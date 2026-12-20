@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import '@/styles/desktopForms.css'
 import { Check } from '@lucide/vue'
 import { useI18n } from '@/i18n'
 import { desktopWallpaperImage } from '@/lib/desktopWallpapers'

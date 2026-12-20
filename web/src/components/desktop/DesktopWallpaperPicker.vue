@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import '@/styles/desktopForms.css'
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { Check, Download, ImagePlus, LoaderCircle, Orbit, Trash2 } from '@lucide/vue'
 import CustomWallpaperDialog from '@/components/desktop/CustomWallpaperDialog.vue'

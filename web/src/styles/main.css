@@ -1,7 +1,4 @@
-@import './desktop.css';
 @import './themes.css';
-@import './desktopXp.css';
-@import './desktopWin98.css';
 
 :root {
   font-family:

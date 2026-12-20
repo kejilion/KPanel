@@ -12,7 +12,8 @@ body {
 html.desktop-boot,
 html:has(.desktop) { overflow: hidden; scrollbar-gutter: auto; }
 html.desktop-boot body { margin: 0; background: transparent; }
-html.desktop-boot #desktop-boot {
+html.desktop-boot #desktop-boot,
+[data-desktop-loading] {
   display: block;
   position: fixed;
   inset: 0;

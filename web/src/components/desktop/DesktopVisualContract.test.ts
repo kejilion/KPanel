@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest'
 
 const xpStyles = readFileSync(new URL('../../styles/desktopXp.css', import.meta.url), 'utf8')
 const win98Styles = readFileSync(new URL('../../styles/desktopWin98.css', import.meta.url), 'utf8')
+const formStyles = readFileSync(new URL('../../styles/desktopForms.css', import.meta.url), 'utf8')
 const styles = readFileSync(new URL('../../styles/desktop.css', import.meta.url), 'utf8')
   + readFileSync(new URL('../../styles/desktopWallpaper.css', import.meta.url), 'utf8')
+  + formStyles
   + xpStyles
   + win98Styles
 const mainStyles = readFileSync(new URL('../../styles/main.css', import.meta.url), 'utf8')
@@ -46,8 +48,18 @@ function gradientColors(selector: string): string[] {
 }
 
 describe('desktop visual and interaction contract', () => {
+  it('loads desktop chrome with the workspace and keeps the wallpaper picker available to classic Settings', () => {
+    expect(mainStyles).not.toMatch(/@import ['"].\/desktop(?:Xp|Win98)?\.css/)
+    expect(desktopViewSource).toContain("import '@/styles/desktop.css'")
+    const picker = readFileSync(new URL('./DesktopWallpaperPicker.vue', import.meta.url), 'utf8')
+    expect(picker).toContain("import '@/styles/desktopForms.css'")
+    expect(formStyles).toContain('.desktop-wallpaper-picker {')
+    expect(formStyles).toContain('.custom-wallpaper-dialog {')
+    expect(formStyles).toContain('.desktop-shortcut-form__control {')
+  })
+
   it('anchors desktop shell style selection marks to their option cards', () => {
-    expect(cssRule(xpStyles, '.desktop-shell-style-options > button')).toContain('position: relative;')
+    expect(cssRule(formStyles, '.desktop-shell-style-options > button')).toContain('position: relative;')
   })
 
   it('keeps the XP shell opt-in and scoped to desktop mode', () => {
@@ -60,7 +72,7 @@ describe('desktop visual and interaction contract', () => {
     expect(xpStyles).not.toContain(".desktop-wallpaper-surface[data-wallpaper='classic']")
     expect(desktopViewSource).toContain('<svg class="desktop__xp-start-mark" viewBox="0 0 24 24"')
     expect(xpStyles).toContain('@media (prefers-contrast: more), (prefers-reduced-transparency: reduce)')
-    expect(mainStyles).toContain("@import './desktopXp.css';")
+    expect(desktopViewSource).toContain("import '@/styles/desktopXp.css'")
   })
 
   it('keeps Win98 opt-in and applies classic raised controls to desktop chrome', () => {
@@ -70,11 +82,11 @@ describe('desktop visual and interaction contract', () => {
     expect(win98Styles).toContain('--win98-border-raised-outer:')
     expect(win98Styles).toContain('box-shadow: var(--win98-border-raised-outer), var(--win98-border-raised-inner);')
     expect(win98Styles).toContain(".desktop[data-shell-style='win98'] :is(.desktop-clock__header, .desktop-monitor__header, .desktop-service-status__header)")
-    expect(win98Styles).toContain(".desktop-shell-style-options__preview--win98")
+    expect(formStyles).toContain(".desktop-shell-style-options__preview--win98")
     expect(wallpaperRegistry).toContain("id: 'win98'")
     expect(wallpaperRegistry).toContain("src: '/wallpapers/kpanel-desktop-win98.svg'")
     expect(desktopViewSource).toContain(":win98=\"desktopShellStyle.preference.value === 'win98'\"")
-    expect(mainStyles).toContain("@import './desktopWin98.css';")
+    expect(desktopViewSource).toContain("import '@/styles/desktopWin98.css'")
   })
 
   it('gives XP taskbar and widgets Luna relief without flattening widget focus', () => {
