@@ -24,7 +24,7 @@
     "architectureClosureSummary": "Independent read-only qualification of ce5abcc323a5e767ecddf2849182875ee21e561f re-observed all six actual/original production closures and 1079 first-party Go files against Git blobs, reproducing the previous source and closure identities as a control. Only Linux existing-package GoFiles change; the other four targets, 110 production modules, selected graph, vendored source and build-target hashes remain unchanged. Rebind derived source and closure identities only; all findings, dispositions, observation and expiry remain unchanged. This qualification is not scanner, release or deployment approval.",
     "state": "reviewed",
     "reviewerRole": "Release owner in a separate session from the product author. Same-provider Codex review because Claude CLI was unauthenticated and no other reviewer provider was available.",
-    "evidenceSha256": "a6140c919b78b5c6703338fba01aa52996492fb46c20b7be0b7db30d65f2192b",
+    "evidenceSha256": "a25d8f0ba41cb8e987661e7080a8813b136eb9dd26487264e6d94fd385f53be1",
     "upstreamUpgradeSummary": "The upstream torrent content checksum and fixed version replace the local backport. Independent qualification recomputed all six Go 1.27.3 production closures, the selected graph and first-party source identity; 113 production, 473 selected and 147 standalone modules were observed. The existing 37 findings, dispositions and observation window remain; only the two upstream development Dockerfile finding versions changed. Raw local scan reports were inspected but not independently rerun. Exact-candidate CI, canonical scanners, L3 and image verification remain required.",
     "securityClosurePreviousEvidenceSha256": "99a423c33dc50216767a66bc678f95d3b142af7b7aa5a817648b538c1cc5aa79",
     "securityClosureObservationSha256": "facb75be50ad173b5dffa7e3e763369e726bebe0c997db72709ef7ca04ca0dd7",
@@ -210,15 +210,15 @@
     "scanObservation": {
       "observedAt": "2026-12-20",
       "expiresAt": "2027-01-03",
-      "workflowRunId": "50559230926",
-      "sourceWorkflowRunId": "50557383937",
-      "candidateSha": "5ae2c53eac0cd641ac1b1a20e1a5ef0f6d0f8588",
+      "workflowRunId": "50594324692",
+      "sourceWorkflowRunId": "50592830046",
+      "candidateSha": "a279bec15d1ae5b5a680847f7c2b48128a5fa8d5",
       "receiptVersion": 2,
-      "checkRunId": "156005724586",
+      "checkRunId": "156114861204",
       "workflowFileSha256": "22cfb31c7a991d0d484ecfb6f9d2ff7b3370be37f663f6efa67f3f09dbce4ff7",
-      "scanAnnotationsSha256": "3800a9f6d251bc7218b738e85f3b213dd85c2eaf702ba92c7ba781c455710c43",
-      "receiptSha256": "a4187e00a91bb23439f64a3d26a5ceb5bf9888e7250ff28ddfb9a9e1aca45651",
-      "bindingSha256": "e04dfd4a7318554e5759ae11a0b4521e5104114450d3b7a4cb664de7b5d0072c"
+      "scanAnnotationsSha256": "842b88cefac8407d7df8664fc02264a28b1e1472bedb5f6ea390a47a7f5ab966",
+      "receiptSha256": "f351f88c174671bb8ab8270bb7da43fbc66b7c5d003683e90394bae1d70efab8",
+      "bindingSha256": "253da6e14e85af1a32f2d44f6ebc9d3d4199a3062c671cced36638c1e9ea87b8"
     }
   },
   "findings": [
