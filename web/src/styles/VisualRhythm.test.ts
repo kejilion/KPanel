@@ -29,6 +29,18 @@ const componentStyleBlocks = collectVueStyleBlocks(componentStyleRoot)
 const componentDeclarations = collectVueStyleDeclarations(componentStyleRoot)
 const baselineKeys = new Set(VISUAL_CONTRACT_BASELINE.map((entry) => baselineKey(entry)))
 
+it('keeps the update label intact and reserves separate space for notifications and controls', () => {
+  const updatePanel = '.modal-panel:has(.kpanel-update-dialog)'
+  const footer = updatePanel + ' .modal-panel__footer'
+  const rule = (selector: string) => main.match(new RegExp(escapeRegExp(selector) + '\\s*\\{([^}]*)\\}'))?.[1]
+  expect(rule(footer)).toContain('flex-wrap: wrap')
+  expect(rule(footer + ' .button')).toContain('flex-basis: auto')
+  expect(rule(footer + ' .button')).toContain('overflow-wrap: anywhere')
+  expect(rule('body.has-modal:has(.kpanel-update-dialog) .toast-region:has(.toast)')).toContain('max-height: var(--modal-toast-height)')
+  expect(rule('.modal-backdrop:has(.kpanel-update-dialog)')).toContain('padding-top: var(--modal-toast-space)')
+  expect(rule(updatePanel)).toContain('max-height: min(100%, 860px)')
+})
+
 it('keeps the persistent music controls above the desktop but below modal dialogs', () => {
   const mini = readFileSync(new URL('../components/music/MusicMiniPlayer.vue', import.meta.url), 'utf8')
   const layer = (source: string, selector: RegExp) => Number(source.match(selector)?.[1])

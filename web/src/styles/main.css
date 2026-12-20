@@ -7407,12 +7407,41 @@ body.terminal-fullscreen-open .modal-panel {
   }
 }
 
-/* Phone dialogs and transient feedback share the viewport without covering controls. */
-@media (max-width: 680px) {
-  body.has-modal:has(.toast-region .toast) {
-    --modal-toast-height: min(20dvh, 112px);
-    --modal-toast-top: max(18px, env(safe-area-inset-top));
+/* Keep the update controls clear even when a channel change just raised a toast. */
+.modal-panel:has(.kpanel-update-dialog) .modal-panel__footer {
+  flex-wrap: wrap;
+}
+
+.modal-panel:has(.kpanel-update-dialog) .modal-panel__footer .button {
+  flex-basis: auto;
+  overflow-wrap: anywhere;
+}
+
+body.has-modal:has(.toast-region .toast) {
+  --modal-toast-height: min(20dvh, 112px);
+  --modal-toast-top: max(18px, env(safe-area-inset-top));
+  --modal-toast-space: calc(var(--modal-toast-top) + var(--modal-toast-height) + 12px);
+}
+
+@media (width > 680px) {
+  body.has-modal:has(.kpanel-update-dialog) .toast-region:has(.toast) {
+    top: var(--modal-toast-top);
+    max-height: var(--modal-toast-height);
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
+
+  body.has-modal:has(.toast-region .toast) .modal-backdrop:has(.kpanel-update-dialog) {
+    padding-top: var(--modal-toast-space);
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  body.has-modal:has(.toast-region .toast) .modal-panel:has(.kpanel-update-dialog) {
+    max-height: min(100%, 860px);
+  }
+}
+
+@media (max-width: 680px) {
 
   body.has-modal .toast-region:has(.toast) {
     top: var(--modal-toast-top);
@@ -7423,11 +7452,11 @@ body.terminal-fullscreen-open .modal-panel {
 
   body.has-modal:has(.toast-region .toast) .modal-backdrop {
     align-items: end;
-    padding: calc(var(--modal-toast-top) + var(--modal-toast-height) + 12px) 0 0;
+    padding: var(--modal-toast-space) 0 0;
   }
 
   body.has-modal:has(.toast-region .toast) .modal-panel {
-    max-height: calc(100dvh - var(--modal-toast-top) - var(--modal-toast-height) - 12px);
+    max-height: calc(100dvh - var(--modal-toast-space));
   }
 }
 
