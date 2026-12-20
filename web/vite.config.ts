@@ -66,9 +66,16 @@ export default defineConfig({
           groups: [
             // Keep static startup dependencies together without pulling in lazy pages.
             { name: 'boot', tags: ['$initial'], priority: 3 },
-            { name: 'icons', test: /[\\/]@lucide[\\/]vue[\\/]/, minShareCount: 2, priority: 2 },
-            // Login and public shares use these controls without the authenticated shell.
-            { name: 'common', test: /[\\/]components[\\/](common[\\/](LogoMark|LanguageSelector)|feedback[\\/]StatusBadge)\.vue$/, priority: 1 },
+            // Login, public shares and the panel use the same controls and shared icons.
+            {
+              name: 'common',
+              test: /[\\/](?:@lucide[\\/]vue[\\/]|components[\\/](?:common[\\/](?:LogoMark|LanguageSelector)|feedback[\\/]StatusBadge)\.vue$)/,
+              minShareCount: 2,
+              priority: 2,
+            },
+            // Pair each host badge with its lookup. Individual SVG flags stay lazy.
+            { name: 'os-mark', test: /[\\/]OperatingSystemIcon\.vue$/ },
+            { name: 'country-flag', test: /[\\/]CountryFlagIcon\.vue$/ },
             { name: 'shell', test: /[\\/]AppShell\.vue$/ },
             // Keep shared icon and desktop dependencies outside these dialogs,
             // so unrelated views can still load them on their own.
