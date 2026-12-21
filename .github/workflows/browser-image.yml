@@ -81,6 +81,10 @@ jobs:
   l3:
     if: github.event_name == 'workflow_dispatch'
     needs: qualify
+    permissions:
+      contents: read
+      actions: read
+      checks: read
     uses: ./.github/workflows/release-l3.yml
     with:
       candidate: ${{ needs.qualify.outputs.candidate }}

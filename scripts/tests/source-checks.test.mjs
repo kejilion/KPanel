@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -189,6 +189,10 @@ test('only read jobs provide receipt credentials and publishing requires the exa
   assert.doesNotMatch(publish, /KPANEL_SCAN_READ_TOKEN|security-scan\.sh source|checks: read|actions: read/);
   const ci = workflow('ci');
   assert.match(ci, /KPANEL_SCAN_READ_TOKEN: .*github\.event_name == 'push'.*github\.event_name == 'workflow_dispatch'.*steps\.scan_mode\.outputs\.mode == 'strict'/);
+  // The separate main-CI credential cannot be a side channel for PR or observation jobs.
+  const guard = ci.match(/GOVERNANCE_CI_TOKEN: \$\{\{ (.+) \}\}/g);
+  assert.deepEqual(guard, ["GOVERNANCE_CI_TOKEN: ${{ github.repository_id == '1313704396' && steps.scan_mode.outputs.mode == 'strict' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.main-check)) && github.token || '' }}"]);
+  assert.match(ci, /unset GOVERNANCE_CI_TOKEN[\s\S]+git log[\s\S]+GOVERNANCE_CI_TOKEN="\$main_token" make verify-change/);
   const l3 = workflow('release-l3');
   assert.doesNotMatch(l3, /GOVERNANCE_CI_TOKEN/);
   assert.ok(l3.indexOf('unset KPANEL_SCAN_READ_TOKEN') > 0 && l3.indexOf('unset KPANEL_SCAN_READ_TOKEN') < l3.indexOf('node scripts/run-release-l3.mjs'));
@@ -199,6 +203,15 @@ test('only read jobs provide receipt credentials and publishing requires the exa
     assert.equal(job.match(/KPANEL_SCAN_READ_TOKEN:/g).length, 1);
   }
   assert.equal(workflow('preview-release').match(/checks: read/g).length, 2);
+  const inputs = workflow('preview-release').split('\n  inputs:\n')[1].split('\n  candidate-ci:')[0];
+  assert.match(inputs, /permissions:\s+contents: read\s+actions: read\s+runs-on:/);
+  const callers = readdirSync(join(repo, '.github/workflows')).filter(name => /\.ya?ml$/.test(name))
+    .filter(name => readFileSync(join(repo, '.github/workflows', name), 'utf8').includes('uses: ./.github/workflows/release-l3.yml')).sort();
+  assert.deepEqual(callers, ['browser-image.yml', 'preview-release.yml', 'release.yml']);
+  for (const name of ['release', 'preview-release']) assert.match(workflow(name), /\npermissions:\n  contents: (read|write)\n  actions: read\n  checks: read\n/);
+  const browser = workflow('browser-image');
+  assert.match(browser, /\n  l3:\n    if: github\.event_name == 'workflow_dispatch'\s+needs: qualify\s+permissions:\s+contents: read\s+actions: read\s+checks: read\s+uses: \.\/\.github\/workflows\/release-l3\.yml/);
+  assert.equal(browser.match(/checks: read/g).length, 1);
   assert.doesNotMatch(workflow('scan-observation'), /KPANEL_SCAN_READ_TOKEN/);
 });
 
