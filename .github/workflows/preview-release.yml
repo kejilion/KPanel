@@ -12,6 +12,7 @@ on:
 permissions:
   contents: read
   actions: read
+  checks: read
 
 concurrency:
   group: kpanel-release-publication
@@ -79,6 +80,7 @@ jobs:
     permissions:
       contents: write
       actions: read
+      checks: read
     uses: ./.github/workflows/release.yml
     with:
       candidate: ${{ needs.inputs.outputs.candidate }}

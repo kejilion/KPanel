@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Keep credentials out of tracing, child environments, arguments and reports.
+set +ax
+unset scan_token
+scan_token="${KPANEL_SCAN_READ_TOKEN:-}"
+unset KPANEL_SCAN_READ_TOKEN
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 target_root="${KPANEL_SCAN_TARGET_ROOT:-$repo_root}"
 [[ -d "$target_root" ]] || { echo 'KPANEL_SCAN_TARGET_ROOT must be an existing directory.' >&2; exit 2; }
 target_root="$(cd "$target_root" && pwd -P)"
@@ -14,6 +20,10 @@ cache_dir="${TRIVY_CACHE_DIR:-${TMPDIR:-/tmp}/kpanel-trivy-cache}"
   echo 'KPANEL_SCAN_OBSERVATION_MODE must be strict or observe.' >&2
   exit 2
 }
+if [[ -n "$scan_token" && ( "$mode" != source || "$scan_observation_mode" != strict || "$target_root" != "$repo_root" ) ]]; then
+  echo 'GitHub scan credentials require a strict source scan of this checkout.' >&2
+  exit 2
+fi
 
 command -v docker >/dev/null 2>&1 || {
   echo "Docker is required for the pinned Trivy security scan." >&2
@@ -82,7 +92,12 @@ case "$mode" in
     [[ -d "$baseline_root" ]] || mkdir -m 700 -- "$baseline_root"
     baseline_dir="$(mktemp -d "$baseline_root/torrent-baseline.XXXXXXXX")"
     trap 'rm -rf -- "$baseline_dir"' EXIT
-    node "$repo_root/scripts/torrent-backport-baseline.mjs" scan-inventories "$baseline_dir" "$scan_observation_mode" "$target_root"
+    if [[ -n "$scan_token" ]]; then
+      printf '%s' "$scan_token" | node "$repo_root/scripts/torrent-backport-baseline.mjs" scan-inventories "$baseline_dir" "$scan_observation_mode" "$target_root" --github-read-stdin
+      unset scan_token
+    else
+      node "$repo_root/scripts/torrent-backport-baseline.mjs" scan-inventories "$baseline_dir" "$scan_observation_mode" "$target_root"
+    fi
     for scope in production selected standalone; do
       scanners=vuln
       [[ "$scope" != standalone ]] || scanners=vuln,misconfig

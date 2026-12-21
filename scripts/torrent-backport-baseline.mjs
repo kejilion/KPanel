@@ -248,13 +248,37 @@ export function assertScanCheckoutClean(repo) {
   }
 }
 
-async function githubJson(url) {
-  const target = new URL(url);
-  if (target.protocol !== 'https:' || target.hostname !== 'api.github.com') throw new Error('Unexpected GitHub API origin');
-  const response = await fetch(target, { headers: { accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'KPanel-scan-observation' }, redirect: 'error', signal: AbortSignal.timeout(15_000) });
-  const body = await response.text();
-  if (!response.ok || body.length > 4 * 1024 * 1024) throw new Error(`GitHub scan evidence request failed (${response.status})`);
-  return JSON.parse(body);
+// Match the raw URL rather than accepting URL parser normalization or redirects.
+const receiptEndpoint = /^https:\/\/api\.github\.com\/repos\/kejilion\/KPanel\/(?:actions\/(?:runs\/\d{1,20}(?:\/jobs\?per_page=100)?|workflows\?per_page=100)|check-runs\/\d{1,20}(?:\/annotations\?per_page=100&page=(?:[1-9]|1\d|20))?)$/i;
+
+async function githubJson(url, token) {
+  if (typeof url !== 'string' || !receiptEndpoint.test(url)) throw new Error('Unexpected GitHub scan evidence endpoint');
+  const headers = { accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'KPanel-scan-observation' };
+  if (token) headers.authorization = `Bearer ${token}`;
+  let response;
+  try {
+    response = await fetch(url, { method: 'GET', headers, redirect: 'error', signal: AbortSignal.timeout(15_000) });
+    if (response.ok) {
+      const body = await response.text();
+      if (Buffer.byteLength(body) <= 4 * 1024 * 1024) return JSON.parse(body);
+    }
+  } catch {
+    // Neither transport errors nor JSON parse errors may echo headers or response data.
+    throw new Error('GitHub scan evidence request or decoding failed');
+  }
+  throw new Error(`GitHub scan evidence request failed (${response.status})`);
+}
+
+export function scanReceiptReader(token, env = process.env) {
+  const hostedScan = env.GITHUB_ACTIONS === 'true' && env.GITHUB_REPOSITORY === 'kejilion/KPanel'
+    && ['push', 'workflow_dispatch', 'schedule'].includes(env.GITHUB_EVENT_NAME);
+  if (!hostedScan && token === undefined) return githubJson;
+  if (!hostedScan || env.GITHUB_REPOSITORY_ID !== '1313704396' || env.RUNNER_ENVIRONMENT !== 'github-hosted'
+      || env.GITHUB_SERVER_URL !== 'https://github.com' || env.GITHUB_API_URL !== 'https://api.github.com'
+      || typeof token !== 'string' || !/^[A-Za-z0-9._~+\/=-]{1,2048}$/.test(token)) {
+    throw new Error('GitHub scan credentials require a canonical hosted source scan and a valid read token');
+  }
+  return url => githubJson(url, token);
 }
 
 function canonicalRepositorySlug(repo, environment) {
@@ -887,12 +911,12 @@ function packageOutput(repo, args, env, label) {
   return result.stdout;
 }
 
-async function scanInventories(repo, directory, scanMode = 'strict') {
+async function scanInventories(repo, directory, scanMode = 'strict', token) {
   if (!['strict', 'observe'].includes(scanMode)) throw new Error('Invalid source scan validation mode');
   assertTrustedScanCheckout(repo);
   const observationOnly = scanMode === 'observe';
   const policy = JSON.parse(readFileSync(join(repo, 'scripts/torrent-backport-scan-scope.json'), 'utf8'));
-  const trustedReceipt = observationOnly ? null : await loadTrustedScanObservationReceipt(repo, policy);
+  const trustedReceipt = observationOnly ? null : await loadTrustedScanObservationReceipt(repo, policy, { fetchJson: scanReceiptReader(token) });
   const baseline = prepare(repo, directory, 'baseline');
   evidence('selected.actual', baseline.actualGraph);
   evidence('selected.original', baseline.originalGraph);
@@ -986,8 +1010,12 @@ function run(command, args, cwd, env) {
 }
 
 export async function main(argv) {
-  if (argv[0] === 'scan-inventories' && argv.length >= 2 && argv.length <= 4) {
-    await scanInventories(resolve(argv[3] ?? repoRoot), resolve(argv[1]), argv[2] ?? 'strict');
+  if (argv[0] === 'scan-inventories' && argv.length >= 2 && argv.length <= 5) {
+    const repo = resolve(argv[3] ?? repoRoot);
+    if (argv.length === 5 && (argv[4] !== '--github-read-stdin' || argv[2] !== 'strict' || repo !== repoRoot)) {
+      throw new Error('Invalid credentialed source scan target or mode');
+    }
+    await scanInventories(repo, resolve(argv[1]), argv[2] ?? 'strict', argv.length === 5 ? readFileSync(0, 'utf8') : undefined);
     return;
   }
   if (argv[0] === 'check-report' && (argv.length === 6 || argv.length === 7 || argv.length === 8)) {

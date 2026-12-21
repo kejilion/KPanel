@@ -25,6 +25,7 @@ on:
 
 permissions:
   actions: read
+  checks: read
   contents: read
 
 concurrency:
@@ -131,6 +132,7 @@ jobs:
         env:
           TRIVY_CACHE_DIR: ${{ runner.temp }}/trivy-cache
           KPANEL_SCAN_OBSERVATION_MODE: ${{ steps.scan_mode.outputs.mode || 'strict' }}
+          KPANEL_SCAN_READ_TOKEN: ${{ github.repository_id == '1313704396' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.scan_mode.outputs.mode == 'strict' && github.token || '' }}
         run: bash scripts/security-scan.sh source
 
       - name: Verify kejilion.sh application lifecycle

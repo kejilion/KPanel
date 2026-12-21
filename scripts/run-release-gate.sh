@@ -2,6 +2,12 @@
 set -Eeuo pipefail
 
 if [ "${1:-}" = --github-hosted ]; then
+  # Consume the workflow pipe before invoking any helper. Only verify-release
+  # receives a fresh pipe, never the runner checks or the sudo -E image tests.
+  set +ax
+  unset scan_token
+  IFS= read -r scan_token
+  test -n "$scan_token"
   [ "$#" -eq 3 ] && [ "${GITHUB_ACTIONS:-}" = true ] &&
     [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ] &&
     [ "${GITHUB_REPOSITORY:-}" = kejilion/KPanel ] && [ "$(uname -s)" = Linux ]
@@ -12,7 +18,8 @@ if [ "${1:-}" = --github-hosted ]; then
   go version | grep -F 'go1.27.4 '
   test "$(node --version)" = v26.13.1
   export VERIFY_BASE_REF="$3"
-  make verify-release
+  printf '%s\n' "$scan_token" | KPANEL_L3_RECEIPT_PIPE=1 make verify-release
+  unset scan_token
   bash packaging/tests/app-conf-legacy-migration.sh "$PWD"
   sudo -E bash packaging/tests/image-e2e.sh kejilion-panel:verify
   echo "release_gate_runner=pass commit=$2 environment=github-hosted"

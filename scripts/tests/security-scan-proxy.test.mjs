@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
@@ -63,4 +64,41 @@ test('security scan proxy wiring has valid Bash syntax', () => {
     encoding: 'utf8',
   });
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+});
+
+test('only the strict inventory reader gets the token, on stdin and outside tracing', () => {
+  const root = mkdtempSync(resolve(tmpdir(), 'kpanel-receipt-pipe-'));
+  const bash = process.env.KPANEL_TEST_BASH || (process.platform === 'win32' ? 'C:\\Program Files\\Git\\bin\\bash.exe' : 'bash');
+  const canary = 'offline-read-canary';
+  try {
+    mkdirSync(resolve(root, 'scripts'));
+    mkdirSync(resolve(root, '.codex-tmp'), { mode: 0o700 });
+    copyFileSync(scriptPath, resolve(root, 'scripts/security-scan.sh'));
+    copyFileSync(ignorePath, resolve(root, '.trivyignore.yaml'));
+    const child = `#!/usr/bin/env bash
+set -eu
+[[ ! -v KPANEL_SCAN_READ_TOKEN && ! -v scan_token && "$*" != *${canary}* ]] || exit 81
+if [[ "$2" == scan-inventories ]]; then
+  [[ "$4" == strict && "$6" == --github-read-stdin ]] || exit 82
+  [[ "$(cat)" == ${canary} ]] || exit 83
+  echo inventory-read
+else
+  [[ -z "$(cat)" ]] || exit 84
+fi
+`;
+    for (const file of ['docker', 'node']) writeFileSync(resolve(root, file), child, { mode: 0o755 });
+    const run = (args, env = {}) => spawnSync(bash, ['--noprofile', '--norc', '-c',
+      'export PATH="$PWD:$PATH" TRIVY_CACHE_DIR="$PWD/cache"; bash -ax scripts/security-scan.sh ' + args], {
+      cwd: root, input: '', encoding: 'utf8', timeout: 15000,
+      env: { ...process.env, KPANEL_SCAN_OBSERVATION_MODE: 'strict', KPANEL_SCAN_READ_TOKEN: canary, scan_token: 'exported', ...env },
+    });
+    const result = run('source');
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.match(/inventory-read/g)?.length, 1);
+    assert.ok(!(result.stdout + result.stderr).includes(canary));
+    for (const denied of [run('image fixture'), run('source', { KPANEL_SCAN_OBSERVATION_MODE: 'observe' }), run('source', { KPANEL_SCAN_TARGET_ROOT: 'scripts' })]) {
+      assert.equal(denied.status, 2, denied.stderr);
+      assert.ok(!(denied.stdout + denied.stderr).includes(canary));
+    }
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });

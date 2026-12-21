@@ -173,7 +173,7 @@ test('modified-component upload queries the draft by its numeric release ID', ()
 test('release includes Windows command nodes without an RDP dependency', () => {
   const workflow = readFileSync(join(repoRoot, '.github', 'workflows', 'release.yml'), 'utf8').replaceAll('\r\n', '\n');
   assert.match(workflow, /^  windows-node:/m);
-  assert.match(workflow, /needs: \[l3, windows-node\]/);
+  assert.match(workflow, /^  release:\n    needs: \[l3, windows-node, source-scan\]$/m);
   for (const asset of ['kejilion-node-windows-amd64.exe','kejilion-node-windows-arm64.exe','bootstrap-windows.ps1','install-windows.ps1']) assert.ok(workflow.includes(asset));
   assert.doesNotMatch(workflow, /IronRDP|desktop_broker|windows-rdp/);
   const release = workflow.slice(workflow.indexOf('  release:\n'));
