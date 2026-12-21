@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "observedAt": "2026-12-20",
-  "expiresAt": "2027-01-03",
+  "observedAt": "2026-12-21",
+  "expiresAt": "2027-01-04",
   "owner": "KPanel release maintainers",
   "sourceManifestSha256": "d71dfdf7706b65bcc97fde40b8c44081164bb525be11c12d01a30f500e9a6965",
   "sourceManifestEncoding": "SHA256 of UTF-8 MODULE@VERSION followed by a space and the Go h1 module content checksum; go mod verify checks the downloaded archive and extracted module.",
@@ -208,8 +208,8 @@
     "mainAutomation20261209EvidenceSha256": "201b69acaa53d0d0b0f6dbe077e44e8bcd0b21108e22f655b0bdae7123a69797",
     "mainAutomation20261209Summary": "Exact origin/main 66fda070 Go 1.27.4 canonical inventory reproduced the existing source, module graph, build-target and six-target closure identities; 1,353 first-party source files, 114 production / 474 selected / 147 standalone modules, and closures 683/682/239/238/342/341 packages. The 42 finding IDs and dispositions are unchanged. This records source identity and a renewed 14-day observation window only; local Trivy was not run and exact GitHub CI remains required.",
     "scanObservation": {
-      "observedAt": "2026-12-20",
-      "expiresAt": "2027-01-03",
+      "observedAt": "2026-12-21",
+      "expiresAt": "2027-01-04",
       "workflowRunId": "50622173372",
       "sourceWorkflowRunId": "50620220102",
       "candidateSha": "f70744d431075af1d2770d84cb2509649f6bab68",
@@ -218,7 +218,7 @@
       "workflowFileSha256": "22cfb31c7a991d0d484ecfb6f9d2ff7b3370be37f663f6efa67f3f09dbce4ff7",
       "scanAnnotationsSha256": "33edb8245f624ad5f06d85206df6d7b07129296036d791469330bbc31833453a",
       "receiptSha256": "31d9f5ef1de2aec7721b4d5f6002d8cda636998b114fb72d847d2831d40d4684",
-      "bindingSha256": "44394f64d6871953aca2a68e06693c6861f59ecd36ce93c5b672f18102dacdea"
+      "bindingSha256": "91a80194d3d0e68aeb6099eb73ce54c19098b3cfb27b339b781568995f7c7dd1"
     }
   },
   "findings": [
