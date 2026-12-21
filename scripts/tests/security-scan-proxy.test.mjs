@@ -17,17 +17,13 @@ test('nested Trivy scans receive ambient proxy names without persisting values',
   assert.doesNotMatch(script, /echo[^\n]*\$\{!proxy_name/);
 });
 
-test('the release-runner root exception is narrow, reasoned and time bounded', () => {
+test('the trusted source scan has no active or expired misconfiguration exceptions', () => {
   const script = readFileSync(scriptPath, 'utf8');
   const ignore = readFileSync(ignorePath, 'utf8');
   assert.match(script, /-v "\$repo_root\/\.trivyignore\.yaml:\/trusted-trivyignore\.yaml:ro"/);
   assert.match(script, /--ignorefile \/trusted-trivyignore\.yaml/);
   assert.doesNotMatch(script, /--ignorefile \/src\/\.trivyignore\.yaml/);
-  assert.match(ignore, /id: AVD-DS-0002/);
-  assert.match(ignore, /- packaging\/release-runner\/Dockerfile/);
-  assert.match(ignore, /expired_at: 2026-12-21/);
-  assert.match(ignore, /host Docker socket/);
-  assert.doesNotMatch(ignore, /id:\s*\*/);
+  assert.equal(ignore.trim(), 'misconfigurations: []');
 });
 
 test('bounded inventory routing keeps all secrets, exact targets, real statuses and original logs', () => {

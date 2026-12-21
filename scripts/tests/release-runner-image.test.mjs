@@ -19,6 +19,22 @@ test('release runner pins bases and direct packages and keeps npm executable', (
   assert.match(dockerfile, /npx --version/);
 });
 
+test('runner defaults to unprivileged fixtures separate from Agent secrets and the signing key', () => {
+  assert.deepEqual(dockerfile.match(/^USER\s+.*$/gim), ['USER 65532:65532']);
+  const source = readFileSync(resolve(import.meta.dirname, '../../packaging/tests/release-browser/real-feature-public.sh'), 'utf8');
+  const run = name => source.split('\n').find(line => line.startsWith('docker run -d --name "$' + name + '"'));
+  const engine = run('engine'), proxy = run('proxy'), agent = run('agent');
+  for (const fixture of [engine, proxy]) {
+    assert.match(fixture, /--read-only --cap-drop ALL/);
+    assert.match(fixture, /--security-opt no-new-privileges/);
+    assert.doesNotMatch(fixture, /--user\b|--privileged|--cap-add|docker\.sock|\$data\/ipc|\$fixture:/);
+  }
+  assert.match(engine, /--network none .*"\$data\/engine:\/ipc"/);
+  assert.match(agent, /"\$data\/engine:\/engine:ro".*--docker-socket \/engine\/docker-fixture\.sock /);
+  assert.match(proxy, /"\$fixture\/domain:\/fixture:ro"/);
+  assert.match(source, /install -m 0640 -g 65532 "\$fixture"\/\{server,untrusted\}\.\{crt,key\} "\$fixture\/domain\/"/);
+});
+
 test('release runner never imports mutable host binaries or floating base tags', () => {
   assert.doesNotMatch(dockerfile, /^FROM\s+[^\n@]+$/m);
   assert.doesNotMatch(dockerfile, /^COPY\s+(?!--from=node-runtime)/m);

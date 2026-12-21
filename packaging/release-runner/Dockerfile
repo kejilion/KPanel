@@ -40,5 +40,6 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && git --version >/dev/null \
     && make --version >/dev/null
 
+USER 65532:65532
 ENTRYPOINT []
 CMD ["bash"]
