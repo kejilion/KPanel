@@ -76,6 +76,10 @@ jobs:
 
   security-advisories:
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '43 2 * * *')
+    permissions:
+      contents: read
+      actions: read
+      checks: read
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -107,4 +111,5 @@ jobs:
       - name: Scan source dependencies and supply-chain configuration
         env:
           TRIVY_CACHE_DIR: ${{ runner.temp }}/trivy-cache
+          KPANEL_SCAN_READ_TOKEN: ${{ github.repository_id == '1313704396' && github.token || '' }}
         run: bash scripts/security-scan.sh source

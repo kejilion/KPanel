@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { runPlan } from '../run-source-checks.mjs';
 import { resolveBash } from '../run-repo-bash.mjs';
+import { scanReceiptReader } from '../torrent-backport-baseline.mjs';
 import { appendScanSummary, assertScanCheckoutClean, baselineMod, firstPartySources, loadTrustedScanObservationReceipt, moduleEnvironment, normalizeScanAnnotations, parseModuleJSON, productionClosure, productionTargets, scanObservationReceiptSha256, scanScopeInputsSha256, scanScopeObservationBindingSha256, scannerManifest, trustedIndependentReview, validateBackport, validateScanScope, verifyModuleDeclarations, verifyModuleGraphs, verifyScanReport } from '../torrent-backport-baseline.mjs';
 
 const repo = resolve(import.meta.dirname, '../..');
@@ -122,6 +123,96 @@ test('torrent provenance and scanner inventory retain the upstream module identi
   assert.match(scan, /torrent-backport-baseline\.mjs" check-report/);
   assert.match(scan, /baseline_root="\$repo_root\/\.codex-tmp"/);
   assert.match(scan, /mktemp -d "\$baseline_root\/torrent-baseline\.XXXXXXXX"/);
+});
+
+const hosted = {
+  GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'kejilion/KPanel', GITHUB_REPOSITORY_ID: '1313704396',
+  GITHUB_EVENT_NAME: 'workflow_dispatch', RUNNER_ENVIRONMENT: 'github-hosted',
+  GITHUB_SERVER_URL: 'https://github.com', GITHUB_API_URL: 'https://api.github.com',
+};
+
+test('receipt reads require the official hosted context, fixed endpoints and a non-redirecting GET', async t => {
+  const calls = [];
+  const url = 'https://api.github.com/repos/kejilion/KPanel/actions/runs/123';
+  const token = 'offline-canary';
+  const transport = t.mock.method(globalThis, 'fetch', async (target, options) => {
+    calls.push({ target, ...options });
+    return Response.json({ id: 123 });
+  });
+  for (const event of ['push', 'workflow_dispatch', 'schedule']) {
+    const env = { ...hosted, GITHUB_EVENT_NAME: event };
+    assert.throws(() => scanReceiptReader(undefined, env), /valid read token/);
+    const reader = scanReceiptReader(token, env);
+    assert.deepEqual(await reader(url), { id: 123 });
+    const request = calls.at(-1);
+    assert.equal(request.target, url);
+    assert.equal(request.method, 'GET');
+    assert.equal(request.redirect, 'error');
+    assert.ok(request.signal instanceof AbortSignal);
+    assert.equal(request.headers.authorization, 'Bearer ' + token);
+  }
+  for (const env of [{}, { ...hosted, GITHUB_EVENT_NAME: 'pull_request' }]) {
+    await scanReceiptReader(undefined, env)(url);
+    assert.equal(calls.at(-1).headers.authorization, undefined);
+    assert.throws(() => scanReceiptReader(token, env), /canonical hosted/);
+  }
+  for (const key of Object.keys(hosted)) assert.throws(() => scanReceiptReader(token, { ...hosted, [key]: 'other' }), /canonical hosted/);
+  for (const bad of ['', 'a\nb', 'a'.repeat(2049)]) assert.throws(() => scanReceiptReader(bad, hosted), /valid read token/);
+  const read = scanReceiptReader(token, hosted);
+  const before = transport.mock.callCount();
+  for (const address of [url.replace('https:', 'http:'), url.replace('api.', 'account@api.'), url.replace('.com/', '.com:443/'),
+    url.replace('.com/', '.com.example/'), url.replace('kejilion', 'other'), url.replace('/actions/', '/x/../actions/'),
+    url + '/logs', url + '?token=1', url + '#fragment', url + '/jobs?per_page=101', url + '\n']) {
+    await assert.rejects(read(address), /Unexpected GitHub scan evidence endpoint/);
+  }
+  assert.equal(transport.mock.callCount(), before);
+  for (const status of [302, 403, 404, 429, 500, 200, 'oversize', 'network']) {
+    const count = transport.mock.callCount();
+    transport.mock.mockImplementationOnce(async () => {
+      if (status === 'network') throw new Error(token);
+      if (status === 'oversize') return Response.json('x'.repeat(4 * 1024 * 1024));
+      return new Response(token, { status });
+    });
+    await assert.rejects(read(url), error => !error.message.includes(token) && error.message.startsWith('GitHub scan evidence request'));
+    assert.equal(transport.mock.callCount(), count + 1, 'no anonymous retry');
+  }
+});
+
+test('only read jobs provide receipt credentials and publishing requires the exact source scan', () => {
+  const workflow = name => readFileSync(join(repo, '.github/workflows', name + '.yml'), 'utf8').replaceAll('\r\n', '\n');
+  const release = workflow('release');
+  const scan = release.split('\n  source-scan:\n')[1].split('\n  release:\n')[0];
+  const publish = release.split('\n  release:\n')[1].split('\n  public-acceptance:')[0];
+  assert.match(scan, /ref: \$\{\{ inputs\.candidate \|\| github\.sha \}\}\s+fetch-depth: 0\s+persist-credentials: false/);
+  assert.match(scan, /KPANEL_SCAN_OBSERVATION_MODE: strict/);
+  assert.match(publish, /needs: \[l3, windows-node, source-scan\]\s+if: .*needs\.source-scan\.result == 'success'/);
+  assert.doesNotMatch(publish, /KPANEL_SCAN_READ_TOKEN|security-scan\.sh source|checks: read|actions: read/);
+  const ci = workflow('ci');
+  assert.match(ci, /KPANEL_SCAN_READ_TOKEN: .*github\.event_name == 'push'.*github\.event_name == 'workflow_dispatch'.*steps\.scan_mode\.outputs\.mode == 'strict'/);
+  // The separate main-CI credential cannot be a side channel for PR or observation jobs.
+  const guard = ci.match(/GOVERNANCE_CI_TOKEN: \$\{\{ (.+) \}\}/g);
+  assert.deepEqual(guard, ["GOVERNANCE_CI_TOKEN: ${{ github.repository_id == '1313704396' && steps.scan_mode.outputs.mode == 'strict' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.main-check)) && github.token || '' }}"]);
+  assert.match(ci, /unset GOVERNANCE_CI_TOKEN[\s\S]+git log[\s\S]+GOVERNANCE_CI_TOKEN="\$main_token" make verify-change/);
+  const l3 = workflow('release-l3');
+  assert.doesNotMatch(l3, /GOVERNANCE_CI_TOKEN/);
+  assert.ok(l3.indexOf('unset KPANEL_SCAN_READ_TOKEN') > 0 && l3.indexOf('unset KPANEL_SCAN_READ_TOKEN') < l3.indexOf('node scripts/run-release-l3.mjs'));
+  for (const job of [scan, ci, l3, workflow('dependency-freshness').split('\n  security-advisories:\n')[1]]) {
+    assert.doesNotMatch(job, /: write|continue-on-error: true|secrets\./);
+    for (const permission of ['actions', 'checks', 'contents']) assert.ok(job.includes(permission + ': read'));
+    assert.match(job, /KPANEL_SCAN_READ_TOKEN: \$\{\{ github\.repository_id == '1313704396' && .*github\.token \|\| '' \}\}/);
+    assert.equal(job.match(/KPANEL_SCAN_READ_TOKEN:/g).length, 1);
+  }
+  assert.equal(workflow('preview-release').match(/checks: read/g).length, 2);
+  const inputs = workflow('preview-release').split('\n  inputs:\n')[1].split('\n  candidate-ci:')[0];
+  assert.match(inputs, /permissions:\s+contents: read\s+actions: read\s+runs-on:/);
+  const callers = readdirSync(join(repo, '.github/workflows')).filter(name => /\.ya?ml$/.test(name))
+    .filter(name => readFileSync(join(repo, '.github/workflows', name), 'utf8').includes('uses: ./.github/workflows/release-l3.yml')).sort();
+  assert.deepEqual(callers, ['browser-image.yml', 'preview-release.yml', 'release.yml']);
+  for (const name of ['release', 'preview-release']) assert.match(workflow(name), /\npermissions:\n  contents: (read|write)\n  actions: read\n  checks: read\n/);
+  const browser = workflow('browser-image');
+  assert.match(browser, /\n  l3:\n    if: github\.event_name == 'workflow_dispatch'\s+needs: qualify\s+permissions:\s+contents: read\s+actions: read\s+checks: read\s+uses: \.\/\.github\/workflows\/release-l3\.yml/);
+  assert.equal(browser.match(/checks: read/g).length, 1);
+  assert.doesNotMatch(workflow('scan-observation'), /KPANEL_SCAN_READ_TOKEN/);
 });
 
 test('production closure retains exact selected versions and rejects incomplete or missing entry points', () => {
@@ -444,7 +535,7 @@ test('trusted scan checkout binds Go manifests to exact committed blobs', () => 
   } finally { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
 });
 
-test('trusted scan receipt reads public run, job and check-run evidence for the exact candidate', async () => {
+test('trusted scan receipt reads public run, job and check-run evidence for the exact candidate', async t => {
   const root = mkdtempSync(join(tmpdir(), 'kpanel-ci-receipt-'));
   try {
     const git = (args, options = {}) => execFileSync('git', args, { cwd: root, encoding: 'utf8', ...options }).trim();
@@ -518,6 +609,17 @@ test('trusted scan receipt reads public run, job and check-run evidence for the 
     assert.equal(trusted.independentReview.evidenceSha256, policy.review.evidenceSha256);
     assert.doesNotThrow(() => validateScope(policy, scopeIdentity(policy), new Date(date + 'T12:00:00Z'), trusted));
     assert.equal(calls.length, 7);
+    const transport = t.mock.method(globalThis, 'fetch', async (url, options) => {
+      assert.equal(options.headers.authorization, 'Bearer fixture');
+      return Response.json(await fetchJson(url));
+    });
+    const authenticated = { fetchJson: scanReceiptReader('fixture', hosted), environment: hosted };
+    assert.deepEqual(await loadTrustedScanObservationReceipt(root, policy, authenticated), trusted);
+    assert.equal(transport.mock.callCount(), 7);
+    const originalCheck = responses.check.head_sha;
+    responses.check.head_sha = '0'.repeat(40);
+    await assert.rejects(loadTrustedScanObservationReceipt(root, policy, authenticated), /check-run identity/);
+    responses.check.head_sha = originalCheck;
     const previousDate = new Date(Date.parse(date + 'T00:00:00Z') - 1).toISOString().slice(0, 10);
     const crossMidnightFetch = async url => {
       const result = await fetchJson(url);

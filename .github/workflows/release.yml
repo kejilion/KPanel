@@ -16,6 +16,7 @@ on:
 permissions:
   contents: write
   actions: read
+  checks: read
 
 concurrency:
   group: kpanel-image-publication
@@ -47,9 +48,42 @@ jobs:
         shell: pwsh
         run: ./scripts/verify-windows-node.ps1 -OutputDirectory (Join-Path $env:RUNNER_TEMP 'windows-node-assets')
 
+  # The receipt reader must never receive the publishing job's write token.
+  source-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    steps:
+      - name: Check out candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.candidate || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27.4"
+          cache: true
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.13.1"
+      - name: Fetch the pinned Go module graph
+        run: go mod download
+      - name: Scan source, dependencies, secrets, and configuration
+        env:
+          TRIVY_CACHE_DIR: ${{ runner.temp }}/trivy-cache
+          KPANEL_SCAN_OBSERVATION_MODE: strict
+          KPANEL_SCAN_READ_TOKEN: ${{ github.repository_id == '1313704396' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.token || '' }}
+        run: bash scripts/security-scan.sh source
+
   release:
-    needs: [l3, windows-node]
-    if: ${{ !failure() && !cancelled() }}
+    needs: [l3, windows-node, source-scan]
+    if: ${{ !failure() && !cancelled() && needs.source-scan.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     outputs:
@@ -190,11 +224,6 @@ jobs:
             fi
           done
           exit 1
-
-      - name: Scan source, dependencies, secrets, and configuration
-        env:
-          TRIVY_CACHE_DIR: ${{ runner.temp }}/trivy-cache
-        run: bash scripts/security-scan.sh source
 
       - name: Verify kejilion.sh application lifecycle
         run: |

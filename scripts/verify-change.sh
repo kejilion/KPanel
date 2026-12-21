@@ -1,14 +1,22 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+set +ax
+unset scan_token governance_ci_token
+if [[ "${KPANEL_L3_RECEIPT_PIPE:-}" == 1 ]]; then
+  [[ "${GITHUB_ACTIONS:-}" == true && "${VERIFY_LEVEL:-}" == release ]]
+  IFS= read -r scan_token
+  unset KPANEL_L3_RECEIPT_PIPE
+fi
+governance_ci_token="${GOVERNANCE_CI_TOKEN:-${GITHUB_TOKEN:-}}"
+unset GOVERNANCE_CI_TOKEN GITHUB_TOKEN
+
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
 requested_level="${VERIFY_LEVEL:-auto}"
 base_ref="${VERIFY_BASE_REF:-${1:-}}"
 forced_verification=false
-governance_ci_token="${GOVERNANCE_CI_TOKEN:-${GITHUB_TOKEN:-}}"
-unset GOVERNANCE_CI_TOKEN GITHUB_TOKEN
 
 if [[ "${CI:-}" != "true" ]]; then
   collaboration_args=(--repo "$repo_root" --role auto)
@@ -390,7 +398,8 @@ if [[ "$requested_level" == "3" || "$requested_level" == "l3" || "$requested_lev
   node scripts/run-source-checks.mjs
   verify_scene_packs
   make security-audit
-  bash scripts/security-scan.sh source
+  KPANEL_SCAN_READ_TOKEN="${scan_token:-}" bash scripts/security-scan.sh source
+  unset scan_token
   make build-linux-binaries
   build_verification_image
   bash scripts/check-managed-script-contract.sh kejilion-panel:verify

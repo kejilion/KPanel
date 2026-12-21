@@ -12,6 +12,7 @@ on:
 permissions:
   contents: read
   actions: read
+  checks: read
 
 concurrency:
   group: l3-${{ github.workflow }}-${{ inputs.candidate || github.ref }}
@@ -43,11 +44,15 @@ jobs:
           KPANEL_CANDIDATE_SHA: ${{ inputs.candidate || github.sha }}
           KPANEL_L3_EVIDENCE: ${{ runner.temp }}/l3-${{ github.run_id }}-${{ github.run_attempt }}
           KPANEL_SCAN_OBSERVATION_MODE: strict
-          GOVERNANCE_CI_TOKEN: ${{ github.token }}
+          KPANEL_SCAN_READ_TOKEN: ${{ github.repository_id == '1313704396' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.token || '' }}
         run: |
           set -euo pipefail
+          set +ax
+          unset scan_token
+          scan_token="$KPANEL_SCAN_READ_TOKEN"
+          unset KPANEL_SCAN_READ_TOKEN
           export GITHUB_SHA="$KPANEL_CANDIDATE_SHA" GITHUB_REF_NAME=release/validated-candidate
-          node scripts/run-release-l3.mjs --github-hosted 2>&1 | tee "$RUNNER_TEMP/l3.log"
+          printf '%s\n' "$scan_token" | node scripts/run-release-l3.mjs --github-hosted 2>&1 | tee "$RUNNER_TEMP/l3.log"
       - name: Preserve L3 evidence including failures
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

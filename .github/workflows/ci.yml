@@ -25,6 +25,7 @@ on:
 
 permissions:
   actions: read
+  checks: read
   contents: read
 
 concurrency:
@@ -82,12 +83,16 @@ jobs:
 
       - name: Run change-aware verification
         env:
-          GOVERNANCE_CI_TOKEN: ${{ github.token }}
+          GOVERNANCE_CI_TOKEN: ${{ github.repository_id == '1313704396' && steps.scan_mode.outputs.mode == 'strict' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.main-check)) && github.token || '' }}
           KPANEL_CI_SHA: ${{ inputs.candidate || github.sha }}
           KPANEL_CI_REF_NAME: ${{ inputs.candidate && (inputs.main-check && 'main' || 'release/validated-candidate') || github.ref_name }}
           VERIFY_BASE_REF: ${{ inputs.base || github.event.pull_request.base.sha || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || 'origin/main' }}
           KPANEL_SCAN_OBSERVATION_MODE: ${{ steps.scan_mode.outputs.mode || 'strict' }}
         run: |
+          set +ax
+          unset main_token
+          main_token="${GOVERNANCE_CI_TOKEN:-}"
+          unset GOVERNANCE_CI_TOKEN
           export GITHUB_SHA="$KPANEL_CI_SHA" GITHUB_REF_NAME="$KPANEL_CI_REF_NAME"
           # Only raise the existing verification floor; L3 still requires the release workflow.
           trailers="$(git log -1 --format=%B | git interpret-trailers --parse)"
@@ -106,7 +111,7 @@ jobs:
               *) echo "Invalid Verification-Level trailer" >&2; exit 1 ;;
             esac
           done <<< "$trailers"
-          make verify-change
+          GOVERNANCE_CI_TOKEN="$main_token" make verify-change
 
       - name: Detect races in privileged core packages
         run: go test -race ./internal/panel ./internal/auth ./internal/dockerx
@@ -131,6 +136,7 @@ jobs:
         env:
           TRIVY_CACHE_DIR: ${{ runner.temp }}/trivy-cache
           KPANEL_SCAN_OBSERVATION_MODE: ${{ steps.scan_mode.outputs.mode || 'strict' }}
+          KPANEL_SCAN_READ_TOKEN: ${{ github.repository_id == '1313704396' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.scan_mode.outputs.mode == 'strict' && github.token || '' }}
         run: bash scripts/security-scan.sh source
 
       - name: Verify kejilion.sh application lifecycle
