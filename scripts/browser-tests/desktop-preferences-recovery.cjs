@@ -33,6 +33,11 @@ const desktop = { mode: 'desktop', windows: [{ id: 41, path: '/settings', geomet
         let gets = 0, writes = [], release
         const gate = new Promise(resolve => { release = resolve })
         let server = { resourceVersion: 'remote-v1', locale: 'zh-CN', desktop: structuredClone(desktop) }
+        if (journey === 'online') {
+          const active = server.desktop.windows[0]
+          active.path = '/overview'
+          server.desktop.windows.push({ ...active, id: 42, z: 100, path: '/settings?section=version-updates', minimized: true })
+        }
         await page.route(base + '/api/v1/settings/preferences', async route => {
           if (route.request().method() === 'GET') {
             gets++
@@ -83,8 +88,21 @@ const desktop = { mode: 'desktop', windows: [{ id: 41, path: '/settings', geomet
           assert.equal(await page.locator('.desktop-window').count(), 0, 'late GET replaced the user desktop')
           assert(writes.some(patch => patch.desktop?.windows.length === 0))
         } else {
-          await page.locator('.desktop-window').waitFor()
+          await page.locator('#desktop-window-41').waitFor()
           await page.locator('.desktop-entry-button').waitFor({ state: 'hidden' })
+          if (journey === 'online') {
+            // Repeat the update link's scroll after the minimized window has moved offscreen.
+            const target = page.locator('.desktop-window--minimized .settings-browser')
+            await page.waitForFunction(() => document.querySelector('.desktop-window--minimized')?.getBoundingClientRect().top > innerHeight)
+            await target.evaluate(el => el.scrollIntoView({ block: 'start' }))
+            const body = page.locator('#desktop-window-41 .desktop-window__body')
+            await page.waitForFunction(() => {
+              const el = document.querySelector('#desktop-window-41 .desktop-window__body')
+              return el && el.scrollHeight > el.clientHeight
+            })
+            assert(await body.evaluate(el => { el.scrollTop = 80; return el.scrollTop > 0 }))
+            assert.equal(await page.locator('.desktop').evaluate(el => el.scrollTop), 0)
+          }
           assert.equal(writes.length, 0, 'restoring configured preferences must not write back')
         }
         await page.screenshot({ path: `${out}/${journey}.png` })

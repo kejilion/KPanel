@@ -62,7 +62,8 @@ body.desktop-mode-open::-webkit-scrollbar {
   height: 100vh;
   height: 100dvh;
   isolation: isolate;
-  overflow: hidden;
+  /* A minimized window's scrollIntoView must stop at its own scroll container. */
+  overflow: clip;
   color: var(--text);
   background: var(--desktop-wallpaper-base);
   user-select: none;

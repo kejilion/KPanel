@@ -268,6 +268,11 @@ describe('desktop visual and interaction contract', () => {
     expect(styles).toContain('env(safe-area-inset-bottom)')
   })
 
+  it('keeps the desktop fixed when a minimized window scrolls to content', () => {
+    expect(cssRule(styles, '.desktop')).toContain('overflow: clip;')
+    expect(cssRule(styles, '.desktop-window__body')).toContain('overflow: auto;')
+  })
+
   it('supports direct touch dragging and native window-content scrolling without changing mouse semantics', () => {
     expect(cssRule(styles, '.desktop')).toContain('-webkit-touch-callout: none;')
     expect(cssRule(styles, '.desktop-window__body')).toContain('-webkit-touch-callout: default;')
