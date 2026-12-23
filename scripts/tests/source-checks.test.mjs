@@ -191,7 +191,7 @@ test('only read jobs provide receipt credentials and publishing requires the exa
   assert.match(ci, /KPANEL_SCAN_READ_TOKEN: .*github\.event_name == 'push'.*github\.event_name == 'workflow_dispatch'.*steps\.scan_mode\.outputs\.mode == 'strict'/);
   // The separate main-CI credential cannot be a side channel for PR or observation jobs.
   const guard = ci.match(/GOVERNANCE_CI_TOKEN: \$\{\{ (.+) \}\}/g);
-  assert.deepEqual(guard, ["GOVERNANCE_CI_TOKEN: ${{ github.repository_id == '1313704396' && steps.scan_mode.outputs.mode == 'strict' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.main-check)) && github.token || '' }}"]);
+  assert.deepEqual(guard, ["GOVERNANCE_CI_TOKEN: ${{ github.repository_id == '1313704396' && (steps.scan_mode.outputs.mode == 'strict' || steps.scan_mode.outputs.first_main == 'true') && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.main-check)) && github.token || '' }}"]);
   assert.match(ci, /unset GOVERNANCE_CI_TOKEN[\s\S]+git log[\s\S]+GOVERNANCE_CI_TOKEN="\$main_token" make verify-change/);
   const l3 = workflow('release-l3');
   assert.doesNotMatch(l3, /GOVERNANCE_CI_TOKEN/);
@@ -736,9 +736,9 @@ test('bounded scan scope expires, binds source and targets, and requires exact i
     const changed = structuredClone(policy); mutate(changed);
     assert.throws(() => validateScope(changed, identity, observed));
   }
-  assert.equal(policy.findings.filter(f => f.scope === 'selected').length, 11);
-  assert.equal(policy.findings.length, 45);
-  assert.equal(policy.findings.filter(f => f.scope === 'standalone' && f.kind === 'vulnerability').length, 32);
+  assert.equal(policy.findings.filter(f => f.scope === 'selected').length, 12);
+  assert.equal(policy.findings.length, 47);
+  assert.equal(policy.findings.filter(f => f.scope === 'standalone' && f.kind === 'vulnerability').length, 33);
   assert.equal(policy.findings.filter(f => f.scope === 'standalone' && f.kind === 'misconfiguration').length, 2);
   for (const id of ['CVE-2026-135388', 'CVE-2026-135389', 'CVE-2026-135390', 'CVE-2026-135392']) {
     const swapped = structuredClone(policy);
@@ -910,9 +910,27 @@ test('standalone x/net advisories require both audited effective graphs and fail
   }
 });
 
+test('grpc-gateway CVE-2026-37236 stays bounded to non-production graphs and fails on production hits', () => {
+  const policy = scopePolicy(), module = 'github.com/grpc-ecosystem/grpc-gateway/v2', version = 'v2.27.3', id = 'CVE-2026-37236';
+  const inventory = [{ Path: module, Version: version }];
+  const report = scanReport(inventory, [{ VulnerabilityID: id, PkgName: module, InstalledVersion: version, Severity: 'CRITICAL' }]);
+  assert.throws(() => verifyScanReport(report, inventory, 1, 'production', policy, inventory, inventory), /Production dependency vulnerabilities/);
+  assert.equal(verifyScanReport(report, inventory, 1, 'selected', policy, [], inventory).findingsRetained[0].id, id);
+  assert.throws(() => verifyScanReport(report, inventory, 1, 'selected', policy, inventory, inventory), /production/);
+  report.Results.push({ Target: 'Dockerfile', Class: 'config', Type: 'dockerfile', Misconfigurations: [] });
+  assert.equal(verifyScanReport(report, inventory, 1, 'standalone', policy, [], inventory).findingsRetained[0].id, id);
+  assert.throws(() => verifyScanReport(report, inventory, 1, 'standalone', policy, inventory, inventory), /production/);
+  for (const scope of ['selected', 'standalone']) {
+    const changed = structuredClone(policy);
+    changed.findings.find(f => f.scope === scope && f.id === id).disposition = 'superseded-by-selected-version';
+    assert.throws(() => validateScanScope(changed, scopeIdentity(changed), new Date(policy.observedAt), undefined,
+      { observationOnly: true }), /reviewed grpc-gateway finding/);
+  }
+});
+
 test('main scan renewal is limited to the reviewed predecessor, policy and tracked inputs', () => {
   const ci = readFileSync(join(repo, '.github/workflows/ci.yml'), 'utf8').replaceAll('\r\n', '\n');
-  assert.ok(ci.includes("github.event_name == 'push' && !inputs.candidate && github.ref == 'refs/heads/main' && github.event.before == '5a4e36e4abefda1a7f0883e3630a6df3b0c77c0a'"));
+  assert.ok(ci.includes("github.event_name == 'push' && !inputs.candidate && github.ref == 'refs/heads/main' && github.event.before == '5e550d9c2c5c8240d8ec171bf079ed279ac3164d'"));
   assert.ok(ci.includes("github.event_name == 'push' && !inputs.candidate && startsWith(github.ref, 'refs/heads/release/')"));
   assert.equal(ci.match(/KPANEL_SCAN_OBSERVATION_MODE: \$\{\{ steps\.scan_mode\.outputs\.mode \|\| 'strict' \}\}/g)?.length, 2);
   assert.doesNotMatch(ci, /Scan-Scope-Refresh|github\.event\.head_commit\.message/);
@@ -934,17 +952,17 @@ test('main scan renewal is limited to the reviewed predecessor, policy and track
         env: { ...process.env, GITHUB_OUTPUT: 'mode', RELEASE_PUSH: String(release), FIRST_MAIN: String(firstMain) },
       });
       unlinkSync(join(f.root, 'mode'));
-      return result.trim();
+      return result.replaceAll('\r\n', '\n').trim();
     };
-    assert.equal(run(false, false), 'mode=strict');
-    assert.equal(run(true, false), 'mode=observe');
-    assert.equal(run(false, true), 'mode=observe');
+    assert.equal(run(false, false), 'mode=strict\nfirst_main=false');
+    assert.equal(run(true, false), 'mode=observe\nfirst_main=false');
+    assert.equal(run(false, true), 'mode=observe\nfirst_main=true');
     writeFileSync(join(f.root, 'scripts/torrent-backport-scan-scope.json'), '[]');
-    assert.equal(run(false, true), 'mode=strict');
+    assert.equal(run(false, true), 'mode=strict\nfirst_main=false');
     writeFileSync(join(f.root, 'scripts/torrent-backport-scan-scope.json'), '{}');
     writeFileSync(join(f.root, 'new-input'), 'different');
     git('add', 'new-input');
-    assert.equal(run(false, true), 'mode=strict');
+    assert.equal(run(false, true), 'mode=strict\nfirst_main=false');
   } finally { f.cleanup(); }
 });
 

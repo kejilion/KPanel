@@ -218,7 +218,7 @@
       "workflowFileSha256": "22cfb31c7a991d0d484ecfb6f9d2ff7b3370be37f663f6efa67f3f09dbce4ff7",
       "scanAnnotationsSha256": "7c059fc526d35ea0b3b5cb720d445387007b9a0d3e853c0e7192ef6bfc15507f",
       "receiptSha256": "5a63ce16c387fcf178aac55050aac0d6e6b8148cf536de0adac02e3c43f1b660",
-      "bindingSha256": "efdd97f5c2220fb95ed5d3d8df1167411e1aee46f9832a5dd7f4d4f636455e51"
+      "bindingSha256": "933bdb65a139e7124ba81610b7c50a60a8d9bd5e4d0edd25b9e6787eb7d41c4b"
     }
   },
   "findings": [
@@ -331,6 +331,16 @@
       "severity": "HIGH",
       "disposition": "not-in-production",
       "reason": "The affected version is in the selected build list but absent from all six verified production package closures. The HIGH/CRITICAL finding and original scanner exit status remain visible."
+    },
+    {
+      "scope": "selected",
+      "kind": "vulnerability",
+      "id": "CVE-2026-37236",
+      "module": "github.com/grpc-ecosystem/grpc-gateway/v2",
+      "version": "v2.27.3",
+      "severity": "CRITICAL",
+      "disposition": "not-in-production",
+      "reason": "GHSA-6gx8-r37x-4vw8 fixes github.com/grpc-ecosystem/grpc-gateway/v2 in v2.29.0. The affected version is present in the selected build list via upstream torrent/OTel declarations but absent from all six verified production package closures (CI job 158264258876 production scan had 0 findings and go mod why confirms the main module does not need it). Production findings remain fatal."
     },
     {
       "scope": "standalone",
@@ -671,6 +681,16 @@
       "severity": "HIGH",
       "disposition": "superseded-by-selected-version",
       "reason": "GO-2026-7052 fixes golang.org/x/net in v0.64.0. The upstream standalone torrent declaration retains v0.47.0. KPanel selects v0.64.0 in both the selected and production graphs. The 2026-12-19 scan of 114 production packages in CI job 155754449793 had no findings. A changed effective version requires new review."
+    },
+    {
+      "scope": "standalone",
+      "kind": "vulnerability",
+      "id": "CVE-2026-37236",
+      "module": "github.com/grpc-ecosystem/grpc-gateway/v2",
+      "version": "v2.27.3",
+      "severity": "CRITICAL",
+      "disposition": "not-in-production",
+      "reason": "GHSA-6gx8-r37x-4vw8 fixes github.com/grpc-ecosystem/grpc-gateway/v2 in v2.29.0. The upstream standalone torrent declaration retains v2.27.3 as an indirect module, absent from all six verified production package closures (CI job 158264258876 production scan had 0 findings and go mod why confirms the main module does not need it). Production findings remain fatal."
     }
   ],
   "rc130Rc10IdentitySummary": "RC10 source rebind after desktop open chooser, local music metadata cache and the Windows cache-removal fix: canonical firstPartySources observed 1,314 Go/proto files; scan-inventories with Go 1.27.3 matched actual and original production closures across all six OS/architecture targets. The existing dependency graph, module manifests and build-target files are unchanged. Exact-SHA GitHub CI, security scanners and full Release L3 remain mandatory; this identity record is not a scan or release result.",

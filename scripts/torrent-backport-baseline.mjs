@@ -30,6 +30,8 @@ const PION_DTLS_FIXED_VERSION = 'v3.1.14';
 const XNET_MODULE = 'golang.org/x/net';
 const XNET_ADVISORIES = new Set(['CVE-2026-97044', 'CVE-2026-97047']);
 const XNET_FIXED_VERSION = 'v0.64.0';
+const GRPC_GATEWAY_MODULE = 'github.com/grpc-ecosystem/grpc-gateway/v2';
+const GRPC_GATEWAY_ADVISORY = 'CVE-2026-37236';
 const SOURCE_ROOTS = ['cmd', 'internal'];
 const SCAN_WORKFLOW_NAME = 'CI';
 const SCAN_WORKFLOW_ID = 321313268;
@@ -489,7 +491,7 @@ function validateBoundedFindings(policy) {
   const hasReviewedThriftAmplification = Array.isArray(policy.findings) && policy.findings.some(f => f.scope === 'selected'
     && f.kind === 'vulnerability' && f.id === 'CVE-2026-48586' && f.module === 'github.com/apache/thrift'
     && f.version === 'v0.12.0' && f.severity === 'HIGH' && f.disposition === 'not-in-production');
-  if (!hasReviewedThriftAmplification || policy.findings.length !== 45) {
+  if (!hasReviewedThriftAmplification || policy.findings.length !== 47) {
     throw new Error('Unexpected bounded scan scope');
   }
   const keys = new Set();
@@ -516,8 +518,15 @@ function validateBoundedFindings(policy) {
       throw new Error('The reviewed standalone x/net finding is missing: ' + id);
     }
   }
-  if (policy.findings.filter(f => f.scope === 'selected' && f.kind === 'vulnerability').length !== 11
-      || policy.findings.filter(f => f.scope === 'standalone' && f.kind === 'vulnerability').length !== 32
+  for (const scope of ['selected', 'standalone']) {
+    if (!policy.findings.some(f => f.scope === scope && f.kind === 'vulnerability'
+        && f.id === GRPC_GATEWAY_ADVISORY && f.module === GRPC_GATEWAY_MODULE && f.version === 'v2.27.3'
+        && f.severity === 'CRITICAL' && f.disposition === 'not-in-production')) {
+      throw new Error('The reviewed grpc-gateway finding is missing: ' + scope);
+    }
+  }
+  if (policy.findings.filter(f => f.scope === 'selected' && f.kind === 'vulnerability').length !== 12
+      || policy.findings.filter(f => f.scope === 'standalone' && f.kind === 'vulnerability').length !== 33
       || policy.findings.filter(f => f.scope === 'standalone' && f.kind === 'misconfiguration').length !== 2) throw new Error('Unexpected bounded scan finding kinds');
 }
 

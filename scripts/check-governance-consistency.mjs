@@ -619,7 +619,7 @@ requireText('docs/development-quality-standard.md', [
 requireText('.github/workflows/ci.yml', [
   'actions: read',
   'checks: read',
-  "GOVERNANCE_CI_TOKEN: ${{ github.repository_id == '1313704396' && steps.scan_mode.outputs.mode == 'strict' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.main-check)) && github.token || '' }}",
+  "GOVERNANCE_CI_TOKEN: ${{ github.repository_id == '1313704396' && (steps.scan_mode.outputs.mode == 'strict' || steps.scan_mode.outputs.first_main == 'true') && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.main-check)) && github.token || '' }}",
   'GOVERNANCE_CI_TOKEN="$main_token" make verify-change',
 ]);
 
