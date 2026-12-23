@@ -64,10 +64,11 @@ jobs:
         id: scan_mode
         env:
           RELEASE_PUSH: ${{ github.event_name == 'push' && !inputs.candidate && startsWith(github.ref, 'refs/heads/release/') }}
-          FIRST_MAIN: ${{ github.event_name == 'push' && !inputs.candidate && github.ref == 'refs/heads/main' && github.event.before == '5a4e36e4abefda1a7f0883e3630a6df3b0c77c0a' }}
+          FIRST_MAIN: ${{ github.event_name == 'push' && !inputs.candidate && github.ref == 'refs/heads/main' && github.event.before == '5e550d9c2c5c8240d8ec171bf079ed279ac3164d' }}
         run: |
           set -euo pipefail
           mode=strict
+          first_main=false
           if [[ "$RELEASE_PUSH" == true ]]; then
             mode=observe
           elif [[ "$FIRST_MAIN" == true ]]; then
@@ -75,15 +76,17 @@ jobs:
             # Bind the one-time transition to every tracked input except this file containing its own digest.
             policy="$(sha256sum scripts/torrent-backport-scan-scope.json | cut -d' ' -f1)"
             inputs="$(git ls-files --stage -z -- . ':(exclude).github/workflows/ci.yml' | sha256sum | cut -d' ' -f1)"
-            if [[ "$policy" == e5682dfaaf30430a6b3dd6bc3b9b0ce83a855c3eab161e31bafaa96ddb90f9c7 && "$inputs" == d8dcc58ff67a8aee94a089a38f273caa2f3d18f5055d9dc71fa75350a0bf9289 ]]; then
+            if [[ "$policy" == 1bba0d8fda82550bff8944c7529c5098b5213fd0021ceca64894cec3f2e9b1e2 && "$inputs" == 1ee9a6b6906a63675eee26a1ffe2b6598a3b08831ac3e73f637b1f5360b6e4e6 ]]; then
               mode=observe
+              first_main=true
             fi
           fi
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "first_main=$first_main" >> "$GITHUB_OUTPUT"
 
       - name: Run change-aware verification
         env:
-          GOVERNANCE_CI_TOKEN: ${{ github.repository_id == '1313704396' && steps.scan_mode.outputs.mode == 'strict' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.main-check)) && github.token || '' }}
+          GOVERNANCE_CI_TOKEN: ${{ github.repository_id == '1313704396' && (steps.scan_mode.outputs.mode == 'strict' || steps.scan_mode.outputs.first_main == 'true') && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.main-check)) && github.token || '' }}
           KPANEL_CI_SHA: ${{ inputs.candidate || github.sha }}
           KPANEL_CI_REF_NAME: ${{ inputs.candidate && (inputs.main-check && 'main' || 'release/validated-candidate') || github.ref_name }}
           VERIFY_BASE_REF: ${{ inputs.base || github.event.pull_request.base.sha || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || 'origin/main' }}
