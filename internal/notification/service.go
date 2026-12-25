@@ -682,8 +682,8 @@ func (s *Service) evaluate(parent context.Context) error {
 		if rules.MemoryEnabled && memoryMetricAvailable(host.LastSnapshot.Telemetry) {
 			stateChanged = s.handleThreshold(host, "memory", host.LastSnapshot.Telemetry.Memory.UsagePercent, float64(rules.MemoryThresholdPercent), "%", now, locale, trySend) || stateChanged
 		}
-		if rules.DiskEnabled && diskMetricAvailable(host.LastSnapshot.Telemetry) {
-			stateChanged = s.handleThreshold(host, "disk", host.LastSnapshot.Telemetry.Disk.UsagePercent, float64(rules.DiskThresholdPercent), "%", now, locale, trySend) || stateChanged
+		if rules.DiskEnabled {
+			stateChanged = s.handleDiskAlerts(host, float64(rules.DiskThresholdPercent), now, locale, trySend) || stateChanged
 		}
 		if rules.TrafficEnabled && rateAvailable {
 			stateChanged = s.handleThreshold(host, "traffic", rate, float64(rules.TrafficThresholdMiBPerSecond), "MiB/s", now, locale, trySend) || stateChanged
@@ -723,81 +723,111 @@ func (s *Service) handleThreshold(
 	locale string,
 	send func(cluster.Host, string, string, string) (bool, bool),
 ) bool {
+	return s.handleThresholdEntry(
+		host, ruleKey, host.ID+":"+ruleKey, localizedMetricLabel(ruleKey, locale),
+		value, threshold, unit, false, now, locale, send,
+	)
+}
+
+func (s *Service) handleThresholdEntry(
+	host cluster.Host,
+	ruleKey, stateKey, metricLabel string,
+	value, threshold float64,
+	unit string,
+	ephemeralWhenHealthy bool,
+	now time.Time,
+	locale string,
+	send func(cluster.Host, string, string, string) (bool, bool),
+) bool {
 	if !finiteMetric(value) || (unit == "%" && (value < 0 || value > 100)) {
 		return false
 	}
 	if value < threshold {
-		return s.handleThresholdRecovery(host, ruleKey, value, unit, locale, now, send)
+		return s.handleThresholdRecoveryEntry(host, ruleKey, stateKey, metricLabel, value, unit, ephemeralWhenHealthy, locale, now, send)
 	}
-	key := host.ID + ":" + ruleKey
-	state, tracked := s.reserveAlertState(key)
+	state, tracked := s.reserveAlertState(stateKey)
 	if !tracked {
 		return false
 	}
 	state.Consecutive = minInt(state.Consecutive+1, s.sustain)
 	if !state.Active && state.Consecutive >= s.sustain && canAlertAttempt(state, now) {
 		state.LastAttemptAt = now
-		s.setAlertState(key, state)
-		success, attempted := send(host, ruleKey, "alert", resourceAlertMessage(host, ruleKey, value, threshold, unit, now, locale, false))
+		s.setAlertState(stateKey, state)
+		success, attempted := send(host, ruleKey, "alert", resourceAlertMessageWithLabel(host, metricLabel, value, threshold, unit, now, locale, false))
 		if !attempted {
 			state.LastAttemptAt = time.Time{}
-			s.setAlertState(key, state)
+			s.setAlertState(stateKey, state)
 			return false
 		}
 		if success {
 			state.Active = true
 			state.LastNotifiedAt = now
 			state.LastValue = value
-			s.setAlertState(key, state)
+			s.setAlertState(stateKey, state)
 			return true
 		}
-		s.setAlertState(key, state)
+		s.setAlertState(stateKey, state)
 		return false
 	}
 	if state.Active && now.Sub(state.LastNotifiedAt) >= s.repeat && canAlertAttempt(state, now) {
 		state.LastAttemptAt = now
-		s.setAlertState(key, state)
-		success, attempted := send(host, ruleKey, "alert", resourceAlertMessage(host, ruleKey, value, threshold, unit, now, locale, false))
+		s.setAlertState(stateKey, state)
+		success, attempted := send(host, ruleKey, "alert", resourceAlertMessageWithLabel(host, metricLabel, value, threshold, unit, now, locale, false))
 		if !attempted {
 			state.LastAttemptAt = time.Time{}
-			s.setAlertState(key, state)
+			s.setAlertState(stateKey, state)
 			return false
 		}
 		if success {
 			state.LastNotifiedAt = now
 			state.LastValue = value
-			s.setAlertState(key, state)
+			s.setAlertState(stateKey, state)
 			return true
 		}
 	}
-	s.setAlertState(key, state)
+	s.setAlertState(stateKey, state)
 	return false
 }
 
-func (s *Service) handleThresholdRecovery(host cluster.Host, ruleKey string, value float64, unit, locale string, now time.Time, send func(cluster.Host, string, string, string) (bool, bool)) bool {
-	key := host.ID + ":" + ruleKey
-	state := s.getAlertState(key)
+func (s *Service) handleThresholdRecoveryEntry(
+	host cluster.Host,
+	ruleKey, stateKey, metricLabel string,
+	value float64,
+	unit string,
+	ephemeralWhenHealthy bool,
+	locale string,
+	now time.Time,
+	send func(cluster.Host, string, string, string) (bool, bool),
+) bool {
+	state, exists := s.lookupAlertState(stateKey)
+	if !exists && ephemeralWhenHealthy {
+		return false
+	}
 	state.Consecutive = 0
 	if !state.Active || !canRecoveryAttempt(state, now) {
-		s.setAlertState(key, state)
+		if ephemeralWhenHealthy && !state.Active {
+			s.deleteAlertState(stateKey)
+			return false
+		}
+		s.setAlertState(stateKey, state)
 		return false
 	}
 	state.LastAttemptAt = now
-	s.setAlertState(key, state)
-	success, attempted := send(host, ruleKey, "recovery", resourceAlertMessage(host, ruleKey, value, 0, unit, now, locale, true))
+	s.setAlertState(stateKey, state)
+	success, attempted := send(host, ruleKey, "recovery", resourceAlertMessageWithLabel(host, metricLabel, value, 0, unit, now, locale, true))
 	if !attempted {
 		state.LastAttemptAt = time.Time{}
-		s.setAlertState(key, state)
+		s.setAlertState(stateKey, state)
 		return false
 	}
 	if success {
 		state.Active = false
 		state.LastNotifiedAt = now
 		state.LastValue = value
-		s.setAlertState(key, state)
+		s.setAlertState(stateKey, state)
 		return true
 	}
-	s.setAlertState(key, state)
+	s.setAlertState(stateKey, state)
 	return false
 }
 
@@ -1220,8 +1250,11 @@ func channelCode(provider Provider, err error) string {
 }
 
 func resourceAlertMessage(host cluster.Host, ruleKey string, value, threshold float64, unit string, now time.Time, locale string, recovery bool) string {
+	return resourceAlertMessageWithLabel(host, localizedMetricLabel(ruleKey, locale), value, threshold, unit, now, locale, recovery)
+}
+
+func resourceAlertMessageWithLabel(host cluster.Host, metric string, value, threshold float64, unit string, now time.Time, locale string, recovery bool) string {
 	hostName := safeMessageText(host.Name)
-	metric := localizedMetricLabel(ruleKey, locale)
 	current := formatMetric(value, unit)
 	when := formatNotificationTime(now)
 	switch locale {
