@@ -128,11 +128,18 @@ func (m *Manager) reconcileMaintenanceLaunch(status *contract.SystemMaintenanceS
 		status.Message = "后台维护进程已退出，但未写入任务完成凭据；不能判定为成功：" + detail
 	} else {
 		status.Stage = "launch_failed"
-		status.Message = "后台维护进程未成功启动：" + detail
+		if err == nil && state.Backend == jobcontrol.BackendSystemd && !state.Loaded && strings.Contains(detail, "LoadState=not-found") {
+			status.Message = "后台维护进程未成功启动或单元已被回收，未写入运行状态：" + detail
+		} else {
+			status.Message = "后台维护进程未成功启动：" + detail
+		}
 	}
 	status.Progress = 100
 	status.FinishedAt = &finishedAt
 	_ = m.writeMaintenance(*status)
+	if err == nil && state.Backend == jobcontrol.BackendSystemd && state.Failed {
+		_ = jobcontrol.ResetFailed(ctx, m.runner, spec)
+	}
 }
 
 func (m *Manager) startMaintenance(
@@ -247,7 +254,7 @@ func (m *Manager) startMaintenanceTask(
 	if action == "log-cleanup" {
 		properties = append(properties,
 			"ProtectSystem=strict",
-			"ProtectHome=yes",
+			"ProtectHome=read-only",
 			"PrivateDevices=yes",
 			"PrivateNetwork=yes",
 			"ProtectKernelLogs=yes",
@@ -295,6 +302,7 @@ func (m *Manager) startMaintenanceTask(
 		5*time.Minute,
 	)
 	spec.NoNewPrivileges = action == "log-cleanup"
+	spec.RetainFailed = true
 	if err := jobcontrol.Launch(ctx, m.runner, spec); err != nil {
 		finishedAt := m.now().UTC()
 		status.State = "failed"

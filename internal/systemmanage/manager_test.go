@@ -1153,8 +1153,8 @@ func TestMaintenanceStatusDetectsSystemdLaunchFailure(t *testing.T) {
 	manager, _, _, _ := testManager(t, runner)
 	now := time.Date(2026, 7, 26, 3, 0, 0, 0, time.UTC)
 	manager.now = func() time.Time { return now }
-	runner.run = func(_ context.Context, name string, _ ...string) ([]byte, error) {
-		if name == "systemctl" {
+	runner.run = func(_ context.Context, name string, arguments ...string) ([]byte, error) {
+		if name == "systemctl" && len(arguments) > 0 && arguments[0] == "show" {
 			return []byte(
 				"LoadState=loaded\nActiveState=failed\nSubState=failed\nResult=exit-code\nExecMainStatus=203\n",
 			), nil
@@ -1165,15 +1165,22 @@ func TestMaintenanceStatusDetectsSystemdLaunchFailure(t *testing.T) {
 	if changed, _, err := manager.startMaintenance(context.Background(), "update", "full"); err != nil || !changed {
 		t.Fatalf("start maintenance: changed=%v err=%v", changed, err)
 	}
+	if strings.Contains(runner.commands[0], "--collect") {
+		t.Fatalf("maintenance launch must retain failed systemd units for inspection: %q", runner.commands[0])
+	}
 	now = now.Add(maintenanceLaunchGrace + time.Second)
 	status := manager.MaintenanceStatus()
 	if status.State != "failed" || status.Stage != "launch_failed" ||
-		status.Progress != 100 || !strings.Contains(status.Message, "exit-code") {
+		status.Progress != 100 || !strings.Contains(status.Message, "exit-code") ||
+		!strings.Contains(status.Message, "ExecMainStatus=203") {
 		t.Fatalf("launch failure was not reconciled: %#v", status)
+	}
+	if !strings.Contains(strings.Join(runner.commands, "\n"), "systemctl reset-failed "+maintenanceUnitPrefix+status.ID) {
+		t.Fatalf("failed maintenance unit was not reset after reconciliation: %#v", runner.commands)
 	}
 }
 
-func TestMaintenanceStatusRejectsCollectedUnitWithoutCompletionReceipt(t *testing.T) {
+func TestMaintenanceStatusDoesNotTreatNotFoundUnitAsCompletionUnverified(t *testing.T) {
 	runner := &fakeRunner{}
 	manager, _, _, _ := testManager(t, runner)
 	now := time.Date(2026, 7, 27, 12, 0, 0, 0, time.UTC)
@@ -1192,10 +1199,37 @@ func TestMaintenanceStatusRejectsCollectedUnitWithoutCompletionReceipt(t *testin
 	}
 	now = now.Add(maintenanceLaunchGrace + time.Second)
 	status := manager.MaintenanceStatus()
+	if status.State != "failed" || status.Stage != "launch_failed" ||
+		status.Progress != 100 || status.FinishedAt == nil ||
+		!strings.Contains(status.Message, "LoadState=not-found") ||
+		strings.Contains(status.Message, "Result=success") {
+		t.Fatalf("not-found unit defaults were misclassified as successful exit: %#v", status)
+	}
+}
+
+func TestMaintenanceStatusRejectsLoadedSuccessfulUnitWithoutCompletionReceipt(t *testing.T) {
+	runner := &fakeRunner{}
+	manager, _, _, _ := testManager(t, runner)
+	now := time.Date(2026, 7, 27, 12, 15, 0, 0, time.UTC)
+	manager.now = func() time.Time { return now }
+	runner.run = func(_ context.Context, name string, _ ...string) ([]byte, error) {
+		if name == "systemctl" {
+			return []byte(
+				"LoadState=loaded\nActiveState=inactive\nSubState=dead\nResult=success\nExecMainStatus=0\n",
+			), nil
+		}
+		return nil, nil
+	}
+
+	if changed, _, err := manager.startMaintenance(context.Background(), "update", "full"); err != nil || !changed {
+		t.Fatalf("start maintenance: changed=%v err=%v", changed, err)
+	}
+	now = now.Add(maintenanceLaunchGrace + time.Second)
+	status := manager.MaintenanceStatus()
 	if status.State != "failed" || status.Stage != "completion_unverified" ||
 		status.Progress != 100 || status.FinishedAt == nil ||
 		!strings.Contains(status.Message, "未写入任务完成凭据") {
-		t.Fatalf("collected unit without completion receipt was trusted: %#v", status)
+		t.Fatalf("loaded unit without completion receipt was trusted: %#v", status)
 	}
 }
 

@@ -590,7 +590,7 @@ func TestValidSystemLogCleanupRequestRejectsUnrelatedFields(t *testing.T) {
 func TestStartLogCleanupUsesNarrowSystemdSandbox(t *testing.T) {
 	runner := &fakeRunner{}
 	manager, _, _, _ := testManager(t, runner)
-	manager.executable = filepath.Join(t.TempDir(), "kejilion-agent")
+	manager.executable = "/home/docker/kpanel/bin/kejilion-agent"
 	changed, _, taskID, err := manager.startMaintenanceTask(context.Background(), "log-cleanup", "retain-3d")
 	if err != nil || !changed {
 		t.Fatalf("changed=%v err=%v", changed, err)
@@ -604,15 +604,19 @@ func TestStartLogCleanupUsesNarrowSystemdSandbox(t *testing.T) {
 		"systemd-run ",
 		"--property=TimeoutStartSec=10min",
 		"--property=ProtectSystem=strict",
+		"--property=ProtectHome=read-only",
 		"--property=ReadWritePaths=" + manager.stateDir + " -/var/log/journal -/run/log/journal",
 		"--property=NoNewPrivileges=yes",
 		"--property=CapabilityBoundingSet=",
 		"--property=RestrictAddressFamilies=AF_UNIX",
-		"maintenance-run --state-dir " + manager.stateDir + " log-cleanup-retain-3d",
+		"/home/docker/kpanel/bin/kejilion-agent maintenance-run --state-dir " + manager.stateDir + " log-cleanup-retain-3d",
 	} {
 		if !strings.Contains(command, required) {
 			t.Fatalf("systemd sandbox missing %q: %s", required, command)
 		}
+	}
+	if strings.Contains(command, "ProtectHome=yes") || strings.Contains(command, "--collect") {
+		t.Fatalf("log cleanup sandbox breaks /home agent exec or hides failed units: %s", command)
 	}
 	if strings.Contains(command, "AF_INET") || strings.Contains(command, "NoNewPrivileges=no") {
 		t.Fatalf("log cleanup inherited broad maintenance sandbox: %s", command)

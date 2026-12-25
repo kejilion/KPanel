@@ -226,6 +226,75 @@ func TestSpecRejectsUnsafeNamesAndPaths(t *testing.T) {
 	}
 }
 
+func TestLaunchSystemdRetainFailedOmitsCollectAndResetFailedClearsUnit(t *testing.T) {
+	runner := &fakeRunner{paths: map[string]string{
+		"systemd-run": filepath.Join(t.TempDir(), "systemd-run"),
+	}}
+	spec := testSpec(t)
+	spec.RetainFailed = true
+	if err := Launch(context.Background(), runner, spec); err != nil {
+		t.Fatal(err)
+	}
+	if len(runner.calls) != 1 {
+		t.Fatalf("calls = %#v", runner.calls)
+	}
+	if slices.Contains(runner.calls[0], "--collect") {
+		t.Fatalf("RetainFailed launch unexpectedly passed --collect: %#v", runner.calls[0])
+	}
+	if !slices.Contains(runner.calls[0], "--no-block") {
+		t.Fatalf("RetainFailed launch missing --no-block: %#v", runner.calls[0])
+	}
+	if err := ResetFailed(context.Background(), runner, spec); err != nil {
+		t.Fatal(err)
+	}
+	if len(runner.calls) != 2 || !slices.Equal(runner.calls[1], []string{"systemctl", "reset-failed", spec.Unit}) {
+		t.Fatalf("ResetFailed call = %#v", runner.calls[1])
+	}
+}
+
+func TestInspectSystemdDoesNotTreatNotFoundDefaultsAsSuccessful(t *testing.T) {
+	runner := &fakeRunner{paths: map[string]string{
+		"systemd-run": filepath.Join(t.TempDir(), "systemd-run"),
+	}}
+	spec := testSpec(t)
+
+	runner.run = func(string, ...string) ([]byte, error) {
+		return []byte("LoadState=not-found\nActiveState=inactive\nSubState=dead\nResult=success\nExecMainStatus=0\n"), nil
+	}
+	notFoundState, err := Inspect(context.Background(), runner, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if notFoundState.Loaded || notFoundState.Successful || notFoundState.Failed || !notFoundState.Known {
+		t.Fatalf("LoadState=not-found misclassified: %#v", notFoundState)
+	}
+	if strings.Contains(notFoundState.Detail, "Result=success") || strings.Contains(notFoundState.Detail, "ExecMainStatus=0") {
+		t.Fatalf("LoadState=not-found leaked misleading systemd defaults: %q", notFoundState.Detail)
+	}
+
+	runner.run = func(string, ...string) ([]byte, error) {
+		return []byte("LoadState=loaded\nActiveState=failed\nSubState=failed\nResult=exit-code\nExecMainStatus=203\n"), nil
+	}
+	failedState, err := Inspect(context.Background(), runner, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !failedState.Loaded || !failedState.Failed || failedState.Successful || failedState.Running {
+		t.Fatalf("203/EXEC failed unit misclassified: %#v", failedState)
+	}
+
+	runner.run = func(string, ...string) ([]byte, error) {
+		return []byte("LoadState=loaded\nActiveState=inactive\nSubState=dead\nResult=success\nExecMainStatus=0\n"), nil
+	}
+	loadedSuccessState, err := Inspect(context.Background(), runner, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !loadedSuccessState.Loaded || !loadedSuccessState.Successful || loadedSuccessState.Failed {
+		t.Fatalf("loaded successful unit misclassified: %#v", loadedSuccessState)
+	}
+}
+
 func argumentAfter(arguments []string, name string) string {
 	for index := range arguments {
 		if arguments[index] == name && index+1 < len(arguments) {
