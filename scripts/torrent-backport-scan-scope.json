@@ -1,19 +1,19 @@
 {
   "schemaVersion": 1,
-  "observedAt": "2026-12-23",
-  "expiresAt": "2027-01-06",
+  "observedAt": "2026-12-25",
+  "expiresAt": "2027-01-08",
   "owner": "KPanel release maintainers",
   "sourceManifestSha256": "d71dfdf7706b65bcc97fde40b8c44081164bb525be11c12d01a30f500e9a6965",
   "sourceManifestEncoding": "SHA256 of UTF-8 MODULE@VERSION followed by a space and the Go h1 module content checksum; go mod verify checks the downloaded archive and extracted module.",
   "selectedGraphSha256": "5f7bf8be77ca7286f0fd9327115e78443803ebc9b8cbbd26eae2e7693af12cda",
   "buildTargetFilesSha256": {
-    "Dockerfile": "cac203da4203869a5246ff8e6f6fb0b6735ffeb5b20d06101e722c2ff8612f75",
+    "Dockerfile": "8082c7d255f553fcdecc96ec513e84b7a16a0b3efc1c283045a635f26767bab1",
     ".github/workflows/release.yml": "a4d7cdde19a983f05b9352a2b66b63f91e8b3fb6a14dcdb629696234dd4c3e12",
     "scripts/build-mcp-clients.sh": "29b0e82668f585aa46d10432912e1050954430cfac6a0550dd408d728979e113",
     "Makefile": "c4aba38a7e5cbb48e67b9e358a93a705856dc42db0cda24c07b3c4ec8b25a034"
   },
-  "closureSha256": "8d686665e4a3d7e0d72e4db733297b94abcc7899b9825fedb0a71cafe8830b25",
-  "firstPartySourceSha256": "463ab6c1fae0e10395d4ee2a9eb150a806cea58fcbc61caa3a2ec45d7d455e4f",
+  "closureSha256": "6b40da2b1d86a3738c9ddb927726b1f8fa015398b4a0bbd369e8b0444300d88f",
+  "firstPartySourceSha256": "0dca8970f48c1f3ba01336e30689a2e4a98ea4ec83afa222ae58c5bb3a8c2c5e",
   "buildTargetHashEncoding": "UTF-8 with LF line endings",
   "closureEncoding": "SHA256 of JSON.stringify of ordered OS/architecture rows; packages sorted by import path; path, module and selected version; stdlib go1.27.4; main-module packages additionally bind relative sourceDirectory and sorted actual GoFiles.",
   "firstPartySourceEncoding": "SHA256 of JSON.stringify of all cmd/internal Go source path and SHA256 pairs sorted by relative path; contents normalized to UTF-8 LF. All actual main-module production GoFiles must be covered. Generated .pb.go and .proto files or symlinks require a new review.",
@@ -208,8 +208,8 @@
     "mainAutomation20261209EvidenceSha256": "201b69acaa53d0d0b0f6dbe077e44e8bcd0b21108e22f655b0bdae7123a69797",
     "mainAutomation20261209Summary": "Exact origin/main 66fda070 Go 1.27.4 canonical inventory reproduced the existing source, module graph, build-target and six-target closure identities; 1,353 first-party source files, 114 production / 474 selected / 147 standalone modules, and closures 683/682/239/238/342/341 packages. The 42 finding IDs and dispositions are unchanged. This records source identity and a renewed 14-day observation window only; local Trivy was not run and exact GitHub CI remains required.",
     "scanObservation": {
-      "observedAt": "2026-12-23",
-      "expiresAt": "2027-01-06",
+      "observedAt": "2026-12-25",
+      "expiresAt": "2027-01-08",
       "workflowRunId": "51250921543",
       "sourceWorkflowRunId": "51247881500",
       "candidateSha": "209f328345e7213d0d408d5e28690ddf29a26e20",
@@ -218,7 +218,7 @@
       "workflowFileSha256": "22cfb31c7a991d0d484ecfb6f9d2ff7b3370be37f663f6efa67f3f09dbce4ff7",
       "scanAnnotationsSha256": "4f728a2cbd4e80195eed4bdd7071ea56c59e214a2e4dce1eae318d78a3327b92",
       "receiptSha256": "fd17ee12fbd40cd3af36c8279659b4e7d75bbe3f06a61ff831c140d6d963afa8",
-      "bindingSha256": "2d754f80dcc52d68bc315cf73980d42b85088c3892364f000b66ba6fe918306b"
+      "bindingSha256": "64e7c8008831e84b09243e80ef3a107b50eaeb7833b452ef6a8fd97855b0a98c"
     }
   },
   "findings": [
