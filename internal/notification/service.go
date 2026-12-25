@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/kejilion/kejilion-panel/internal/cluster"
 	"github.com/kejilion/kejilion-panel/internal/contract"
@@ -78,10 +79,11 @@ type Service struct {
 	sustain           int
 	repeat            time.Duration
 
-	opMu    sync.Mutex
-	mu      sync.Mutex
-	alerts  map[string]alertState
-	traffic map[string]trafficSample
+	opMu             sync.Mutex
+	mu               sync.Mutex
+	alerts           map[string]alertState
+	traffic          map[string]trafficSample
+	diskAlertBuckets map[string][]time.Time
 
 	panelLogins  chan PanelLogin
 	backupSource func() BackupStatus
@@ -159,8 +161,9 @@ func NewService(config Config) (*Service, error) {
 		store:    store, history: history, hosts: config.Hosts, hostExpiries: config.HostExpiries, hostTrafficLimits: config.HostTrafficLimits, telegram: config.Telegram, robots: config.Robots, timezone: config.Timezone, now: config.Now,
 		evaluation: config.EvaluationInterval, sustain: config.SustainSamples,
 		repeat: config.RepeatInterval, alerts: make(map[string]alertState),
-		traffic:     make(map[string]trafficSample),
-		panelLogins: make(chan PanelLogin, panelLoginQueueSize),
+		traffic:          make(map[string]trafficSample),
+		diskAlertBuckets: make(map[string][]time.Time),
+		panelLogins:      make(chan PanelLogin, panelLoginQueueSize),
 	}
 	for key, value := range historyState.Alerts {
 		service.alerts[key] = value
@@ -635,12 +638,25 @@ func (s *Service) evaluate(parent context.Context) error {
 			event.HostName = host.ID
 		}
 		if kind == "recovery" {
+			diskLabel := ""
+			if rule == "disk" {
+				diskLabel = extractDiskMetricLabelFromMessage(message)
+			}
+			fallbackID := ""
 			for i := len(history.Events) - 1; i >= 0; i-- {
 				previous := history.Events[i]
 				if previous.HostID == host.ID && previous.Rule == rule && previous.Kind == "alert" {
-					event.RelatedEventID = previous.ID
-					break
+					if diskLabel == "" || strings.Contains(previous.Message, diskLabel) {
+						event.RelatedEventID = previous.ID
+						break
+					}
+					if fallbackID == "" {
+						fallbackID = previous.ID
+					}
 				}
+			}
+			if event.RelatedEventID == "" {
+				event.RelatedEventID = fallbackID
 			}
 		}
 		if canDeliver {
@@ -745,7 +761,13 @@ func (s *Service) handleThresholdEntry(
 	if value < threshold {
 		return s.handleThresholdRecoveryEntry(host, ruleKey, stateKey, metricLabel, value, unit, ephemeralWhenHealthy, locale, now, send)
 	}
-	state, tracked := s.reserveAlertState(stateKey)
+	var state alertState
+	var tracked bool
+	if ruleKey == "disk" && ephemeralWhenHealthy {
+		state, tracked = s.reserveSecondaryDiskAlertState(host.ID, stateKey)
+	} else {
+		state, tracked = s.reserveAlertState(stateKey)
+	}
 	if !tracked {
 		return false
 	}
@@ -1056,6 +1078,11 @@ func (s *Service) pruneHostState(hosts []cluster.Host) bool {
 	for hostID := range s.traffic {
 		if _, ok := known[hostID]; !ok {
 			delete(s.traffic, hostID)
+		}
+	}
+	for hostID := range s.diskAlertBuckets {
+		if _, ok := known[hostID]; !ok {
+			delete(s.diskAlertBuckets, hostID)
 		}
 	}
 	s.mu.Unlock()
@@ -1453,7 +1480,8 @@ func notificationTimezone(value time.Time) string {
 func safeMessageText(value string) string {
 	value = strings.TrimSpace(value)
 	value = strings.Map(func(character rune) rune {
-		if character < ' ' || character == '\u007f' {
+		if character < ' ' || character == '\u007f' || unicode.Is(unicode.Cf, character) ||
+			character == '\u2028' || character == '\u2029' {
 			return -1
 		}
 		return character

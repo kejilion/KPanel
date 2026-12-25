@@ -1,18 +1,25 @@
 package contract
 
 import (
+	"encoding/json"
 	"math"
+	"path"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 const (
-	MaxReportedDisks           = 32
-	MaxDiskSummaryPayloadBytes = 32 << 10
-	DiskDeviceMaxRunes         = 256
-	DiskMountPointMaxRunes     = 256
-	DiskFileSystemMaxRunes     = 64
-	maxSafeJSONIntegerDisk     = uint64(1<<53 - 1)
+	MaxReportedDisks              = 32
+	MaxDiskSummaryBytes           = 24 << 10
+	MaxDiskSummaryPayloadBytes    = 32 << 10
+	DiskDeviceMaxRunes            = 256
+	DiskSummaryDeviceMaxBytes     = 512
+	DiskMountPointMaxRunes        = 256
+	DiskSummaryMountPointMaxBytes = 512
+	DiskFileSystemMaxRunes        = 64
+	DiskSummaryFileSystemMaxBytes = 128
+	maxSafeJSONIntegerDisk        = uint64(1<<53 - 1)
 )
 
 // SelectPrimaryDisk chooses the single summary disk used by legacy telemetry,
@@ -44,45 +51,46 @@ func ValidDiskSummaries(disks []DiskSummary) bool {
 	}
 	seen := make(map[string]bool, len(disks))
 	for _, disk := range disks {
-		if disk.MountPoint == "" ||
-			!validDiskText(disk.MountPoint, DiskMountPointMaxRunes) ||
-			(disk.Device != "" && !validDiskText(disk.Device, DiskDeviceMaxRunes)) ||
-			(disk.FileSystem != "" && !validDiskText(disk.FileSystem, DiskFileSystemMaxRunes)) ||
-			disk.TotalBytes > maxSafeJSONIntegerDisk ||
-			disk.UsedBytes > disk.TotalBytes ||
-			math.IsNaN(disk.UsagePercent) || math.IsInf(disk.UsagePercent, 0) ||
-			disk.UsagePercent < 0 || disk.UsagePercent > 100 ||
-			seen[disk.MountPoint] {
+		if !validDiskSummary(disk) || seen[disk.MountPoint] {
 			return false
 		}
 		seen[disk.MountPoint] = true
 	}
-	return true
+	if len(disks) == 0 {
+		return true
+	}
+	encoded, err := json.Marshal(disks)
+	return err == nil && len(encoded) <= MaxDiskSummaryBytes
 }
 
 // BoundDiskSummaries filters and caps locally collected disks for bounded
-// telemetry reporting.
+// telemetry reporting, keeping the marshaled JSON within MaxDiskSummaryBytes.
 func BoundDiskSummaries(disks []DiskSummary) []DiskSummary {
 	if len(disks) == 0 {
 		return nil
 	}
 	result := make([]DiskSummary, 0, min(len(disks), MaxReportedDisks))
 	seen := make(map[string]bool, min(len(disks), MaxReportedDisks))
+	encodedBytes := 2 // JSON array brackets "[]"
 	for _, disk := range disks {
 		if len(result) >= MaxReportedDisks {
 			break
 		}
-		if disk.MountPoint == "" ||
-			!validDiskText(disk.MountPoint, DiskMountPointMaxRunes) ||
-			(disk.Device != "" && !validDiskText(disk.Device, DiskDeviceMaxRunes)) ||
-			(disk.FileSystem != "" && !validDiskText(disk.FileSystem, DiskFileSystemMaxRunes)) ||
-			disk.TotalBytes == 0 || disk.TotalBytes > maxSafeJSONIntegerDisk ||
-			disk.UsedBytes > disk.TotalBytes ||
-			math.IsNaN(disk.UsagePercent) || math.IsInf(disk.UsagePercent, 0) ||
-			disk.UsagePercent < 0 || disk.UsagePercent > 100 ||
-			seen[disk.MountPoint] {
+		if !validDiskSummary(disk) || seen[disk.MountPoint] {
 			continue
 		}
+		entry, err := json.Marshal(disk)
+		if err != nil {
+			continue
+		}
+		delta := len(entry)
+		if len(result) > 0 {
+			delta++ // JSON comma separator
+		}
+		if encodedBytes+delta > MaxDiskSummaryBytes {
+			continue
+		}
+		encodedBytes += delta
 		seen[disk.MountPoint] = true
 		result = append(result, disk)
 	}
@@ -101,14 +109,34 @@ func CloneDiskSummaries(disks []DiskSummary) []DiskSummary {
 	return append([]DiskSummary(nil), disks...)
 }
 
-func validDiskText(value string, maxRunes int) bool {
+func validDiskSummary(disk DiskSummary) bool {
+	return validDiskMountPoint(disk.MountPoint) &&
+		(disk.Device == "" || validDiskText(disk.Device, DiskDeviceMaxRunes, DiskSummaryDeviceMaxBytes)) &&
+		(disk.FileSystem == "" || validDiskText(disk.FileSystem, DiskFileSystemMaxRunes, DiskSummaryFileSystemMaxBytes)) &&
+		disk.TotalBytes > 0 && disk.TotalBytes <= maxSafeJSONIntegerDisk &&
+		disk.UsedBytes <= disk.TotalBytes &&
+		!math.IsNaN(disk.UsagePercent) && !math.IsInf(disk.UsagePercent, 0) &&
+		disk.UsagePercent >= 0 && disk.UsagePercent <= 100
+}
+
+func validDiskMountPoint(value string) bool {
+	if !validDiskText(value, DiskMountPointMaxRunes, DiskSummaryMountPointMaxBytes) {
+		return false
+	}
+	return path.IsAbs(value) && path.Clean(value) == value
+}
+
+func validDiskText(value string, maxRunes, maxBytes int) bool {
+	if len(value) == 0 || len(value) > maxBytes || !utf8.ValidString(value) {
+		return false
+	}
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" || trimmed != value {
 		return false
 	}
 	count := 0
 	for _, r := range value {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == '\u2028' || r == '\u2029' {
 			return false
 		}
 		count++

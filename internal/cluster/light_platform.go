@@ -158,6 +158,7 @@ func applyLightPlatform(host *Host, record lightHostRecord) {
 	host.TerminalAvailable = false
 	host.FileManagementAvailable = false
 	host.LightHealth = nil
+	host.Disks = nil
 	host.LastSnapshot = nil
 	host.State = HostOffline
 	host.Scope = SummaryScope

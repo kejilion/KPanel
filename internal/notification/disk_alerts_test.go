@@ -207,3 +207,115 @@ func TestMultiDiskWindowsDrivesAndLongMountKeyBounds(t *testing.T) {
 		t.Fatal("empty host unexpectedly returned disks")
 	}
 }
+
+func TestMultiDiskAlertsRateLimitChurnBoundStateAndSanitizeLabels(t *testing.T) {
+	clock := &notificationTestClock{now: time.Date(2026, 12, 25, 14, 0, 0, 0, time.UTC)}
+	source := newNotificationTestHost(clock.Now())
+	source.host.Name = "Untrusted-Node"
+	makeDisks := func(prefix string, count int) []contract.DiskSummary {
+		disks := make([]contract.DiskSummary, 0, count)
+		for i := range count {
+			disks = append(disks, contract.DiskSummary{
+				Device:       "/dev/vd0",
+				MountPoint:   prefix + strings.Repeat("x", i%3+1) + string(rune('a'+i%26)),
+				FileSystem:   "ext4",
+				TotalBytes:   100 << 30,
+				UsedBytes:    99 << 30,
+				UsagePercent: 99,
+			})
+		}
+		return disks
+	}
+	source.host.Disks = makeDisks("/v1-", 24)
+	source.host.LastSnapshot.Telemetry.Disk = contract.SelectPrimaryDisk(source.host.Disks)
+	service, robots, _ := newDiskAlertTestService(t, source, clock, "zh-CN")
+
+	// Pre-populate an active legacy ":disk" slot on a non-root multi-disk host
+	// to verify it is cleaned up once per-mount keys take over (L3).
+	service.setAlertState("host-1:disk", alertState{Active: true})
+
+	// Evaluate multiple times while rotating fake mount names within the 5m window.
+	for round := range 4 {
+		clock.Advance(30 * time.Second)
+		source.host.Disks = makeDisks("/v"+string(rune('1'+round))+"-", 24)
+		source.host.LastSnapshot.Telemetry.CollectedAt = clock.Now()
+		if err := service.evaluate(context.Background()); err != nil {
+			t.Fatalf("evaluate(round %d) error = %v", round, err)
+		}
+	}
+
+	_, _, messages := robots.calls()
+	// 1 validation test + at most maxDiskEventsPerHostWindow (4) disk alerts across all rounds.
+	if len(messages) > 1+maxDiskEventsPerHostWindow {
+		t.Fatalf("alert storm bypassed per-host quota: got %d messages (want <= %d)", len(messages), 1+maxDiskEventsPerHostWindow)
+	}
+	states := service.alertStateSnapshot()
+	if _, exists := states["host-1:disk"]; exists {
+		t.Fatal("active legacy :disk state leaked on non-root multi-disk host")
+	}
+	secondaryCount := 0
+	for key := range states {
+		if strings.HasPrefix(key, "host-1:disk:") {
+			secondaryCount++
+		}
+	}
+	if secondaryCount > maxSecondaryDiskAlertStatesPerHost {
+		t.Fatalf("secondary disk alert states = %d, want <= %d", secondaryCount, maxSecondaryDiskAlertStatesPerHost)
+	}
+
+	// Verify label sanitization neutralizes mentions, URLs, bidi, and line separators.
+	label := diskAlertDisplayLabel("/run/media/u/@everyone <https://evil.example/a>\u202E\u2028"+strings.Repeat("z", 120), "en-US")
+	if strings.ContainsAny(label, "@<>[]\u202E\u2028") || strings.Contains(label, "://") {
+		t.Fatalf("unsanitized disk display label: %q", label)
+	}
+	if len([]rune(label)) > diskAlertDisplayMaxRunes {
+		t.Fatalf("disk display label exceeded max runes: %d", len([]rune(label)))
+	}
+}
+
+func TestMultiDiskRecoveryMatchesOwnRelatedEventID(t *testing.T) {
+	clock := &notificationTestClock{now: time.Date(2026, 12, 25, 14, 0, 0, 0, time.UTC)}
+	source := newNotificationTestHost(clock.Now())
+	source.host.Disks = []contract.DiskSummary{
+		{Device: "/dev/vda1", MountPoint: "/", FileSystem: "ext4", TotalBytes: 100 << 30, UsedBytes: 30 << 30, UsagePercent: 30},
+		{Device: "/dev/vdb1", MountPoint: "/vol1", FileSystem: "btrfs", TotalBytes: 100 << 30, UsedBytes: 95 << 30, UsagePercent: 95},
+	}
+	source.host.LastSnapshot.Telemetry.Disk = contract.SelectPrimaryDisk(source.host.Disks)
+	service, _, _ := newDiskAlertTestService(t, source, clock, "zh-CN")
+
+	// Alert /vol1 first.
+	if err := service.evaluate(context.Background()); err != nil {
+		t.Fatalf("evaluate(/vol1 alert) error = %v", err)
+	}
+	// Alert / second.
+	clock.Advance(1 * time.Minute)
+	source.host.Disks[0].UsagePercent = 96
+	source.host.LastSnapshot.Telemetry.Disk.UsagePercent = 96
+	source.host.LastSnapshot.Telemetry.CollectedAt = clock.Now()
+	if err := service.evaluate(context.Background()); err != nil {
+		t.Fatalf("evaluate(/ alert) error = %v", err)
+	}
+	// Recover /vol1 while / stays alerting; RelatedEventID must point to /vol1's alert, not /.
+	clock.Advance(1 * time.Minute)
+	source.host.Disks[1].UsagePercent = 50
+	source.host.LastSnapshot.Telemetry.CollectedAt = clock.Now()
+	if err := service.evaluate(context.Background()); err != nil {
+		t.Fatalf("evaluate(/vol1 recovery) error = %v", err)
+	}
+	history, err := service.history.snapshot()
+	if err != nil {
+		t.Fatalf("history.snapshot() error = %v", err)
+	}
+	var vol1AlertID, vol1RecoveryRelatedID string
+	for _, event := range history.Events {
+		if event.Kind == "alert" && strings.Contains(event.Message, "（/vol1）") {
+			vol1AlertID = event.ID
+		}
+		if event.Kind == "recovery" && strings.Contains(event.Message, "（/vol1）") {
+			vol1RecoveryRelatedID = event.RelatedEventID
+		}
+	}
+	if vol1AlertID == "" || vol1RecoveryRelatedID != vol1AlertID {
+		t.Fatalf("/vol1 recovery RelatedEventID = %q, want %q", vol1RecoveryRelatedID, vol1AlertID)
+	}
+}

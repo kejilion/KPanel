@@ -45,11 +45,14 @@ func TestLightCapabilityProbeIsAuthenticatedReadOnlyAndReplaySafe(t *testing.T) 
 func TestUnsupportedLightHostProjectionHasNoDerivedCapabilities(t *testing.T) {
 	now := time.Now().UTC()
 	snapshot := HostSnapshot{ReceivedAt: now,
-		Telemetry: contract.HostTelemetry{OSID: "debian", OSLike: []string{"debian"}}}
+		Telemetry: contract.HostTelemetry{
+			OSID: "debian", OSLike: []string{"debian"},
+			Disks: []contract.DiskSummary{{Device: "/dev/vda1", MountPoint: "/", FileSystem: "ext4", TotalBytes: 100, UsedBytes: 50, UsagePercent: 50}},
+		}}
 	record := lightHostRecord{Platform: "unsupported", LastSnapshot: &snapshot}
 	host := publicLightHostWithCapabilities(record, now, true, true)
 	if host.Platform != "unknown" || host.State != HostOffline || host.TerminalAvailable || host.FileManagementAvailable ||
-		host.LastSnapshot != nil || host.LightHealth != nil {
+		host.LastSnapshot != nil || host.LightHealth != nil || host.Disks != nil {
 		t.Fatalf("unsupported host = %#v", host)
 	}
 	copy := cloneSnapshot(&snapshot)

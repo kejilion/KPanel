@@ -658,7 +658,7 @@ func diskSummaries(data string, usage func(string) (uint64, uint64, float64, boo
 			UsagePercent: usagePercent,
 		})
 	}
-	return result
+	return contract.BoundDiskSummaries(result)
 }
 
 func diskCapacity(blocks, free, available, blockSize uint64) (
@@ -726,7 +726,7 @@ func localDiskFilesystem(fs string) bool {
 	switch fs {
 	case "ext2", "ext3", "ext4", "xfs", "btrfs", "zfs",
 		"vfat", "msdos", "exfat", "ntfs", "ntfs3",
-		"f2fs", "jfs", "reiserfs", "bcachefs", "ufs", "nilfs2", "ocfs2", "gfs2":
+		"f2fs", "jfs", "reiserfs", "bcachefs", "ufs", "nilfs2":
 		return true
 	default:
 		return false
@@ -734,6 +734,11 @@ func localDiskFilesystem(fs string) bool {
 }
 
 func excludedMountDevice(device, mountPoint string) bool {
+	for _, r := range device {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == '\u2028' || r == '\u2029' {
+			return true
+		}
+	}
 	if mountPoint == "/" {
 		return false
 	}

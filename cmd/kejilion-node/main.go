@@ -432,7 +432,7 @@ func sendLightReport(ctx context.Context, config nodeConfig, secret []byte, payl
 	if !config.ChecksSync {
 		payload.Capabilities = nil
 	}
-	body, err := json.Marshal(payload)
+	body, err := marshalBoundedLightReport(payload, cluster.MaxSummaryBytes)
 	if err != nil {
 		return config, 0, err
 	}
@@ -464,6 +464,32 @@ func sendLightReport(ctx context.Context, config nodeConfig, secret []byte, payl
 	return enableSSHLoginCapability(config, responseHeaders), elapsedMilliseconds(time.Since(requestStartedAt)), nil
 }
 
+func marshalBoundedLightReport(payload reportRequest, maxBytes int) ([]byte, error) {
+	body, err := json.Marshal(payload)
+	if err != nil || maxBytes <= 0 || len(body) <= maxBytes {
+		return body, err
+	}
+	if len(payload.Telemetry.Disks) > 0 {
+		payload.Telemetry.Disks = nil
+		body, err = json.Marshal(payload)
+		if err != nil || len(body) <= maxBytes {
+			return body, err
+		}
+	}
+	if payload.Telemetry.ServiceChecks != nil {
+		payload.Telemetry.ServiceChecks = nil
+		body, err = json.Marshal(payload)
+		if err != nil || len(body) <= maxBytes {
+			return body, err
+		}
+	}
+	if payload.Health != nil {
+		payload.Health = nil
+		body, err = json.Marshal(payload)
+	}
+	return body, err
+}
+
 func enableSSHLoginCapability(config nodeConfig, headers http.Header) nodeConfig {
 	config.SSHLogin = hasResponseCapability(headers, cluster.SSHLoginCapability)
 	config.Health = hasResponseCapability(headers, cluster.LightHealthCapability)
@@ -484,7 +510,9 @@ func nodeReportCapabilities(config nodeConfig) []string {
 }
 
 func shouldRetryLightReportWithoutSSHLogin(status int) bool {
-	return status == http.StatusBadRequest || status == http.StatusUnprocessableEntity
+	return status == http.StatusBadRequest ||
+		status == http.StatusUnprocessableEntity ||
+		status == http.StatusRequestEntityTooLarge
 }
 
 func signedLightNodeHeaders(

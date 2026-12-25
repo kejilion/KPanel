@@ -69,4 +69,20 @@ describe('diskVolumes', () => {
     expect(summary).toContain('系统盘 (/) · 25% (250/1000)')
     expect(summary).toContain('/vol1 · 80% (6400/8000)')
   })
+
+  it('caps normalized disk counts and strips unsafe control or bidi characters', () => {
+    const raw: DiskVolume[] = Array.from({ length: 40 }, (_, i) => ({
+      device: `/dev/sd\u202E${i}`,
+      mountPoint: `/vol\u202E${i}\u2028`,
+      fileSystem: 'ext4\u200F',
+      totalBytes: 1_000,
+      usedBytes: 500,
+      usagePercent: 50,
+    }))
+    const normalized = normalizeDiskVolumes(raw)
+    expect(normalized).toHaveLength(32)
+    expect(normalized[0]?.mountPoint).toBe('/vol0')
+    expect(normalized[0]?.device).toBe('/dev/sd0')
+    expect(normalized[0]?.fileSystem).toBe('ext4')
+  })
 })

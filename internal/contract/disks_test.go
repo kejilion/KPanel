@@ -1,8 +1,10 @@
 package contract
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -35,13 +37,20 @@ func TestValidAndBoundDiskSummariesEnforceBounds(t *testing.T) {
 		t.Fatal("expected valid disks")
 	}
 	for name, bad := range map[string][]DiskSummary{
-		"empty mount":     {{MountPoint: "", TotalBytes: 100}},
-		"control char":    {{MountPoint: "/vol1\n", TotalBytes: 100}},
-		"duplicate mount": {{MountPoint: "/", TotalBytes: 100}, {MountPoint: "/", TotalBytes: 200}},
-		"used > total":    {{MountPoint: "/", TotalBytes: 100, UsedBytes: 101}},
-		"percent > 100":   {{MountPoint: "/", TotalBytes: 100, UsagePercent: 101}},
-		"nan percent":     {{MountPoint: "/", TotalBytes: 100, UsagePercent: math.NaN()}},
-		"over max count":  makeTooManyDisks(MaxReportedDisks + 1),
+		"empty mount":       {{MountPoint: "", TotalBytes: 100}},
+		"relative mount":    {{MountPoint: "vol1", TotalBytes: 100}},
+		"hash prefix mount": {{MountPoint: "#deadbeef", TotalBytes: 100}},
+		"unclean mount":     {{MountPoint: "/vol1/", TotalBytes: 100}},
+		"zero total bytes":  {{MountPoint: "/", TotalBytes: 0, UsagePercent: 99}},
+		"control char":      {{MountPoint: "/vol1\n", TotalBytes: 100}},
+		"bidi override":     {{MountPoint: "/vol1\u202E", TotalBytes: 100}},
+		"line separator":    {{MountPoint: "/vol1\u2028", TotalBytes: 100}},
+		"invalid utf8":      {{MountPoint: "/vol1\xff", TotalBytes: 100}},
+		"duplicate mount":   {{MountPoint: "/", TotalBytes: 100}, {MountPoint: "/", TotalBytes: 200}},
+		"used > total":      {{MountPoint: "/", TotalBytes: 100, UsedBytes: 101}},
+		"percent > 100":     {{MountPoint: "/", TotalBytes: 100, UsagePercent: 101}},
+		"nan percent":       {{MountPoint: "/", TotalBytes: 100, UsagePercent: math.NaN()}},
+		"over max count":    makeTooManyDisks(MaxReportedDisks + 1),
 	} {
 		if ValidDiskSummaries(bad) {
 			t.Fatalf("%s unexpectedly passed validation", name)
@@ -50,6 +59,29 @@ func TestValidAndBoundDiskSummariesEnforceBounds(t *testing.T) {
 	bounded := BoundDiskSummaries(makeTooManyDisks(MaxReportedDisks + 5))
 	if len(bounded) != MaxReportedDisks {
 		t.Fatalf("bounded len = %d, want %d", len(bounded), MaxReportedDisks)
+	}
+	// Multi-byte UTF-8 entries must stay within MaxDiskSummaryBytes.
+	largeUTF8 := make([]DiskSummary, 0, MaxReportedDisks)
+	for i := range MaxReportedDisks {
+		largeUTF8 = append(largeUTF8, DiskSummary{
+			Device:       "/dev/mapper/" + strings.Repeat("盘", 120),
+			MountPoint:   fmt.Sprintf("/mnt/%s-%d", strings.Repeat("卷", 120), i),
+			FileSystem:   "btrfs",
+			TotalBytes:   1 << 40,
+			UsedBytes:    1 << 39,
+			UsagePercent: 50,
+		})
+	}
+	if ValidDiskSummaries(largeUTF8) {
+		t.Fatal("oversized UTF-8 disk list unexpectedly passed ValidDiskSummaries")
+	}
+	capped := BoundDiskSummaries(largeUTF8)
+	if len(capped) == 0 || !ValidDiskSummaries(capped) {
+		t.Fatalf("BoundDiskSummaries did not produce a valid bounded list: len=%d", len(capped))
+	}
+	encoded, err := json.Marshal(capped)
+	if err != nil || len(encoded) > MaxDiskSummaryBytes {
+		t.Fatalf("capped JSON size = %d (err=%v), want <= %d", len(encoded), err, MaxDiskSummaryBytes)
 	}
 }
 

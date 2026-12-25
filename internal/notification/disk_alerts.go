@@ -11,6 +11,14 @@ import (
 	"github.com/kejilion/kejilion-panel/internal/contract"
 )
 
+const (
+	maxSecondaryDiskAlertStatesPerHost = 8
+	reservedCoreAlertStates            = 256
+	maxDiskEventsPerHostTick           = 2
+	maxDiskEventsPerHostWindow         = 4
+	diskAlertDisplayMaxRunes           = 96
+)
+
 func (s *Service) handleDiskAlerts(
 	host cluster.Host,
 	threshold float64,
@@ -45,9 +53,22 @@ func (s *Service) handleDiskAlerts(
 
 	changed := s.pruneDiskAlertStates(host.ID, activeKeys)
 	if !hasRootMount {
-		// Windows multi-disk nodes track each fixed drive under an explicit
-		// per-drive key; drop an idle legacy ":disk" entry if one existed.
-		changed = s.pruneIdleAlertState(host.ID+":disk") || changed
+		// Non-root multi-disk hosts (such as Windows multi-drive nodes) track
+		// every volume under an explicit per-mount key; remove any legacy
+		// ":disk" slot (even if previously active) so it cannot leak forever.
+		changed = s.deleteAlertStateIfPresent(host.ID+":disk") || changed
+	}
+
+	tickDispatches := 0
+	rateLimitedSend := func(target cluster.Host, rule, kind, message string) (bool, bool) {
+		if tickDispatches >= maxDiskEventsPerHostTick || !s.consumeHostDiskEventQuota(target.ID, now) {
+			return false, false
+		}
+		success, attempted := send(target, rule, kind, message)
+		if attempted {
+			tickDispatches++
+		}
+		return success, attempted
 	}
 
 	for _, disk := range disks {
@@ -58,7 +79,7 @@ func (s *Service) handleDiskAlerts(
 		changed = s.handleThresholdEntry(
 			host, "disk", stateKey, metricLabel,
 			disk.UsagePercent, threshold, "%", isSecondary,
-			now, locale, send,
+			now, locale, rateLimitedSend,
 		) || changed
 	}
 	return changed
@@ -121,7 +142,24 @@ func diskAlertDisplayLabel(mountPoint, locale string) string {
 			return strings.ToUpper(string(letter)) + ":"
 		}
 	}
-	return safeMessageText(mountPoint)
+	cleaned := safeMessageText(mountPoint)
+	// Neutralize mention, markdown link, and scheme sequences from untrusted
+	// mount paths or volume labels before interpolating into channel text.
+	cleaned = strings.ReplaceAll(cleaned, "://", " ")
+	cleaned = strings.Map(func(r rune) rune {
+		switch r {
+		case '@', '<', '>', '[', ']':
+			return ' '
+		default:
+			return r
+		}
+	}, cleaned)
+	cleaned = strings.Join(strings.Fields(cleaned), " ")
+	runes := []rune(cleaned)
+	if len(runes) > diskAlertDisplayMaxRunes {
+		return string(runes[:diskAlertDisplayMaxRunes-3]) + "..."
+	}
+	return cleaned
 }
 
 func localizedDiskMetricLabel(diskLabel, locale string) string {
@@ -133,6 +171,52 @@ func localizedDiskMetricLabel(diskLabel, locale string) string {
 		return fmt.Sprintf("%s (%s)", base, diskLabel)
 	}
 	return fmt.Sprintf("%s（%s）", base, diskLabel)
+}
+
+func (s *Service) reserveSecondaryDiskAlertState(hostID, key string) (alertState, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if state, ok := s.alerts[key]; ok {
+		return state, true
+	}
+	if len(s.alerts) >= MaxAlertStates-reservedCoreAlertStates {
+		return alertState{}, false
+	}
+	prefix := hostID + ":disk:"
+	secondaryCount := 0
+	for existingKey := range s.alerts {
+		if strings.HasPrefix(existingKey, prefix) {
+			secondaryCount++
+		}
+	}
+	if secondaryCount >= maxSecondaryDiskAlertStatesPerHost {
+		return alertState{}, false
+	}
+	s.alerts[key] = alertState{}
+	return alertState{}, true
+}
+
+func (s *Service) consumeHostDiskEventQuota(hostID string, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.diskAlertBuckets == nil {
+		s.diskAlertBuckets = make(map[string][]time.Time)
+	}
+	cutoff := now.Add(-alertRetryInterval)
+	existing := s.diskAlertBuckets[hostID]
+	kept := existing[:0]
+	for _, ts := range existing {
+		if !ts.Before(cutoff) && !ts.After(now) {
+			kept = append(kept, ts)
+		}
+	}
+	if len(kept) >= maxDiskEventsPerHostWindow {
+		s.diskAlertBuckets[hostID] = kept
+		return false
+	}
+	kept = append(kept, now)
+	s.diskAlertBuckets[hostID] = kept
+	return true
 }
 
 func (s *Service) pruneDiskAlertStates(hostID string, keep map[string]struct{}) bool {
@@ -152,11 +236,10 @@ func (s *Service) pruneDiskAlertStates(hostID string, keep map[string]struct{}) 
 	return changed
 }
 
-func (s *Service) pruneIdleAlertState(key string) bool {
+func (s *Service) deleteAlertStateIfPresent(key string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	state, exists := s.alerts[key]
-	if !exists || state.Active {
+	if _, exists := s.alerts[key]; !exists {
 		return false
 	}
 	delete(s.alerts, key)
@@ -174,4 +257,19 @@ func (s *Service) deleteAlertState(key string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.alerts, key)
+}
+
+func extractDiskMetricLabelFromMessage(message string) string {
+	for _, line := range strings.Split(message, "\n") {
+		for _, prefix := range []string{"已恢复：", "已恢復：", "Recovered: "} {
+			if rest, ok := strings.CutPrefix(line, prefix); ok {
+				for _, sep := range []string{" 当前 ", " 目前 ", ", current "} {
+					if label, _, found := strings.Cut(rest, sep); found {
+						return strings.TrimSpace(label)
+					}
+				}
+			}
+		}
+	}
+	return ""
 }

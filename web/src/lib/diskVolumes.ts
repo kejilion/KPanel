@@ -25,20 +25,32 @@ export function isWindowsDriveMount(mountPoint: string): boolean {
   return /^\/[A-Za-z]$/.test(mountPoint)
 }
 
+const MAX_NORMALIZED_DISK_VOLUMES = 32
+const UNSAFE_DISPLAY_CHARS_RE = /[\u0000-\u001F\u007F\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]/g
+
+function sanitizeDiskText(value: unknown): string {
+  if (typeof value !== 'string') return ''
+  return value.replace(UNSAFE_DISPLAY_CHARS_RE, '').trim()
+}
+
 export function normalizeDiskVolumes(disks: DiskVolume[] | undefined): DiskVolume[] {
   if (!Array.isArray(disks) || disks.length === 0) return []
   const seen = new Set<string>()
   const result: DiskVolume[] = []
   for (const item of disks) {
+    if (result.length >= MAX_NORMALIZED_DISK_VOLUMES) break
     if (!item || typeof item !== 'object') continue
-    const key = diskVolumeKey(item)
+    const device = sanitizeDiskText(item.device)
+    const mountPoint = sanitizeDiskText(item.mountPoint)
+    const fileSystem = sanitizeDiskText(item.fileSystem)
+    const key = diskVolumeKey({ mountPoint, device })
     if (!key || seen.has(key)) continue
     if (!Number.isFinite(item.totalBytes) || item.totalBytes <= 0) continue
     seen.add(key)
     result.push({
-      device: item.device || '',
-      mountPoint: item.mountPoint || '',
-      fileSystem: item.fileSystem || '',
+      device,
+      mountPoint,
+      fileSystem,
       totalBytes: item.totalBytes,
       usedBytes: Number.isFinite(item.usedBytes) ? Math.max(0, item.usedBytes) : 0,
       usagePercent: Number.isFinite(item.usagePercent) ? item.usagePercent : 0,

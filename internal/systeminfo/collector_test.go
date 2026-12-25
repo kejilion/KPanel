@@ -219,6 +219,9 @@ func TestDiskSummariesDiscoversNASAndCustomLocalMountsWithDedup(t *testing.T) {
 		"/dev/sda1 /var/lib/docker/overlay2 ext4 rw 0 0",
 		"/dev/loop0 /mnt/iso ext4 ro 0 0",
 		"/dev/sr0 /media/cdrom ext4 ro 0 0",
+		"/dev/san0 /mnt/cluster-ocfs2 ocfs2 rw 0 0",
+		"/dev/san1 /mnt/cluster-gfs2 gfs2 rw 0 0",
+		"/dev/bad\\011dev /mnt/bad-device ext4 rw 0 0",
 		// fnOS / UGOS Pro volumes + bind mount & internal @ dir (must keep /vol1 and /vol10 in natural order).
 		"/dev/mapper/trim_a-0 /vol1/1000/docker btrfs rw 0 0",
 		"/dev/mapper/trim_a-0 /vol1 btrfs rw 0 0",
