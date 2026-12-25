@@ -411,6 +411,24 @@ html[data-desktop-shell-style='win98'] .desktop-group__drop-label {
   box-shadow: var(--win98-border-sunken-outer), var(--win98-border-sunken-inner);
 }
 
+.desktop[data-shell-style='win98'] .desktop-window__action--pin-active {
+  color: var(--win98-text-color);
+  background: var(--win98-button-face);
+  box-shadow: var(--win98-border-sunken-outer), var(--win98-border-sunken-inner);
+}
+
+.desktop[data-shell-style='win98'] .desktop-window--pin-arriving {
+  outline: 1px dotted #000;
+  outline-offset: 2px;
+}
+
+.desktop[data-shell-style='win98'] .desktop__pinned-snap-guide {
+  background: rgb(0 0 128 / 12%);
+  border: 1px dashed var(--win98-active-title-start);
+  border-radius: 0;
+  box-shadow: none;
+}
+
 .desktop[data-shell-style='win98'] .desktop-window__action--close {
   color: var(--win98-text-color);
   background: var(--win98-surface);
@@ -607,6 +625,17 @@ html[data-desktop-shell-style='win98'] .desktop .desktop-window__body .process-t
 
 .desktop[data-shell-style='win98'] .desktop__taskbar-item > i {
   display: none;
+}
+
+.desktop[data-shell-style='win98'] .desktop__taskbar-item--pinned::before {
+  top: 3px;
+  right: auto;
+  left: 3px;
+  width: 4px;
+  height: 4px;
+  background: var(--win98-active-title-start);
+  border: 0;
+  border-radius: 0;
 }
 
 .desktop[data-shell-style='win98'] .desktop__taskbar-label {

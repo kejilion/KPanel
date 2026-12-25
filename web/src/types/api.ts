@@ -2495,6 +2495,8 @@ export interface DesktopSessionPreferences {
     maximized: boolean
     snap: '' | 'left' | 'right'
     z: number
+    pinned?: boolean
+    pinnedGeometry?: { left: number; top: number; width: number; height: number }
   }>
   windowSizes: Array<{ path: string; width: number; height: number }>
   sideSplitRatio: number

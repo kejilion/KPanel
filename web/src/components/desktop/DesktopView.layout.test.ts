@@ -1286,4 +1286,211 @@ describe('DesktopView icon layout interaction', () => {
     expect(updateWorkspace).not.toHaveBeenCalled()
     wrapper.unmount()
   }, 10_000)
+
+  it('reserves comfortable default vertical scroll space on wide desktops and expands below pinned windows', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 })
+    const wrapper = mount(DesktopView, { attachTo: document.body })
+    await flushPromises()
+
+    const workArea = wrapper.get<HTMLElement>('.desktop__icons').element
+    vi.spyOn(workArea, 'getBoundingClientRect').mockReturnValue({
+      x: 12, y: 16, top: 16, right: 1428, bottom: 828, left: 12,
+      width: 1416, height: 812, toJSON: () => ({}),
+    })
+    window.dispatchEvent(new Event('resize'))
+    await flushPromises()
+
+    const scrollSpaceHeight = () => Number.parseFloat(
+      (wrapper.get('.desktop__icons-scroll-space').attributes('style') || '')
+        .match(/height:\s*([\d.]+)px/)?.[1] || '0',
+    )
+    // Default wide desktop is scrollable immediately without needing icons to overflow first.
+    const defaultHeight = scrollSpaceHeight()
+    expect(defaultHeight).toBeGreaterThan(812 + 300)
+
+    const desktop = useDesktopMode()
+    const firstId = desktop.openWindow('/overview', 'route.overview', false)
+    const secondId = desktop.openWindow('/files', 'route.files', true)
+    await flushPromises()
+
+    // Pin button sits immediately to the left of minimize in the titlebar actions.
+    const firstWindowEl = document.body.querySelector<HTMLElement>(`#desktop-window-${firstId}`)!
+    const actions = Array.from(firstWindowEl.querySelectorAll<HTMLButtonElement>('.desktop-window__action'))
+    expect(actions[0]?.classList.contains('desktop-window__action--pin')).toBe(true)
+    expect(actions[1]?.classList.contains('desktop-window__action--minimize')).toBe(true)
+
+    // Pin both windows in place snapped to desktop grid multiples (even when icons sit behind them).
+    const firstFloatBeforePin = { ...desktop.windows.value.find((item) => item.id === firstId)!.geometry }
+    actions[0]!.click()
+    await flushPromises()
+    desktop.updateGeometry(secondId, { left: 202, top: 116, width: 660, height: 496 })
+    await flushPromises()
+    const secondWindowEl = document.body.querySelector<HTMLElement>(`#desktop-window-${secondId}`)!
+    secondWindowEl.querySelector<HTMLButtonElement>('.desktop-window__action--pin')!.click()
+    await flushPromises()
+
+    const firstState = desktop.windows.value.find((item) => item.id === firstId)!
+    const secondState = desktop.windows.value.find((item) => item.id === secondId)!
+    expect(firstState.pinned).toBe(true)
+    expect(secondState.pinned).toBe(true)
+    expect(firstState.pinnedGeometry).not.toBeNull()
+    expect(secondState.pinnedGeometry).not.toBeNull()
+
+    // Both pinned windows are mounted inside the scrollable desktop work area.
+    const pinnedHost = wrapper.get('.desktop__pinned-windows').element
+    expect(pinnedHost.querySelector(`#desktop-window-${firstId}`)).not.toBeNull()
+    expect(pinnedHost.querySelector(`#desktop-window-${secondId}`)).not.toBeNull()
+
+    // Both pinned windows calibrate to desktop grid multiples and pin right in place.
+    const a = firstState.pinnedGeometry!
+    const b = secondState.pinnedGeometry!
+    expect(a.left % 95).toBe(0)
+    expect(a.top % 100).toBe(0)
+    expect((a.width + 5) % 95).toBe(0)
+    expect((a.height + 4) % 100).toBe(0)
+    expect(Math.abs(a.left - (firstFloatBeforePin.left - 12))).toBeLessThanOrEqual(48)
+    expect(Math.abs(a.top - (firstFloatBeforePin.top - 16))).toBeLessThanOrEqual(50)
+    expect(b).toEqual({ left: 190, top: 100, width: 660, height: 496 })
+
+    // Moving a pinned window lower expands comfortable reserve below the lowest pinned window.
+    desktop.updatePinnedGeometry(secondId, { left: 190, top: 1000, width: 660, height: 496 }, { width: 1416, height: 812 })
+    await flushPromises()
+    const lowestPinnedBottom = Math.max(a.top + a.height, 1000 + 496)
+    expect(scrollSpaceHeight()).toBeGreaterThanOrEqual(lowestPinnedBottom + 360)
+
+    // Clicking the pin button again cleanly returns the window to floating mode.
+    pinnedHost.querySelector<HTMLButtonElement>(`#desktop-window-${firstId} .desktop-window__action--pin`)!.click()
+    await flushPromises()
+    expect(desktop.windows.value.find((item) => item.id === firstId)?.pinned).toBe(false)
+    expect(pinnedHost.querySelector(`#desktop-window-${firstId}`)).toBeNull()
+    expect(document.body.querySelector(`#desktop-window-${firstId}`)).not.toBeNull()
+
+    wrapper.unmount()
+  })
+
+  it('reveals an offscreen pinned window smoothly from the taskbar and preserves body scroll across pin toggles', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 })
+    const previousMatchMedia = window.matchMedia
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: vi.fn((query: string) => ({
+        matches: query === '(prefers-reduced-motion: reduce)',
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(() => false),
+      })),
+    })
+    const wrapper = mount(DesktopView, { attachTo: document.body })
+    await flushPromises()
+
+    const workArea = wrapper.get<HTMLElement>('.desktop__icons').element
+    Object.defineProperties(workArea, {
+      clientHeight: { configurable: true, value: 812 },
+      scrollHeight: { configurable: true, value: 2600 },
+    })
+    vi.spyOn(workArea, 'getBoundingClientRect').mockReturnValue({
+      x: 12, y: 16, top: 16, right: 1428, bottom: 828, left: 12,
+      width: 1416, height: 812, toJSON: () => ({}),
+    })
+    window.dispatchEvent(new Event('resize'))
+    await flushPromises()
+
+    const desktop = useDesktopMode()
+    const id = desktop.openWindow('/overview', 'route.overview', false)
+    await flushPromises()
+
+    const bodyEl = document.body.querySelector<HTMLElement>(`#desktop-window-${id} .desktop-window__body`)!
+    bodyEl.scrollTop = 140
+
+    // Pin window; internal body scrollTop stays preserved across the teleport move.
+    document.body.querySelector<HTMLButtonElement>(`#desktop-window-${id} .desktop-window__action--pin`)!.click()
+    await flushPromises()
+    expect(document.body.querySelector<HTMLElement>(`#desktop-window-${id} .desktop-window__body`)!.scrollTop).toBe(140)
+
+    // Place the pinned window further down on the desktop (grid-aligned 7x5) and scroll away to top.
+    desktop.updatePinnedGeometry(id, { left: 190, top: 1300, width: 660, height: 496 }, { width: 1416, height: 812 })
+    workArea.scrollTop = 0
+    await flushPromises()
+
+    // Clicking the focused pinned window's taskbar item while scrolled away reveals it instead of minimizing it.
+    const taskbarItem = wrapper.get<HTMLButtonElement>(`[data-window-id="${id}"]`)
+    expect(taskbarItem.classes()).toContain('desktop__taskbar-item--pinned')
+    await taskbarItem.trigger('click')
+    await flushPromises()
+
+    expect(desktop.windows.value.find((item) => item.id === id)?.minimized).toBe(false)
+    expect(workArea.scrollTop).toBeGreaterThan(900)
+
+    // Clicking the taskbar item again while the pinned window is visible minimizes it and reclaims its extra scroll height.
+    const expandedScrollHeight = Number.parseFloat(
+      (wrapper.get('.desktop__icons-scroll-space').attributes('style') || '').match(/height:\s*([\d.]+)px/)?.[1] || '0',
+    )
+    await taskbarItem.trigger('click')
+    await flushPromises()
+    expect(desktop.windows.value.find((item) => item.id === id)?.minimized).toBe(true)
+    const minimizedScrollHeight = Number.parseFloat(
+      (wrapper.get('.desktop__icons-scroll-space').attributes('style') || '').match(/height:\s*([\d.]+)px/)?.[1] || '0',
+    )
+    expect(minimizedScrollHeight).toBeLessThan(expandedScrollHeight)
+
+    // Restore and drag the pinned window titlebar while the desktop is scrolled down:
+    // the window must move by the pointer delta (never jump by scrollTop), show the
+    // live desktop-grid snap guide, and snap cleanly to the nearest grid slot on release.
+    desktop.restoreWindow(id)
+    await flushPromises()
+    workArea.scrollTop = 720
+    const beforeDrag = { ...desktop.windows.value.find((item) => item.id === id)!.pinnedGeometry! }
+    const titlebar = document.body.querySelector<HTMLElement>(`#desktop-window-${id} .desktop-window__titlebar`)!
+    titlebar.dispatchEvent(pointer('pointerdown', 300, 140))
+    window.dispatchEvent(pointer('pointermove', 405, 255))
+    await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()))
+    await flushPromises()
+    // Mid-drag tracks the pointer delta directly without jumping by scrollTop=720.
+    expect(desktop.windows.value.find((item) => item.id === id)!.pinnedGeometry).toEqual({
+      left: 295,
+      top: 1415,
+      width: beforeDrag.width,
+      height: beforeDrag.height,
+    })
+    const guide = wrapper.find('.desktop__pinned-snap-guide')
+    expect(guide.exists()).toBe(true)
+    expect(guide.attributes('style')).toContain('left: 285px;')
+    expect(guide.attributes('style')).toContain('top: 1400px;')
+    window.dispatchEvent(pointer('pointerup', 405, 255))
+    await flushPromises()
+    expect(wrapper.find('.desktop__pinned-snap-guide').exists()).toBe(false)
+    const afterDrag = desktop.windows.value.find((item) => item.id === id)!.pinnedGeometry!
+    // Moved +105,+115 from (190, 1300) -> live (295, 1415) -> snaps cleanly to col 3 (285), row 14 (1400).
+    expect(afterDrag).toEqual({ left: 285, top: 1400, width: beforeDrag.width, height: beforeDrag.height })
+
+    // Resizing the east edge snaps to desktop grid columns while keeping the left edge stationary.
+    const eastHandle = document.body.querySelector<HTMLElement>(`#desktop-window-${id} .desktop-window__resize--e`)!
+    eastHandle.dispatchEvent(pointer('pointerdown', 945, 1600))
+    window.dispatchEvent(pointer('pointermove', 1035, 1600))
+    window.dispatchEvent(pointer('pointerup', 1035, 1600))
+    await flushPromises()
+    const afterResize = desktop.windows.value.find((item) => item.id === id)!.pinnedGeometry!
+    expect(afterResize).toEqual({ left: 285, top: 1400, width: 755, height: beforeDrag.height })
+
+    // Pinning a second floating window already positioned over empty scrolled space pins it in place without scrolling.
+    workArea.scrollTop = 800
+    const secondId = desktop.openWindow('/files', 'route.files', true)
+    desktop.updateGeometry(secondId, { left: 490, top: 116, width: 660, height: 496 })
+    await flushPromises()
+    document.body.querySelector<HTMLButtonElement>(`#desktop-window-${secondId} .desktop-window__action--pin`)!.click()
+    await flushPromises()
+    const pinnedSecond = desktop.windows.value.find((item) => item.id === secondId)!.pinnedGeometry!
+    // left = 490 - 12 = 478 -> col 5 (475); top = (116 - 16) + 800 = 900 -> row 9 (900), clear of top icons (<=796) and window 1 (1400).
+    expect(pinnedSecond).toEqual({ left: 475, top: 900, width: 660, height: 496 })
+    expect(workArea.scrollTop).toBe(800)
+
+    Object.defineProperty(window, 'matchMedia', { configurable: true, value: previousMatchMedia })
+    wrapper.unmount()
+  })
 })

@@ -413,6 +413,30 @@ html[data-desktop-shell-style='xp'] .desktop-group__drop-label {
   background: linear-gradient(180deg, #6bb6ff 0%, #176be9 58%, #0752c8 100%);
 }
 
+.desktop[data-shell-style='xp'] .desktop-window__action--pin-active {
+  color: #fff;
+  background: linear-gradient(180deg, #1b65cc 0%, #0945a8 58%, #063585 100%);
+  border-color: #d6ebff;
+  box-shadow: inset 1px 1px 2px rgb(0 20 70 / 48%);
+}
+
+.desktop[data-shell-style='xp'] .desktop-window__action--pin-active:hover {
+  color: #fff;
+  background: linear-gradient(180deg, #2d7be2 0%, #1055c2 58%, #09439e 100%);
+}
+
+.desktop[data-shell-style='xp'] .desktop-window--pin-arriving {
+  outline: 2px solid #ffdc55;
+  outline-offset: 2px;
+}
+
+.desktop[data-shell-style='xp'] .desktop__pinned-snap-guide {
+  background: rgb(49 106 197 / 18%);
+  border: 1.5px dashed #316ac5;
+  border-radius: 6px 6px 2px 2px;
+  box-shadow: none;
+}
+
 .desktop[data-shell-style='xp'] .desktop-window__action--close {
   background: linear-gradient(180deg, #f48972, #e34f3d 46%, #c6281f 100%);
   border-color: #fff0e7;
@@ -839,6 +863,17 @@ html.desktop-mode-open[data-desktop-shell-style='xp'] .modal-panel .dns-guide {
 
 .desktop[data-shell-style='xp'] .desktop__taskbar-item > i {
   display: none;
+}
+
+.desktop[data-shell-style='xp'] .desktop__taskbar-item--pinned::before {
+  top: 4px;
+  right: auto;
+  left: 4px;
+  width: 5px;
+  height: 5px;
+  background: #ffdc55;
+  border: 1px solid #0c438d;
+  border-radius: 999px;
 }
 
 .desktop[data-shell-style='xp'] .desktop__taskbar-label {

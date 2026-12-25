@@ -329,6 +329,23 @@ describe('desktop visual and interaction contract', () => {
     expect(windowSource.indexOf('desktop-window__action--minimize')).toBeLessThan(
       windowSource.indexOf('desktop-window__action--close'),
     )
+    const windowTemplate = windowSource.slice(windowSource.indexOf('<template>'))
+    expect(windowTemplate.indexOf('desktop-window__action--pin')).toBeLessThan(
+      windowTemplate.indexOf('desktop-window__action--minimize'),
+    )
+    expect(cssRule(styles, '.desktop__pinned-windows')).toContain('pointer-events: none;')
+    expect(cssRule(styles, '.desktop__pinned-windows')).toContain('overflow: visible;')
+    expect(cssRule(styles, '.desktop__pinned-snap-guide')).toContain('pointer-events: none;')
+    expect(cssRule(styles, '.desktop-window--pinned')).toContain('contain: style;')
+    expect(cssRule(styles, '.desktop-window--pinned')).not.toContain('contain: layout')
+    expect(cssRule(styles, '.desktop-window--pinned.desktop-window--minimized')).toContain('visibility: hidden;')
+    expect(cssRule(styles, '.desktop-window--pin-transitioning')).toContain('var(--motion-duration-layout)')
+    expect(styles).toMatch(/\.desktop-window--pin-settling:not\(\.desktop-window--gesturing\):not\(\.desktop-window--pin-transitioning\)\s*\{/)
+    expect(styles).toMatch(/\.desktop-window__action--pin-active\s*\{/)
+    expect(xpStyles).toMatch(/\.desktop\[data-shell-style='xp'\] \.desktop-window__action--pin-active\s*\{/)
+    expect(xpStyles).toMatch(/\.desktop\[data-shell-style='xp'\] \.desktop__taskbar-item--pinned::before\s*\{/)
+    expect(win98Styles).toMatch(/\.desktop\[data-shell-style='win98'\] \.desktop-window__action--pin-active\s*\{/)
+    expect(win98Styles).toMatch(/\.desktop\[data-shell-style='win98'\] \.desktop__taskbar-item--pinned::before\s*\{/)
   })
 
   it('keeps external-drop feedback above icons, below global dialogs, and motion-safe', () => {

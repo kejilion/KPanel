@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, provide, ref, shallowRef, watch } from 'vue'
 import type { Component } from 'vue'
-import { Copy, LoaderCircle, Maximize2, Minus, RotateCw, TriangleAlert, X } from '@lucide/vue'
+import { Copy, LoaderCircle, Maximize2, Minus, Pin, PinOff, RotateCw, TriangleAlert, X } from '@lucide/vue'
 import {
   createWindowRouter,
   reactiveRouteFor,
@@ -14,6 +14,7 @@ import {
   desktopWindowCloseKey,
   desktopWindowLaunchKey,
   desktopWindowIdentityKey,
+  desktopWindowPinControllerKey,
   desktopWindowTitleKey,
   desktopWindowTitlebarTargetKey,
   desktopCloseGuardCoordinatorKey,
@@ -35,6 +36,11 @@ import {
   type WindowGeometry,
   type WindowSnapTarget,
 } from '@/lib/desktopWindowGeometry'
+import {
+  snapPinnedWindowResizeToGrid,
+  snapPinnedWindowToGrid,
+  type PinnedWindowResizeEdge,
+} from '@/lib/desktopPinnedWindowLayout'
 import type { WindowGestureEnd, WindowGestureKind } from '@/composables/useWindowGesture'
 import type { DesktopWindowState } from '@/stores/desktopMode'
 import type { DesktopBrowserHistoryPoint } from '@/lib/desktopBrowserHistory'
@@ -58,6 +64,20 @@ const desktop = useDesktopMode()
 const i18n = useI18n()
 const toast = useToast()
 const browserHistory = inject(desktopBrowserHistoryKey, undefined)
+const pinController = inject(desktopWindowPinControllerKey, undefined)
+const canPinToDesktop = computed(() => Boolean(pinController?.canPinToDesktop.value))
+const isPinnedOnDesktop = computed(() => Boolean(
+  canPinToDesktop.value && props.windowState.pinned && props.windowState.pinnedGeometry,
+))
+const isPinArriving = computed(() => Boolean(
+  isPinnedOnDesktop.value && pinController?.arrivingWindowId.value === props.windowState.id,
+))
+const isPinTransitioning = computed(() => Boolean(
+  pinController?.transitioningWindowIds.value.has(props.windowState.id),
+))
+const isPinSettling = computed(() => Boolean(
+  isPinnedOnDesktop.value && pinController?.settlingWindowIds.value.has(props.windowState.id),
+))
 const router = createWindowRouter(
   props.windowState.path,
   undefined,
@@ -190,6 +210,15 @@ const windowGradient = computed(() => {
 })
 
 const windowStyle = computed(() => {
+  if (isPinnedOnDesktop.value && props.windowState.pinnedGeometry) {
+    return {
+      left: `${props.windowState.pinnedGeometry.left}px`,
+      top: `${props.windowState.pinnedGeometry.top}px`,
+      width: `${props.windowState.pinnedGeometry.width}px`,
+      height: `${props.windowState.pinnedGeometry.height}px`,
+      zIndex: props.windowState.z,
+    }
+  }
   if (props.windowState.maximized) {
     return {
       left: '10px',
@@ -245,9 +274,42 @@ function onMinimize(): void {
   })
 }
 
+function captureInternalScroll(): Array<{ element: HTMLElement; top: number; left: number }> {
+  const root = windowElement.value
+  if (!root) return []
+  const saved: Array<{ element: HTMLElement; top: number; left: number }> = []
+  for (const element of [root, ...root.querySelectorAll<HTMLElement>('*')]) {
+    if (element.scrollTop !== 0 || element.scrollLeft !== 0) {
+      saved.push({ element, top: element.scrollTop, left: element.scrollLeft })
+    }
+  }
+  return saved
+}
+
+function restoreInternalScroll(saved: Array<{ element: HTMLElement; top: number; left: number }>): void {
+  for (const item of saved) {
+    item.element.scrollTop = item.top
+    item.element.scrollLeft = item.left
+  }
+}
+
+function onTogglePin(): void {
+  if (!canPinToDesktop.value) return
+  pinController?.togglePin(props.windowState.id, windowElement.value)
+}
+
 function onToggleMaximize(): void {
   if (isCompactLayout()) return
+  const wasPinned = isPinnedOnDesktop.value
+  const savedScroll = wasPinned ? captureInternalScroll() : []
+  if (wasPinned) pinController?.cancelPinEffects(props.windowState.id)
   desktop.toggleMaximize(props.windowState.id)
+  if (wasPinned) {
+    void nextTick(() => {
+      if (savedScroll.length) restoreInternalScroll(savedScroll)
+      windowElement.value?.focus({ preventScroll: true })
+    })
+  }
 }
 
 function isCompactLayout(): boolean {
@@ -391,22 +453,64 @@ const stopActiveWatch = watch(
   { immediate: true, flush: 'post' },
 )
 
+let gestureStartedPinned = false
+let pinnedResizeStart: { edge: PinnedWindowResizeEdge; startGeometry: WindowGeometry } | undefined
+let stopPinnedScrollSync: (() => void) | undefined
+
 // Drag + resize gesture updates geometry through the store.
 const gesture = useWindowGesture(
-  () => props.windowState.geometry,
-  (geometry) => desktop.updateGeometry(props.windowState.id, geometry, false),
+  () => (isPinnedOnDesktop.value && props.windowState.pinnedGeometry
+    ? props.windowState.pinnedGeometry
+    : props.windowState.geometry),
+  (geometry) => {
+    if (gestureStartedPinned && pinController) {
+      const bounds = pinController.getWorkAreaBounds()
+      const activeResize = gesture.getActiveResize()
+      desktop.updatePinnedGeometry(
+        props.windowState.id,
+        geometry,
+        bounds,
+        false,
+        activeResize,
+      )
+      const current = props.windowState.pinnedGeometry
+      if (current) {
+        const snapped = activeResize
+          ? snapPinnedWindowResizeToGrid(activeResize.startGeometry, current, activeResize.edge, bounds)
+          : snapPinnedWindowToGrid(current, bounds)
+        pinController.updatePinnedSnapPreview(props.windowState.id, snapped)
+      }
+    } else {
+      desktop.updateGeometry(props.windowState.id, geometry, false)
+    }
+  },
   {
     onStart: () => {
+      gestureStartedPinned = isPinnedOnDesktop.value
+      pinnedResizeStart = gestureStartedPinned ? gesture.getActiveResize() : undefined
       snapTarget.value = null
+      if (gestureStartedPinned) pinController?.cancelPinEffects(props.windowState.id)
       desktop.focusWindow(props.windowState.id)
+      stopPinnedScrollSync?.()
+      stopPinnedScrollSync = gestureStartedPinned
+        ? pinController?.subscribeScroll(() => gesture.syncScroll())
+        : undefined
     },
     onMoveActivate: restoreLayoutForDrag,
     onMove: updateSnapPreview,
     onEnd: finishWindowGesture,
+    getScrollTop: () => ((gesture.active.value ? gestureStartedPinned : isPinnedOnDesktop.value)
+      ? (pinController?.getScrollTop() ?? 0)
+      : 0),
   },
 )
 
+const stopPinnedGestureWatch = watch(isPinnedOnDesktop, () => {
+  if (gesture.active.value) gesture.cancel()
+})
+
 function restoreLayoutForDrag(event: PointerEvent): WindowGeometry | undefined {
+  if (gestureStartedPinned) return undefined
   if (!props.windowState.maximized && !props.windowState.snap) return undefined
   const rect = windowElement.value?.getBoundingClientRect()
   const geometry = props.windowState.geometry
@@ -424,6 +528,13 @@ function restoreLayoutForDrag(event: PointerEvent): WindowGeometry | undefined {
 }
 
 function updateSnapPreview(kind: WindowGestureKind, event: PointerEvent): void {
+  if (gestureStartedPinned) {
+    snapTarget.value = null
+    if (kind === 'move') {
+      pinController?.updatePinnedDragEdge(event.clientY, () => gesture.syncScroll())
+    }
+    return
+  }
   snapTarget.value = kind === 'move'
     ? detectWindowSnapTarget(
         { x: event.clientX, y: event.clientY },
@@ -433,6 +544,36 @@ function updateSnapPreview(kind: WindowGestureKind, event: PointerEvent): void {
 }
 
 function finishWindowGesture(result: WindowGestureEnd): void {
+  const wasPinnedGesture = gestureStartedPinned
+  const resizeAtStart = pinnedResizeStart
+  gestureStartedPinned = false
+  pinnedResizeStart = undefined
+  stopPinnedScrollSync?.()
+  stopPinnedScrollSync = undefined
+  if (wasPinnedGesture) {
+    snapTarget.value = null
+    pinController?.updatePinnedSnapPreview(props.windowState.id, null)
+    pinController?.finishPinnedDrag()
+    if (result.moved && pinController && props.windowState.pinnedGeometry) {
+      const bounds = pinController.getWorkAreaBounds()
+      const current = props.windowState.pinnedGeometry
+      const snapped = resizeAtStart
+        ? snapPinnedWindowResizeToGrid(resizeAtStart.startGeometry, current, resizeAtStart.edge, bounds)
+        : snapPinnedWindowToGrid(current, bounds)
+      const changed = snapped.left !== current.left
+        || snapped.top !== current.top
+        || snapped.width !== current.width
+        || snapped.height !== current.height
+      if (changed) {
+        pinController.settlePinnedWindow(props.windowState.id)
+        desktop.updatePinnedGeometry(props.windowState.id, snapped, bounds, false)
+      }
+      desktop.commitPinnedGeometry(props.windowState.id)
+    } else if (result.moved) {
+      desktop.commitPinnedGeometry(props.windowState.id)
+    }
+    return
+  }
   const target = result.kind === 'move' && result.event
     ? detectWindowSnapTarget(
         { x: result.event.clientX, y: result.event.clientY },
@@ -470,6 +611,10 @@ onBeforeUnmount(() => {
   stopWindowPathWatch()
   stopBrowserHistory?.()
   stopActiveWatch()
+  stopPinnedGestureWatch()
+  stopPinnedScrollSync?.()
+  stopPinnedScrollSync = undefined
+  pinController?.updatePinnedSnapPreview(props.windowState.id, null)
   if (closeTimer !== undefined) window.clearTimeout(closeTimer)
   if (openFrame !== undefined) window.cancelAnimationFrame(openFrame)
 })
@@ -493,6 +638,10 @@ const handleEdges = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'] as const
       'desktop-window--focused': isFocused,
       'desktop-window--maximized': isMaximized(),
       'desktop-window--snapped': Boolean(windowState.snap),
+      'desktop-window--pinned': isPinnedOnDesktop,
+      'desktop-window--pin-transitioning': isPinTransitioning,
+      'desktop-window--pin-settling': isPinSettling,
+      'desktop-window--pin-arriving': isPinArriving,
       'desktop-window--minimized': windowState.minimized,
       'desktop-window--open': open,
       'desktop-window--closing': closing,
@@ -515,6 +664,19 @@ const handleEdges = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'] as const
       @dblclick="onToggleMaximize"
     >
       <div class="desktop-window__actions" @pointerdown.stop @dblclick.stop>
+        <button
+          v-if="canPinToDesktop"
+          class="desktop-window__action desktop-window__action--pin"
+          :class="{ 'desktop-window__action--pin-active': windowState.pinned }"
+          type="button"
+          :title="i18n.t(windowState.pinned ? 'desktop.unpinFromDesktop' : 'desktop.pinToDesktop')"
+          :aria-label="i18n.t(windowState.pinned ? 'desktop.unpinFromDesktop' : 'desktop.pinToDesktop')"
+          :aria-pressed="windowState.pinned"
+          @click="onTogglePin"
+        >
+          <PinOff v-if="windowState.pinned" :size="14" aria-hidden="true" />
+          <Pin v-else :size="14" aria-hidden="true" />
+        </button>
         <button
           class="desktop-window__action desktop-window__action--minimize"
           type="button"
