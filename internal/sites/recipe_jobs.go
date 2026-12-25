@@ -21,11 +21,13 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/kejilion/kejilion-panel/internal/contract"
 	"github.com/kejilion/kejilion-panel/internal/hostpty"
 	"github.com/kejilion/kejilion-panel/internal/hostscript"
 	"github.com/kejilion/kejilion-panel/internal/jobcontrol"
+	"github.com/kejilion/kejilion-panel/internal/redact"
 )
 
 const (
@@ -1258,7 +1260,7 @@ func (m *Manager) runRecipeJob(ctx context.Context, id string, invocation script
 		_, _ = io.Copy(terminal, input)
 		close(inputDone)
 	}()
-	readErr := m.copyRecipeTerminalOutput(&job, logFile, terminal)
+	recentLines, readErr := m.copyRecipeTerminalOutput(&job, logFile, terminal)
 	if readErr != nil && !hostpty.IsEnd(readErr) {
 		_ = terminal.Kill()
 	}
@@ -1274,7 +1276,7 @@ func (m *Manager) runRecipeJob(ctx context.Context, id string, invocation script
 		waitErr = readErr
 	}
 	if waitErr != nil {
-		m.failRecipeJob(job, "failed", waitErr)
+		m.failRecipeJobWithOutput(job, "failed", waitErr, recentLines)
 		return
 	}
 	items, err := m.discoverer.Discover()
@@ -1307,19 +1309,55 @@ func (m *Manager) runRecipeJob(ctx context.Context, id string, invocation script
 	_ = m.recipeJobs.put(job)
 }
 
+const maxRecentRecipeTerminalLines = 24
+
 func (m *Manager) copyRecipeTerminalOutput(
 	job *RecipeJob,
 	logFile io.Writer,
 	terminal hostpty.Process,
-) error {
+) ([]string, error) {
 	buffer := make([]byte, 4096)
 	pending := ""
 	outputLines := 0
+	recentLines := make([]string, 0, maxRecentRecipeTerminalLines)
+	recordLine := func(line string) {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			return
+		}
+		matches := recipeProgressLine.FindStringSubmatch(line)
+		if len(matches) == 3 {
+			progress, _ := strconv.Atoi(matches[1])
+			job.Progress = min(max(progress, 0), 100)
+			job.Stage = recipeJobStage(job.Progress)
+			job.Message = safeRecipeMessage(redact.Text(matches[2]))
+			appendRecipeEvent(job, job.Stage, job.Progress, job.Message)
+			_ = m.recipeJobs.put(*job)
+			return
+		}
+		if len(recentLines) >= maxRecentRecipeTerminalLines {
+			copy(recentLines, recentLines[1:])
+			recentLines[len(recentLines)-1] = line
+		} else {
+			recentLines = append(recentLines, line)
+		}
+		outputLines++
+		if outputLines%8 == 0 && job.Progress < 88 {
+			job.Progress = min(job.Progress+3, 88)
+			job.Stage = "installing"
+			job.Message = fmt.Sprintf(
+				"kejilion.sh 原生%s流程正在执行（终端已输出 %d 行）",
+				scriptSiteLabel(job.Recipe),
+				outputLines,
+			)
+			_ = m.recipeJobs.put(*job)
+		}
+	}
 	for {
 		count, err := terminal.Read(buffer)
 		if count > 0 {
 			if _, writeErr := logFile.Write(buffer[:count]); writeErr != nil {
-				return writeErr
+				return recentLines, writeErr
 			}
 			pending += stripSiteTerminalControls(string(buffer[:count]))
 			lines := strings.FieldsFunc(pending, func(value rune) bool {
@@ -1332,35 +1370,17 @@ func (m *Manager) copyRecipeTerminalOutput(
 				lines = lines[:len(lines)-1]
 			}
 			for _, line := range lines {
-				line = strings.TrimSpace(line)
-				matches := recipeProgressLine.FindStringSubmatch(line)
-				if len(matches) == 3 {
-					progress, _ := strconv.Atoi(matches[1])
-					job.Progress = min(max(progress, 0), 100)
-					job.Stage = recipeJobStage(job.Progress)
-					job.Message = safeRecipeMessage(matches[2])
-					appendRecipeEvent(job, job.Stage, job.Progress, job.Message)
-					_ = m.recipeJobs.put(*job)
-					continue
-				}
-				outputLines++
-				if outputLines%8 == 0 && job.Progress < 88 {
-					job.Progress = min(job.Progress+3, 88)
-					job.Stage = "installing"
-					job.Message = fmt.Sprintf(
-						"kejilion.sh 原生%s流程正在执行（终端已输出 %d 行）",
-						scriptSiteLabel(job.Recipe),
-						outputLines,
-					)
-					_ = m.recipeJobs.put(*job)
-				}
+				recordLine(line)
 			}
 			if len(pending) > 4096 {
 				pending = pending[len(pending)-4096:]
 			}
 		}
 		if err != nil {
-			return err
+			if strings.TrimSpace(pending) != "" {
+				recordLine(pending)
+			}
+			return recentLines, err
 		}
 	}
 }
@@ -1387,17 +1407,25 @@ func scriptSiteLabel(recipe string) string {
 }
 
 func (m *Manager) failRecipeJob(job RecipeJob, stage string, cause error) {
+	m.failRecipeJobWithOutput(job, stage, cause, nil)
+}
+
+func (m *Manager) failRecipeJobWithOutput(job RecipeJob, stage string, cause error, recentLines []string) {
 	finished := time.Now().UTC()
 	job.Status = "failed"
 	job.Stage = stage
 	job.InputOpen = false
-	job.Message = recipeFailureMessage(job, stage, cause)
+	job.Message = recipeFailureMessageWithOutput(job, stage, cause, recentLines)
 	job.FinishedAt = &finished
 	appendRecipeEvent(&job, job.Stage, job.Progress, job.Message)
 	_ = m.recipeJobs.put(job)
 }
 
 func recipeFailureMessage(job RecipeJob, stage string, cause error) string {
+	return recipeFailureMessageWithOutput(job, stage, cause, nil)
+}
+
+func recipeFailureMessageWithOutput(job RecipeJob, stage string, cause error, recentLines []string) string {
 	switch {
 	case errors.Is(cause, context.DeadlineExceeded) && job.AccessPassword:
 		return "建站任务超时，站点可能已产生；访问密码未确认，请检查网站和访问限制"
@@ -1420,14 +1448,111 @@ func recipeFailureMessage(job RecipeJob, stage string, cause error) string {
 	}
 
 	message := strings.TrimSpace(job.Message)
-	if message == "" || message == "正在启动 kejilion.sh 原生一键建站流程" {
-		message = "kejilion.sh 未返回可识别的失败阶段"
+	terminalDetail := extractRecipeTerminalError(recentLines)
+	switch {
+	case isGenericRecipeProgressMessage(message):
+		if terminalDetail != "" {
+			message = terminalDetail
+		} else if message == "" || message == "正在启动 kejilion.sh 原生一键建站流程" {
+			message = "kejilion.sh 未返回可识别的失败阶段"
+		}
+	case job.Progress < 100 && strings.HasPrefix(message, "正在") && terminalDetail != "" && terminalDetail != message:
+		message = safeRecipeMessage(message + "：" + terminalDetail)
 	}
 	var exitErr *exec.ExitError
 	if errors.As(cause, &exitErr) {
 		return fmt.Sprintf("建站失败：%s（脚本退出码 %d）", message, exitErr.ExitCode())
 	}
 	return "建站失败：" + message
+}
+
+func isGenericRecipeProgressMessage(message string) bool {
+	message = strings.TrimSpace(message)
+	if message == "" ||
+		message == "正在启动 kejilion.sh 原生一键建站流程" ||
+		message == "kejilion.sh 原生建站任务已进入后台队列" ||
+		message == "一键建站任务已进入后台队列" {
+		return true
+	}
+	return strings.HasPrefix(message, "kejilion.sh 原生") &&
+		strings.Contains(message, "流程正在执行")
+}
+
+func extractRecipeTerminalError(lines []string) string {
+	if len(lines) == 0 {
+		return ""
+	}
+	cleaned := make([]string, 0, len(lines))
+	for _, raw := range lines {
+		line := strings.TrimSpace(redact.Text(stripSiteTerminalControls(raw)))
+		if line == "" || recipeProgressLine.MatchString(line) || isRecipeTerminalNoise(line) {
+			continue
+		}
+		cleaned = append(cleaned, safeRecipeMessage(line))
+	}
+	if len(cleaned) == 0 {
+		return ""
+	}
+	// Prefer a concrete error line with explicit cause details (such as
+	// "Nginx 更新失败: HTTP Error 403: Forbidden") over a generic rollback
+	// footer printed after it.
+	for index := len(cleaned) - 1; index >= 0; index-- {
+		if isSpecificRecipeErrorLine(cleaned[index]) {
+			return cleaned[index]
+		}
+	}
+	for index := len(cleaned) - 1; index >= 0; index-- {
+		if isGeneralRecipeErrorLine(cleaned[index]) {
+			return cleaned[index]
+		}
+	}
+	return cleaned[len(cleaned)-1]
+}
+
+func isRecipeTerminalNoise(line string) bool {
+	trimmed := strings.Trim(line, "-=_*#.~|+<>[]() ")
+	return trimmed == ""
+}
+
+func isSpecificRecipeErrorLine(line string) bool {
+	lower := strings.ToLower(line)
+	for _, token := range []string{
+		"失败:", "失败：",
+		"错误:", "错误：",
+		"http error",
+		"error:",
+		"fatal:",
+		"nginx: [emerg]",
+		"nginx: [alert]",
+		"curl:",
+		"wget:",
+		"exception:",
+		"permission denied",
+		"connection refused",
+		"timed out",
+		"403 forbidden",
+		"404 not found",
+		"502 bad gateway",
+		"503 service",
+	} {
+		if strings.Contains(lower, token) {
+			return true
+		}
+	}
+	return false
+}
+
+func isGeneralRecipeErrorLine(line string) bool {
+	lower := strings.ToLower(line)
+	for _, token := range []string{
+		"失败", "错误", "异常", "无法", "拒绝", "超时", "不存在", "不可用",
+		"failed", "error", "denied", "forbidden", "unable to", "not found",
+	} {
+		if strings.Contains(lower, token) {
+			return true
+		}
+	}
+	return false
 }
 
 func findRecipeScript() (string, error) {
@@ -1513,10 +1638,14 @@ func recipeJobStage(progress int) string {
 
 func safeRecipeMessage(value string) string {
 	value = strings.TrimSpace(value)
-	if len(value) > 300 {
-		value = value[:300]
+	if len(value) <= 300 {
+		return value
 	}
-	return value
+	cut := 300
+	for cut > 0 && !utf8.RuneStart(value[cut]) {
+		cut--
+	}
+	return value[:cut]
 }
 
 func stripSiteTerminalControls(value string) string {

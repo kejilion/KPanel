@@ -53,13 +53,13 @@ LABEL org.opencontainers.image.title="KPanel" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}" \
       io.kejilion.kpanel.update-freeze="1" \
-      io.kejilion.script.revision="1faee13f3faef164efbfa899e244fc19ad58aaff" \
-      io.kejilion.script.sha256="5c5acccac56bba480046f28ac0d5d34af736fcfb5ab187647684b52c6689ad23"
+      io.kejilion.script.revision="87fc5f149fd784c42e92d4f5980b48df500d5111" \
+      io.kejilion.script.sha256="557d2531445aec0147d146d823bf8984f74c9609b3ce152dd70d1164f622f414"
 COPY --from=go-build /out/paneld /paneld
 COPY --from=go-build /out/kejilion-agent /release/kejilion-agent
 COPY --from=go-build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
-ADD --checksum=sha256:5c5acccac56bba480046f28ac0d5d34af736fcfb5ab187647684b52c6689ad23 \
-    https://raw.githubusercontent.com/kejilion/sh/1faee13f3faef164efbfa899e244fc19ad58aaff/kejilion.sh \
+ADD --checksum=sha256:557d2531445aec0147d146d823bf8984f74c9609b3ce152dd70d1164f622f414 \
+    https://raw.githubusercontent.com/kejilion/sh/87fc5f149fd784c42e92d4f5980b48df500d5111/kejilion.sh \
     /release/kejilion.sh
 COPY --from=web-build /src/web/dist /app/web
 COPY VERSION /release/VERSION

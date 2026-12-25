@@ -12,47 +12,97 @@ import (
 	"time"
 )
 
-func TestSharedScriptMigrationRetriesOnlyLifecycleBusy(t *testing.T) {
+func TestSharedScriptMigrationRetriesBusyAndRecoversAfterFailure(t *testing.T) {
 	attempts := 0
-	m := &sharedScriptMigration{interval: time.Millisecond, execute: func(context.Context) error {
-		attempts++
-		if attempts < 3 {
-			return errSharedScriptMigrationBusy
-		}
-		return nil
-	}}
+	m := &sharedScriptMigration{
+		interval:         time.Millisecond,
+		retryInterval:    time.Millisecond,
+		maxRetryInterval: 2 * time.Millisecond,
+		execute: func(context.Context) error {
+			attempts++
+			switch attempts {
+			case 1:
+				return errSharedScriptMigrationBusy
+			case 2, 3:
+				return errors.New("migrate packaged shared script: /home/docker/kpanel/bin/kpanel.conf: missing required migration marker: exit status 77")
+			default:
+				return nil
+			}
+		},
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	m.Run(ctx)
-	if !m.Ready() || attempts != 3 {
+	if !m.Ready() || attempts != 4 {
 		t.Fatalf("ready=%v attempts=%d", m.Ready(), attempts)
 	}
 	m.Run(ctx)
-	if attempts != 3 {
+	if attempts != 4 {
 		t.Fatal("completed migration executed again")
 	}
 }
 
-func TestSharedScriptMigrationFailureAndCancellationStayClosed(t *testing.T) {
-	for _, cancelled := range []bool{false, true} {
-		attempts := 0
-		m := &sharedScriptMigration{interval: time.Millisecond, execute: func(context.Context) error {
+func TestSharedScriptMigrationFailureStaysClosedUntilResolvedOrCancelled(t *testing.T) {
+	attempts := 0
+	ctx, cancel := context.WithCancel(context.Background())
+	m := &sharedScriptMigration{
+		interval:         time.Millisecond,
+		retryInterval:    time.Millisecond,
+		maxRetryInterval: 2 * time.Millisecond,
+		execute: func(context.Context) error {
 			attempts++
+			if attempts >= 3 {
+				cancel()
+			}
 			return errors.New("fixture failure")
-		}}
-		ctx, cancel := context.WithCancel(context.Background())
-		if cancelled {
-			cancel()
-		}
-		m.Run(ctx)
-		cancel()
-		if m.Ready() || (!cancelled && attempts != 1) || (cancelled && attempts != 0) {
-			t.Fatalf("cancelled=%v ready=%v attempts=%d", cancelled, m.Ready(), attempts)
-		}
+		},
 	}
-	m := newSharedScriptMigration(false)
-	if !m.Ready() {
+	m.Run(ctx)
+	if m.Ready() || attempts != 3 {
+		t.Fatalf("ready=%v attempts=%d, want false and 3 retries before cancel", m.Ready(), attempts)
+	}
+
+	cancelledAttempts := 0
+	cancelledCtx, cancelImmediately := context.WithCancel(context.Background())
+	cancelImmediately()
+	mCancelled := &sharedScriptMigration{
+		interval: time.Millisecond,
+		execute: func(context.Context) error {
+			cancelledAttempts++
+			return nil
+		},
+	}
+	mCancelled.Run(cancelledCtx)
+	if mCancelled.Ready() || cancelledAttempts != 0 {
+		t.Fatalf("cancelled ready=%v attempts=%d", mCancelled.Ready(), cancelledAttempts)
+	}
+
+	readOnly := newSharedScriptMigration(false)
+	if !readOnly.Ready() {
 		t.Fatal("read-only Agent must not start a host mutation")
+	}
+}
+
+func TestSharedScriptMigrationCommandReportsEveryExit77Reason(t *testing.T) {
+	if count := strings.Count(sharedScriptMigrationCommand, "exit 77"); count != 1 {
+		t.Fatalf("sharedScriptMigrationCommand has %d direct exit 77 statements; all exit 77 paths must report path and reason via fail_check", count)
+	}
+	if !strings.Contains(sharedScriptMigrationCommand, `printf 'KPanel shared script path check: %s: %s\n' "$1" "$2" >&2`) {
+		t.Fatal("fail_check does not emit the KPanel shared script path check prefix")
+	}
+
+	pathCheckErr := formatSharedScriptMigrationError(&exec.ExitError{
+		Stderr: []byte("KPanel shared script path check: /home/docker/kpanel/bin/kpanel.conf: missing required migration marker '# KPanel shared script migration: v1'\n"),
+	})
+	if !strings.Contains(pathCheckErr.Error(), "/home/docker/kpanel/bin/kpanel.conf: missing required migration marker") {
+		t.Fatalf("path check detail was not preserved: %v", pathCheckErr)
+	}
+
+	fallbackErr := formatSharedScriptMigrationError(&exec.ExitError{
+		Stderr: []byte("line 1\n共享脚本迁移恢复失败，已保留回退材料。\n"),
+	})
+	if !strings.Contains(fallbackErr.Error(), "共享脚本迁移恢复失败，已保留回退材料。") {
+		t.Fatalf("fallback stderr detail was not preserved: %v", fallbackErr)
 	}
 }
 
@@ -249,8 +299,9 @@ entry`)
 	if err := os.Chmod(app+"/bin/kejilion.sh", 0777); err != nil {
 		t.Fatal(err)
 	}
-	if err := migrateSharedScript(ctx); err == nil || errors.Is(err, errSharedScriptMigrationBusy) {
-		t.Fatalf("unsafe script mode admitted: %v", err)
+	if err := migrateSharedScript(ctx); err == nil || errors.Is(err, errSharedScriptMigrationBusy) ||
+		!strings.Contains(err.Error(), app+"/bin/kejilion.sh: mode 777 allows group or other users to write") {
+		t.Fatalf("unsafe script mode did not report exact path and mode: %v", err)
 	}
 	if err := os.Chmod(app+"/bin/kejilion.sh", 0700); err != nil {
 		t.Fatal(err)

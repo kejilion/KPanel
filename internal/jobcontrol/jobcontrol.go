@@ -46,13 +46,16 @@ type Spec struct {
 	Nice              int
 	IOClass           string
 	NoNewPrivileges   bool
+	RetainFailed      bool
 	StopTimeout       time.Duration
 }
 
 type State struct {
 	Backend    Backend
 	Known      bool
+	Loaded     bool
 	Running    bool
+	Failed     bool
 	Successful bool
 	Detail     string
 }
@@ -147,7 +150,11 @@ func Launch(ctx context.Context, runner Runner, spec Spec) error {
 		return err
 	}
 	if backend == BackendSystemd {
-		arguments := []string{"--unit=" + spec.Unit, "--collect", "--no-block"}
+		arguments := []string{"--unit=" + spec.Unit}
+		if !spec.RetainFailed {
+			arguments = append(arguments, "--collect")
+		}
+		arguments = append(arguments, "--no-block")
 		for _, property := range spec.SystemdProperties {
 			arguments = append(arguments, "--property="+property)
 		}
@@ -237,6 +244,7 @@ func Inspect(ctx context.Context, runner Runner, spec Spec) (State, error) {
 		"--no-pager",
 	)
 	values := parseProperties(output)
+	loadState := strings.TrimSpace(values["LoadState"])
 	active := strings.TrimSpace(values["ActiveState"])
 	if active == "" {
 		plain := strings.TrimSpace(string(output))
@@ -246,18 +254,46 @@ func Inspect(ctx context.Context, runner Runner, spec Spec) (State, error) {
 			values["ActiveState"] = plain
 		}
 	}
+	loaded := strings.EqualFold(loadState, "loaded")
+	notFound := strings.EqualFold(loadState, "not-found")
+	result := strings.TrimSpace(values["Result"])
+	execStatus := strings.TrimSpace(values["ExecMainStatus"])
 	state := State{
 		Backend: BackendSystemd,
-		Known:   active != "" || strings.TrimSpace(values["LoadState"]) != "",
+		Known:   active != "" || loadState != "",
+		Loaded:  loaded,
 		Running: active == "active" || active == "activating" || active == "reloading",
-		Successful: strings.EqualFold(strings.TrimSpace(values["Result"]), "success") &&
-			strings.TrimSpace(values["ExecMainStatus"]) == "0",
-		Detail: propertyDetail(values),
+		Failed: loaded && (active == "failed" ||
+			(result != "" && !strings.EqualFold(result, "success")) ||
+			(execStatus != "" && execStatus != "0")),
+		// systemd returns default Result=success and ExecMainStatus=0 for
+		// unloaded/nonexistent (LoadState=not-found) units, including failed
+		// transient units already collected. Require LoadState=loaded before
+		// treating Result=success/ExecMainStatus=0 as a clean exit.
+		Successful: loaded &&
+			strings.EqualFold(result, "success") &&
+			execStatus == "0",
+		Detail: propertyDetail(values, notFound),
 	}
 	if runErr != nil && !state.Known {
 		return state, commandError("inspect systemd background task", output, runErr)
 	}
 	return state, nil
+}
+
+func ResetFailed(ctx context.Context, runner Runner, spec Spec) error {
+	if err := validateSpec(spec); err != nil {
+		return err
+	}
+	backend, err := Detect(runner)
+	if err != nil {
+		return err
+	}
+	if backend != BackendSystemd {
+		return nil
+	}
+	output, runErr := runner.Run(ctx, "systemctl", "reset-failed", spec.Unit)
+	return commandError("reset failed systemd background task", output, runErr)
 }
 
 func Stop(ctx context.Context, runner Runner, spec Spec) error {
@@ -481,9 +517,13 @@ func parseProperties(output []byte) map[string]string {
 	return values
 }
 
-func propertyDetail(values map[string]string) string {
-	parts := make([]string, 0, 5)
-	for _, key := range []string{"LoadState", "ActiveState", "SubState", "Result", "ExecMainStatus"} {
+func propertyDetail(values map[string]string, notFound bool) string {
+	keys := []string{"LoadState", "ActiveState", "SubState", "Result", "ExecMainStatus"}
+	if notFound {
+		keys = []string{"LoadState", "ActiveState", "SubState"}
+	}
+	parts := make([]string, 0, len(keys))
+	for _, key := range keys {
 		if value := strings.TrimSpace(values[key]); value != "" {
 			parts = append(parts, key+"="+value)
 		}
