@@ -1,10 +1,12 @@
 package sites
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -343,6 +345,90 @@ func TestRecipeFailureMessagePreservesSafeProtocolReason(t *testing.T) {
 	}
 	if got := recipeFailureMessage(job, "reconcile_failed", errors.New("missing")); !strings.Contains(got, "未发现完整站点产物") {
 		t.Fatalf("reconcile failure message = %q", got)
+	}
+}
+
+func TestRecipeFailureMessageSurfacesConcreteTerminalErrorAndRedactsSecrets(t *testing.T) {
+	job := RecipeJob{
+		Recipe:   "reverse-proxy",
+		Message:  "kejilion.sh 原生 IP+端口反向代理流程正在执行（终端已输出 8 行）",
+		Progress: 12,
+	}
+	terminalLines := []string{
+		"正在更新 Nginx 配置...",
+		"\x1b[31mNginx 更新失败: HTTP Error 403: Forbidden\x1b[0m",
+		"更新失败，已恢复更新前配置和容器状态",
+		"----------------------------------------",
+	}
+	got := recipeFailureMessageWithOutput(job, "failed", errors.New("exit status 1"), terminalLines)
+	if got != "建站失败：Nginx 更新失败: HTTP Error 403: Forbidden" {
+		t.Fatalf("recipeFailureMessageWithOutput() = %q", got)
+	}
+
+	// Secrets appearing in terminal output must be redacted before surfacing.
+	secretLines := []string{
+		"curl: Authorization: Bearer synthetic-bearer-token-value",
+	}
+	redacted := recipeFailureMessageWithOutput(job, "failed", errors.New("exit status 1"), secretLines)
+	if strings.Contains(redacted, "synthetic-bearer-token-value") {
+		t.Fatalf("failure message leaked secret from terminal output: %q", redacted)
+	}
+
+	// Access-password jobs must keep the conservative warning without echoing terminal details.
+	job.AccessPassword = true
+	accessMsg := recipeFailureMessageWithOutput(job, "failed", errors.New("exit status 1"), terminalLines)
+	if !strings.Contains(accessMsg, "访问密码未确认") || strings.Contains(accessMsg, "403") {
+		t.Fatalf("access password failure message did not remain conservative: %q", accessMsg)
+	}
+}
+
+type fakeRecipeTerminal struct {
+	reader *strings.Reader
+}
+
+func (f *fakeRecipeTerminal) Read(p []byte) (int, error)  { return f.reader.Read(p) }
+func (f *fakeRecipeTerminal) Write(p []byte) (int, error) { return len(p), nil }
+func (f *fakeRecipeTerminal) Resize(uint16, uint16) error { return nil }
+func (f *fakeRecipeTerminal) Wait() error                 { return nil }
+func (f *fakeRecipeTerminal) Kill() error                 { return nil }
+func (f *fakeRecipeTerminal) Close() error                { return nil }
+
+func TestCopyRecipeTerminalOutputFlushesTrailingLineAndCapturesRecentErrors(t *testing.T) {
+	stateDir := t.TempDir()
+	registry := newRecipeJobRegistry(stateDir)
+	manager := &Manager{recipeJobs: registry}
+	job := RecipeJob{
+		ID:        "0123456789abcdef0123456789abcdef",
+		Domain:    "panel.example.com",
+		Recipe:    "reverse-proxy",
+		Status:    "running",
+		Stage:     "preflight",
+		Progress:  1,
+		Message:   "正在启动 kejilion.sh 原生一键建站流程",
+		CreatedAt: time.Now().UTC(),
+	}
+	if err := registry.put(job); err != nil {
+		t.Fatal(err)
+	}
+	var logBuf bytes.Buffer
+	output := strings.Join([]string{
+		"line 1", "line 2", "line 3", "line 4", "line 5", "line 6", "line 7", "line 8",
+		"Nginx 更新失败: HTTP Error 403: Forbidden",
+		"更新失败，已恢复更新前配置和容器状态",
+	}, "\n") // intentionally no trailing newline
+	recent, err := manager.copyRecipeTerminalOutput(&job, &logBuf, &fakeRecipeTerminal{reader: strings.NewReader(output)})
+	if !errors.Is(err, io.EOF) {
+		t.Fatalf("copyRecipeTerminalOutput() err = %v, want EOF", err)
+	}
+	if !strings.Contains(job.Message, "流程正在执行") {
+		t.Fatalf("expected intermediate progress message, got %q", job.Message)
+	}
+	got := recipeFailureMessageWithOutput(job, "failed", errors.New("exit status 1"), recent)
+	if got != "建站失败：Nginx 更新失败: HTTP Error 403: Forbidden" {
+		t.Fatalf("surfaced failure message = %q", got)
+	}
+	if recent[len(recent)-1] != "更新失败，已恢复更新前配置和容器状态" {
+		t.Fatalf("trailing unterminated line was not flushed: %#v", recent)
 	}
 }
 
