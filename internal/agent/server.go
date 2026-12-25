@@ -428,6 +428,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.requireMethod(w, r, requestID, http.MethodGet, s.systemManagementRead)
 	case r.URL.Path == "/v1/system/telemetry":
 		s.requireMethod(w, r, requestID, http.MethodGet, s.systemTelemetry)
+	case r.URL.Path == "/v1/system/disks":
+		s.requireMethod(w, r, requestID, http.MethodGet, s.systemDisks)
 	case r.URL.Path == "/v1/system/public-network":
 		s.requireMethod(w, r, requestID, http.MethodGet, s.publicNetwork)
 	case r.URL.Path == "/v1/system/processes":
@@ -822,20 +824,7 @@ func (s *Server) systemTelemetry(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, requestIDFrom(w), http.StatusServiceUnavailable, "system_unavailable", "系统状态不可用", "")
 		return
 	}
-	disk := contract.DiskCapacitySummary{}
-	if len(summary.Disks) > 0 {
-		selected := summary.Disks[0]
-		for _, candidate := range summary.Disks {
-			if candidate.MountPoint == "/" ||
-				(selected.MountPoint != "/" && candidate.TotalBytes > selected.TotalBytes) {
-				selected = candidate
-			}
-		}
-		disk = contract.DiskCapacitySummary{
-			TotalBytes: selected.TotalBytes, UsedBytes: selected.UsedBytes,
-			UsagePercent: selected.UsagePercent,
-		}
-	}
+	disk := contract.SelectPrimaryDisk(summary.Disks)
 	var sshLogin *contract.SSHLoginEvent
 	if hasTelemetryCapability(r, sshLoginTelemetryCapability) && s.sshLoginSource != nil {
 		if cached, ok := s.sshLoginSource.(interface {
@@ -865,6 +854,19 @@ func hasTelemetryCapability(r *http.Request, capability string) bool {
 		return false
 	}
 	return values.Get("capabilities") == capability
+}
+
+func (s *Server) systemDisks(w http.ResponseWriter, r *http.Request) {
+	requestID := requestIDFrom(w)
+	if r.URL.RawPath != "" || r.URL.RawQuery != "" {
+		writeProblem(w, requestID, http.StatusBadRequest, "invalid_query", "请求参数无效", "")
+		return
+	}
+	disks := contract.BoundDiskSummaries(s.system.CollectDisks())
+	if disks == nil {
+		disks = []contract.DiskSummary{}
+	}
+	writeJSON(w, http.StatusOK, disks)
 }
 
 func (s *Server) publicNetwork(w http.ResponseWriter, r *http.Request) {

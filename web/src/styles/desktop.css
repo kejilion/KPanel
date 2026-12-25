@@ -242,7 +242,18 @@ body.desktop-mode-open::-webkit-scrollbar {
 .desktop-monitor__row dt svg {
   width: 11px;
   height: 11px;
+  flex: 0 0 auto;
   color: color-mix(in srgb, var(--brand) 72%, var(--desktop-label));
+}
+
+.desktop-monitor__disk-label {
+  max-width: 100%;
+}
+
+.desktop-monitor__disk-label > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .desktop-monitor__row dd {

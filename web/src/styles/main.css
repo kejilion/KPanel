@@ -2992,6 +2992,24 @@ textarea:focus-visible,
   text-decoration: none;
 }
 
+.metric-link-slot {
+  position: relative;
+  display: grid;
+  min-width: 0;
+}
+
+.metric-link-slot > .metric-link {
+  display: block;
+  min-width: 0;
+}
+
+.metric-link-slot__switcher {
+  position: absolute;
+  top: 23px;
+  right: 16px;
+  z-index: 2;
+}
+
 .metric-link .metric-card {
   height: 100%;
   transition: border-color var(--motion-duration-fast) var(--motion-ease-fade), box-shadow var(--motion-duration-fast) var(--motion-ease-fade), transform var(--motion-duration-fast) var(--motion-ease-standard);
@@ -3025,11 +3043,28 @@ textarea:focus-visible,
   display: flex;
   align-items: center;
   gap: 9px;
+  min-width: 0;
   color: var(--muted);
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.05em;
   text-transform: uppercase;
+}
+
+.metric-card__top--with-action {
+  padding-right: 4.25rem;
+}
+
+.metric-card__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.metric-card__label--literal {
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 .metric-card__icon,
@@ -6447,6 +6482,11 @@ body.terminal-fullscreen-open .modal-panel {
     min-height: 132px;
     gap: 8px;
     padding: 15px;
+  }
+
+  .metric-link-slot__switcher {
+    top: 18px;
+    right: 14px;
   }
 
   .metric-card__top {

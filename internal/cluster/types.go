@@ -88,6 +88,7 @@ type Host struct {
 	TerminalShell               string                    `json:"terminalShell,omitempty"`
 	TrafficPeriod               *contract.TrafficPeriod   `json:"trafficPeriod,omitempty"`
 	LightHealth                 *contract.LightNodeHealth `json:"lightHealth,omitempty"`
+	Disks                       []contract.DiskSummary    `json:"disks,omitempty"`
 	ID                          string                    `json:"id"`
 	IsLocal                     bool                      `json:"isLocal"`
 	Name                        string                    `json:"name"`

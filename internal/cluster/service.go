@@ -972,6 +972,9 @@ func telemetryForFederation(value contract.HostTelemetry, capabilities string) c
 	if !hasFederationCapability(capabilities, SSHLoginCapability) {
 		value.SSHLogin = nil
 	}
+	if !hasFederationCapability(capabilities, MultiDiskCapability) {
+		value.Disks = nil
+	}
 	return value
 }
 
@@ -1358,7 +1361,8 @@ func localPublicHost(
 	}
 	resourceHash := sha256.Sum256([]byte(nodeID + "\x00" + name))
 	return Host{
-		ID: LocalHostID, IsLocal: true, Name: name,
+		Disks: snapshotDisks(current.snapshot),
+		ID:    LocalHostID, IsLocal: true, Name: name,
 		Kind:              HostKindPanel,
 		TransportSecurity: TransportSecurityTLS,
 		RemoteNodeID:      nodeID, FederationProtocol: FederationProtocol,
@@ -1384,7 +1388,8 @@ func publicHost(record hostRecord, current runtimeState, now time.Time) Host {
 		next = timePointer(current.nextPollAt)
 	}
 	return Host{
-		ID: record.ID, Name: record.Name, Origin: record.Origin,
+		Disks: snapshotDisks(current.snapshot),
+		ID:    record.ID, Name: record.Name, Origin: record.Origin,
 		Kind:              HostKindPanel,
 		TransportSecurity: TransportSecurityTLS,
 		PeerFingerprint:   "",
@@ -1527,6 +1532,9 @@ func validateTelemetry(value contract.HostTelemetry, now time.Time) error {
 			return &RemoteError{Code: "invalid_response"}
 		}
 	}
+	if !contract.ValidDiskSummaries(value.Disks) {
+		return &RemoteError{Code: "invalid_response"}
+	}
 	if value.SSHLogin != nil && (!contract.ValidSSHLoginEvent(*value.SSHLogin) ||
 		value.SSHLogin.OccurredAt.After(now.Add(5*time.Minute))) {
 		return &RemoteError{Code: "invalid_response"}
@@ -1664,11 +1672,19 @@ func cloneTelemetry(value contract.HostTelemetry) contract.HostTelemetry {
 	}
 	value.OSLike = append([]string(nil), value.OSLike...)
 	value.UnavailableMetrics = append([]string(nil), value.UnavailableMetrics...)
+	value.Disks = contract.CloneDiskSummaries(value.Disks)
 	if value.SSHLogin != nil {
 		copy := *value.SSHLogin
 		value.SSHLogin = &copy
 	}
 	return value
+}
+
+func snapshotDisks(snapshot *HostSnapshot) []contract.DiskSummary {
+	if snapshot == nil {
+		return nil
+	}
+	return contract.CloneDiskSummaries(snapshot.Telemetry.Disks)
 }
 
 func timePointer(value time.Time) *time.Time {

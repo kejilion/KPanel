@@ -39,6 +39,7 @@ import {
   Trash2,
 } from '@lucide/vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
+import DiskSwitcherMenu from '@/components/common/DiskSwitcherMenu.vue'
 import ClusterNotificationsDialog from '@/components/cluster/ClusterNotificationsDialog.vue'
 import ClusterSettingsTabs from '@/components/cluster/ClusterSettingsTabs.vue'
 import ClusterRemoteAccessSettings from '@/components/cluster/ClusterRemoteAccessSettings.vue'
@@ -77,6 +78,12 @@ import {
 import { contextMenuFocusOrigin, type ContextMenuFocusOrigin } from '@/lib/contextMenu'
 import { desktopWindowActiveKey } from '@/lib/desktopRouteKeys'
 import { formatCapacityPair, usageTone } from '@/lib/clusterHostIdentity'
+import {
+  diskMetaText,
+  diskShortLabel,
+  formatDiskHoverSummary,
+  selectActiveDisk,
+} from '@/lib/diskVolumes'
 import { withoutUnsupportedLightNodes } from '@/lib/nodeFeatureHosts'
 import { clusterTrafficCounters, formatNetworkTrafficCounter } from '@/lib/networkTraffic'
 import ClusterTrafficHeading from '@/components/cluster/ClusterTrafficHeading.vue'
@@ -181,6 +188,40 @@ const temporarySortKey = ref<ClusterHostTemporarySortKey>('custom')
 const temporarySortDirection = ref<ClusterHostTemporarySortDirection>('desc')
 const draggedHostId = ref('')
 const dragOverHostId = ref('')
+const selectedHostDisks = reactive<Record<string, string>>({})
+
+function hostDiskState(host: ClusterHost) {
+  const fallback = host.lastSnapshot?.telemetry.disk
+  return selectActiveDisk(host.disks, selectedHostDisks[host.id], {
+    usedBytes: fallback?.usedBytes || 0,
+    totalBytes: fallback?.totalBytes,
+    usagePercent: fallback?.usagePercent,
+  })
+}
+
+function selectHostDisk(hostId: string, key: string): void {
+  selectedHostDisks[hostId] = key
+}
+
+function hostDiskLabel(host: ClusterHost): string {
+  const active = hostDiskState(host).active
+  if (!active || active.mountPoint === '/') return phrase('磁盘')
+  return diskShortLabel(active, phrase('磁盘'))
+}
+
+function hostDiskMeta(host: ClusterHost): string {
+  const active = hostDiskState(host).active
+  return active ? diskMetaText(active) : ''
+}
+
+function hostDiskHoverSummary(host: ClusterHost): string {
+  return formatDiskHoverSummary(
+    host.disks,
+    phrase('磁盘'),
+    formatCapacityPair,
+    formatPercent,
+  )
+}
 let loadInFlight = false
 let loadController: AbortController | undefined
 let pollTimer: number | undefined
@@ -1767,7 +1808,41 @@ onBeforeUnmount(() => {
             </i>
             <small>{{ formatCapacityPair(host.lastSnapshot.telemetry.memory.usedBytes, host.lastSnapshot.telemetry.memory.totalBytes) }}</small>
           </RouterLink>
-          <RouterLink class="cluster-metric-link" :to="clusterHostMonitoringRoute(host, 'disk')" :title="phrase('查看历史趋势')" :aria-label="`${phrase('查看历史趋势')} · ${host.name} · ${phrase('磁盘')}`">
+          <div v-if="hostDiskState(host).volumes.length > 1" class="cluster-metric-slot">
+            <RouterLink
+              class="cluster-metric-link cluster-metric-link--has-switcher"
+              :to="clusterHostMonitoringRoute(host, 'disk')"
+              :title="hostDiskHoverSummary(host) || phrase('查看历史趋势')"
+              :aria-label="`${phrase('查看历史趋势')} · ${host.name} · ${hostDiskLabel(host)}`"
+            >
+              <span class="cluster-metric-disk-heading" :title="hostDiskMeta(host) || undefined">
+                <HardDrive :size="14" />
+                <em class="cluster-metric-disk-name">{{ hostDiskLabel(host) }}</em>
+              </span>
+              <strong>{{ formatPercent(hostDiskState(host).usagePercent) }}</strong>
+              <i
+                role="progressbar"
+                aria-label="磁盘使用率"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                :aria-valuenow="clampPercent(hostDiskState(host).usagePercent)"
+                :class="`is-${usageTone(hostDiskState(host).usagePercent)}`"
+              >
+                <b :style="{ width: `${clampPercent(hostDiskState(host).usagePercent)}%` }" />
+              </i>
+              <small>{{ formatCapacityPair(hostDiskState(host).usedBytes, hostDiskState(host).totalBytes) }}</small>
+            </RouterLink>
+            <DiskSwitcherMenu
+              class="cluster-metric-slot__switcher"
+              :disks="hostDiskState(host).volumes"
+              :model-value="hostDiskState(host).activeKey"
+              :system-label="phrase('磁盘')"
+              variant="compact"
+              :trigger-title="hostDiskHoverSummary(host)"
+              @update:model-value="selectHostDisk(host.id, $event)"
+            />
+          </div>
+          <RouterLink v-else class="cluster-metric-link" :to="clusterHostMonitoringRoute(host, 'disk')" :title="phrase('查看历史趋势')" :aria-label="`${phrase('查看历史趋势')} · ${host.name} · ${phrase('磁盘')}`">
             <span><HardDrive :size="14" /> 磁盘</span>
             <strong>{{ formatPercent(host.lastSnapshot.telemetry.disk.usagePercent) }}</strong>
             <i
@@ -3138,7 +3213,8 @@ onBeforeUnmount(() => {
   padding: 0 14px 10px;
 }
 
-.cluster-card__metrics > .cluster-metric-link {
+.cluster-card__metrics > .cluster-metric-link,
+.cluster-card__metrics > .cluster-metric-slot > .cluster-metric-link {
   display: grid;
   min-width: 0;
   align-content: start;
@@ -3147,6 +3223,31 @@ onBeforeUnmount(() => {
   background: var(--surface-subtle);
   border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
   border-radius: var(--radius);
+}
+
+.cluster-metric-slot {
+  position: relative;
+  display: grid;
+  min-width: 0;
+}
+
+.cluster-metric-slot__switcher {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+}
+
+.cluster-metric-link--has-switcher .cluster-metric-disk-heading {
+  padding-right: 3.5rem;
+}
+
+.cluster-metric-disk-name {
+  min-width: 0;
+  overflow: hidden;
+  font-style: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .cluster-card__metrics span,
@@ -3355,12 +3456,18 @@ onBeforeUnmount(() => {
     border-right: 1px solid var(--border);
   }
 
-  .cluster-grid.is-list .cluster-card__metrics > .cluster-metric-link {
+  .cluster-grid.is-list .cluster-card__metrics > .cluster-metric-link,
+  .cluster-grid.is-list .cluster-card__metrics > .cluster-metric-slot > .cluster-metric-link {
     align-content: center;
     padding: 12px 14px;
     background: transparent;
     border: 0;
     border-radius: 0;
+  }
+
+  .cluster-grid.is-list .cluster-metric-slot__switcher {
+    top: 10px;
+    right: 8px;
   }
 
   .cluster-grid.is-list .cluster-card__details {
@@ -3424,7 +3531,8 @@ onBeforeUnmount(() => {
     border-top: 0;
   }
 
-  .cluster-grid.is-list .cluster-card__metrics > .cluster-metric-link {
+  .cluster-grid.is-list .cluster-card__metrics > .cluster-metric-link,
+  .cluster-grid.is-list .cluster-card__metrics > .cluster-metric-slot > .cluster-metric-link {
     padding: 12px 8px;
   }
 

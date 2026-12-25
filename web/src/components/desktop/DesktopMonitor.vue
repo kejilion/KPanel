@@ -1,8 +1,15 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Activity, Clock, Cpu, Database, HardDrive, Network } from '@lucide/vue'
+import DiskSwitcherMenu from '@/components/common/DiskSwitcherMenu.vue'
 import OperatingSystemIcon from '@/components/overview/OperatingSystemIcon.vue'
 import { api, type SystemResourceSnapshot } from '@/lib/api'
+import {
+  diskMetaText,
+  diskShortLabel,
+  formatDiskHoverSummary,
+  selectActiveDisk,
+} from '@/lib/diskVolumes'
 import { clampPercent, formatBytes, formatDuration, formatPercent, formatRate } from '@/lib/format'
 import { detectOperatingSystemIdentity } from '@/lib/operatingSystem'
 import { formatNetworkTrafficCounter } from '@/lib/networkTraffic'
@@ -19,6 +26,7 @@ const emit = defineEmits<{
   snapshot: [value: SystemResourceSnapshot]
 }>()
 const overview = ref<SystemResourceSnapshot>()
+const selectedDiskKey = ref('')
 const loading = ref(true)
 let refreshTimer: number | undefined
 let controller: AbortController | undefined
@@ -31,9 +39,27 @@ const memoryUsed = computed(() => overview.value?.memory.value)
 const memoryTotal = computed(() => overview.value?.memory.total)
 const memoryPercent = computed(() => overview.value?.memory.percent)
 
-const diskUsed = computed(() => overview.value?.disk.value)
-const diskTotal = computed(() => overview.value?.disk.total)
-const diskPercent = computed(() => overview.value?.disk.percent)
+const diskState = computed(() => selectActiveDisk(overview.value?.disks, selectedDiskKey.value, {
+  usedBytes: overview.value?.disk.value ?? 0,
+  totalBytes: overview.value?.disk.total,
+  usagePercent: overview.value?.disk.percent,
+}))
+const hasMultipleDisks = computed(() => diskState.value.volumes.length > 1)
+const diskUsed = computed(() => (overview.value ? diskState.value.usedBytes : undefined))
+const diskTotal = computed(() => diskState.value.totalBytes)
+const diskPercent = computed(() => diskState.value.usagePercent)
+const diskHeading = computed(() => {
+  const active = diskState.value.active
+  if (!active || active.mountPoint === '/') return i18n.t('desktop.monitorDisk')
+  return diskShortLabel(active, i18n.t('desktop.monitorDisk'))
+})
+const diskHeadingTitle = computed(() => (diskState.value.active ? diskMetaText(diskState.value.active) : ''))
+const diskHoverSummary = computed(() => formatDiskHoverSummary(
+  diskState.value.volumes,
+  i18n.t('desktop.monitorDisk'),
+  (used, total) => `${formatBytes(used)} / ${formatBytes(total)}`,
+  formatPercent,
+))
 
 const load = computed(() => overview.value?.load)
 const net = computed(() => overview.value?.network)
@@ -168,10 +194,21 @@ onBeforeUnmount(() => {
 
       <div class="desktop-monitor__metric">
         <div class="desktop-monitor__row">
-          <dt><HardDrive :size="14" aria-hidden="true" /><span>{{ i18n.t('desktop.monitorDisk') }}</span></dt>
+          <dt :class="{ 'desktop-monitor__disk-label': hasMultipleDisks }">
+            <HardDrive :size="14" aria-hidden="true" />
+            <span :title="diskHeadingTitle || undefined">{{ diskHeading }}</span>
+            <DiskSwitcherMenu
+              v-if="hasMultipleDisks"
+              v-model="selectedDiskKey"
+              :disks="diskState.volumes"
+              :system-label="i18n.t('desktop.monitorDisk')"
+              variant="inline"
+              :trigger-title="diskHoverSummary"
+            />
+          </dt>
           <dd>{{ diskLabel() }}</dd>
         </div>
-        <div class="desktop-monitor__track" :aria-label="`${i18n.t('desktop.monitorDisk')} ${diskLabel()}`">
+        <div class="desktop-monitor__track" :aria-label="`${diskHeading} ${diskLabel()}`">
           <span :style="{ width: `${clampPercent(diskPercent)}%` }" />
         </div>
       </div>

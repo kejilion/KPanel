@@ -238,11 +238,21 @@ export interface ClusterRemoteAccess {
   effectiveFilesEnabled?: boolean
 }
 
+export interface DiskVolume {
+  device: string
+  mountPoint: string
+  fileSystem: string
+  totalBytes: number
+  usedBytes: number
+  usagePercent: number
+}
+
 export interface ClusterHost {
 	platform?: 'linux' | 'windows' | 'unknown'
 	terminalShell?: 'posix' | 'powershell'
 	trafficPeriod?: ClusterTrafficPeriod
 	lightHealth?: LightNodeHealth
+	disks?: DiskVolume[]
   id: string
   isLocal: boolean
   name: string
@@ -673,6 +683,7 @@ export interface SystemOverview {
   }
   memory: MetricValue
   disk: MetricValue
+  disks?: DiskVolume[]
   load: MetricValue & {
     one: number
     five: number

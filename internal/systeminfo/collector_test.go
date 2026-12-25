@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -204,6 +205,89 @@ func TestDiskSummariesSkipsFuseAndNetworkFilesystemsWithoutUsageProbe(t *testing
 	}
 	if !slices.Equal(probed, []string{"/mnt/data"}) {
 		t.Fatalf("usage probes = %#v, want only /mnt/data", probed)
+	}
+}
+
+func TestDiskSummariesDiscoversNASAndCustomLocalMountsWithDedup(t *testing.T) {
+	mounts := strings.Join([]string{
+		// System root + Btrfs subvolumes on the same device (must collapse to /).
+		"/dev/nvme0n1p2 / btrfs rw,subvol=@ 0 0",
+		"/dev/nvme0n1p2 /home btrfs rw,subvol=@home 0 0",
+		"/dev/nvme0n1p2 /var/log btrfs rw,subvol=@log 0 0",
+		// System/EFI/container/loop mounts (must be excluded).
+		"/dev/nvme0n1p1 /boot/efi vfat rw 0 0",
+		"/dev/sda1 /var/lib/docker/overlay2 ext4 rw 0 0",
+		"/dev/loop0 /mnt/iso ext4 ro 0 0",
+		"/dev/sr0 /media/cdrom ext4 ro 0 0",
+		// fnOS / UGOS Pro volumes + bind mount & internal @ dir (must keep /vol1 and /vol10 in natural order).
+		"/dev/mapper/trim_a-0 /vol1/1000/docker btrfs rw 0 0",
+		"/dev/mapper/trim_a-0 /vol1 btrfs rw 0 0",
+		"/dev/mapper/trim_a-0 /vol1/@appcenter btrfs rw 0 0",
+		"/dev/mapper/trim_b-0 /vol10 ext4 rw 0 0",
+		"/dev/mapper/trim_c-0 /vol2 ext4 rw 0 0",
+		// Synology + internal @docker mount.
+		"/dev/mapper/cachedev_0 /volume1 btrfs rw 0 0",
+		"/dev/mapper/cachedev_0 /volume1/@docker btrfs rw 0 0",
+		// QNAP, OMV, removable USB under /run/media, Unraid (skipping fuse.shfs), custom mount.
+		"/dev/mapper/cachedev1 /share/CACHEDEV1_DATA ext4 rw 0 0",
+		"/dev/sdb1 /srv/dev-disk-by-uuid-1234 xfs rw 0 0",
+		"/dev/sdc1 /run/media/admin/usb ntfs3 rw 0 0",
+		"shfs /mnt/user fuse.shfs rw 0 0",
+		"/dev/sdd1 /mnt/disk1 xfs rw 0 0",
+		"/dev/sde1 /movies ext4 rw 0 0",
+		// TrueNAS ZFS: multiple datasets in one pool collapse to pool root, while a second pool stays separate.
+		"tank/media /mnt/tank/media zfs rw 0 0",
+		"tank/ix-apps /mnt/.ix-apps zfs rw 0 0",
+		"tank /mnt/tank zfs rw 0 0",
+		"nvme /mnt/nvme zfs rw 0 0",
+	}, "\n")
+	var probed []string
+	disks := diskSummaries(mounts, func(mountPoint string) (uint64, uint64, float64, bool) {
+		probed = append(probed, mountPoint)
+		return 1000, 400, 40, true
+	})
+	want := []string{
+		"/",
+		"/mnt/disk1",
+		"/mnt/nvme",
+		"/mnt/tank",
+		"/run/media/admin/usb",
+		"/share/CACHEDEV1_DATA",
+		"/srv/dev-disk-by-uuid-1234",
+		"/vol1",
+		"/vol2",
+		"/vol10",
+		"/volume1",
+		"/movies",
+	}
+	got := make([]string, len(disks))
+	for i, d := range disks {
+		got[i] = d.MountPoint
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("mounts =\n  got:  %#v\n  want: %#v", got, want)
+	}
+	if !slices.Equal(probed, want) {
+		t.Fatalf("probed =\n  got:  %#v\n  want: %#v", probed, want)
+	}
+}
+
+func TestDiskSummariesKeepsSeparateHomePartitionAndCapsMaxDisks(t *testing.T) {
+	lines := []string{
+		"/dev/sda1 / ext4 rw 0 0",
+		"/dev/sdb1 /home ext4 rw 0 0",
+	}
+	for i := 1; i <= contract.MaxReportedDisks+10; i++ {
+		lines = append(lines, "/dev/sdx"+string(rune('a'+(i%26)))+strconv.Itoa(i)+" /vol"+strconv.Itoa(i)+" ext4 rw 0 0")
+	}
+	disks := diskSummaries(strings.Join(lines, "\n"), func(string) (uint64, uint64, float64, bool) {
+		return 1024, 256, 25, true
+	})
+	if len(disks) != contract.MaxReportedDisks {
+		t.Fatalf("len(disks) = %d, want cap %d", len(disks), contract.MaxReportedDisks)
+	}
+	if disks[0].MountPoint != "/" {
+		t.Fatalf("first disk = %q, want /", disks[0].MountPoint)
 	}
 }
 

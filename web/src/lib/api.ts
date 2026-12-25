@@ -3,6 +3,7 @@ import type { SiteTrafficSnapshot } from '@/types/siteTraffic'
 import type { TerminalBatch, TerminalBatchList } from '@/types/terminalBatch'
 import type { DockerImageUpdateResult } from '@/lib/dockerImageUpdate'
 import { TerminalStreamClient } from '@/lib/terminalStream'
+import { normalizeDiskVolumes } from '@/lib/diskVolumes'
 import { uploadFileInSession, type FileReceiveSession, type FileUploadProgress } from '@/lib/fileReceiveUpload'
 import { FileConflictBatch } from '@/lib/fileConflicts'
 import { decideRemoteConflict } from '@/lib/fileConflictJobs'
@@ -547,6 +548,7 @@ export type SystemResourceSnapshot = Pick<
   | 'cpu'
   | 'memory'
   | 'disk'
+  | 'disks'
   | 'load'
   | 'network'
 > & {
@@ -555,7 +557,8 @@ export type SystemResourceSnapshot = Pick<
 }
 
 function normalizeSystemResources(system: RawSystemSummary): SystemResourceSnapshot {
-  const rootDisk = system.disks.find((disk) => disk.mountPoint === '/') || system.disks[0]
+  const disks = normalizeDiskVolumes(system.disks)
+  const rootDisk = disks.find((disk) => disk.mountPoint === '/') || disks[0]
   const rates = networkRates(system)
   return {
     hostname: system.hostname,
@@ -587,6 +590,7 @@ function normalizeSystemResources(system: RawSystemSummary): SystemResourceSnaps
       percent: rootDisk?.usagePercent,
       unit: 'bytes',
     },
+    disks,
     load: {
       value: system.load.one,
       unit: String(system.cpu.cores),

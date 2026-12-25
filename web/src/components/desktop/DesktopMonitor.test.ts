@@ -138,4 +138,40 @@ describe('DesktopMonitor', () => {
     expect(upRow?.find('dd').text()).toContain('天')
     wrapper.unmount()
   })
+
+  it('keeps single-disk presentation unchanged and allows switching when multiple disks exist', async () => {
+    const single = mount(DesktopMonitor)
+    await new Promise((r) => setTimeout(r, 50))
+    await nextTick()
+    expect(single.find('.disk-switcher').exists()).toBe(false)
+    single.unmount()
+
+    vi.mocked(api.system.resources).mockResolvedValueOnce({
+      ...makeOverview(),
+      disks: [
+        { device: '/dev/nvme0n1p2', mountPoint: '/', fileSystem: 'ext4', totalBytes: 100 * 1024 ** 3, usedBytes: 20 * 1024 ** 3, usagePercent: 20 },
+        { device: '/dev/mapper/trim-0', mountPoint: '/vol1', fileSystem: 'btrfs', totalBytes: 8 * 1024 ** 4, usedBytes: 6 * 1024 ** 4, usagePercent: 75 },
+      ],
+    })
+    const multi = mount(DesktopMonitor, { attachTo: document.body })
+    await new Promise((r) => setTimeout(r, 50))
+    await nextTick()
+
+    const trigger = multi.find('.disk-switcher__trigger')
+    expect(trigger.exists()).toBe(true)
+    expect(trigger.text()).toBe('1/2')
+
+    await trigger.trigger('click')
+    await nextTick()
+    const options = Array.from(document.body.querySelectorAll<HTMLButtonElement>('.disk-switcher__option'))
+    expect(options).toHaveLength(2)
+    options[1]!.click()
+    await nextTick()
+
+    expect(multi.find('.disk-switcher__trigger').text()).toBe('2/2')
+    expect(multi.find('.desktop-monitor__disk-label > span').text()).toBe('vol1')
+    expect(multi.text()).toContain('6.0 TB / 8.0 TB')
+    multi.unmount()
+    document.body.innerHTML = ''
+  })
 })

@@ -180,6 +180,17 @@ func windowsNetwork(out *contract.NetworkSummary) error {
 	return nil
 }
 
+func (c *Collector) collectPlatformDisks() ([]contract.DiskSummary, bool) {
+	if c.ProcRoot != "/proc" {
+		return nil, false
+	}
+	disks, _ := windowsDisks()
+	if disks == nil {
+		disks = []contract.DiskSummary{}
+	}
+	return disks, true
+}
+
 func windowsDisks() ([]contract.DiskSummary, error) {
 	mask, err := windows.GetLogicalDrives()
 	if err != nil {
@@ -215,5 +226,22 @@ func windowsDisks() ([]contract.DiskSummary, error) {
 	if len(result) == 0 && len(errs) == 0 {
 		errs = append(errs, errors.New("no readable fixed disks"))
 	}
+	prioritizeWindowsSystemDrive(result, os.Getenv("SystemDrive"))
 	return result, errors.Join(errs...)
+}
+
+func prioritizeWindowsSystemDrive(disks []contract.DiskSummary, systemDrive string) {
+	letter := strings.ToUpper(strings.TrimSuffix(strings.TrimSpace(systemDrive), `\`))
+	if len(letter) != 2 || letter[1] != ':' {
+		letter = "C:"
+	}
+	mount := "/" + letter[:1]
+	for i := 1; i < len(disks); i++ {
+		if strings.EqualFold(disks[i].MountPoint, mount) {
+			primary := disks[i]
+			copy(disks[1:i+1], disks[0:i])
+			disks[0] = primary
+			return
+		}
+	}
 }

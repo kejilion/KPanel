@@ -63,6 +63,18 @@ func (s clusterTelemetrySource) Telemetry(ctx context.Context) (contract.HostTel
 			telemetry.ServiceChecks = &checks
 		}
 	}
+	// Optional, read-only local disk inventory. Older Agents return 404; core
+	// telemetry and the legacy SSH capability query remain unchanged.
+	diskCtx, diskCancel := context.WithTimeout(ctx, time.Second)
+	defer diskCancel()
+	if diskResp, err := s.agent.Get(diskCtx, "/v1/system/disks", "", newRequestID()); err == nil && diskResp.StatusCode == http.StatusOK && len(diskResp.Body) <= contract.MaxDiskSummaryPayloadBytes {
+		var disks []contract.DiskSummary
+		decode := json.NewDecoder(bytes.NewReader(diskResp.Body))
+		decode.DisallowUnknownFields()
+		if decode.Decode(&disks) == nil && errors.Is(decode.Decode(&extra), io.EOF) && contract.ValidDiskSummaries(disks) {
+			telemetry.Disks = contract.CloneDiskSummaries(disks)
+		}
+	}
 	return telemetry, nil
 }
 

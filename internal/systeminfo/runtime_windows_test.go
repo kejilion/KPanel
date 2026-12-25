@@ -7,6 +7,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/kejilion/kejilion-panel/internal/contract"
 )
 
 func TestWindowsNativeRuntimeReportsRealCounters(t *testing.T) {
@@ -46,5 +48,17 @@ func TestWindowsNativeRuntimeRespectsCancellation(t *testing.T) {
 	cancel()
 	if _, err := c.CollectRuntime(ctx); err == nil {
 		t.Fatal("cancelled sampling returned success")
+	}
+}
+
+func TestPrioritizeWindowsSystemDrivePlacesSystemVolumeFirst(t *testing.T) {
+	disks := []contract.DiskSummary{
+		{Device: `A:\`, MountPoint: "/A"},
+		{Device: `C:\`, MountPoint: "/C"},
+		{Device: `D:\`, MountPoint: "/D"},
+	}
+	prioritizeWindowsSystemDrive(disks, "C:")
+	if disks[0].MountPoint != "/C" || disks[1].MountPoint != "/A" || disks[2].MountPoint != "/D" {
+		t.Fatalf("order = %#v", disks)
 	}
 }

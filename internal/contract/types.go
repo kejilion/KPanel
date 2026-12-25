@@ -287,6 +287,7 @@ type HostTelemetry struct {
 	CPU                  CPUSummary           `json:"cpu"`
 	Memory               MemorySummary        `json:"memory"`
 	Disk                 DiskCapacitySummary  `json:"disk"`
+	Disks                []DiskSummary        `json:"disks,omitempty"`
 	Network              NetworkSummary       `json:"network"`
 	PublicNetwork        PublicNetworkSummary `json:"publicNetwork"`
 	SSHLogin             *SSHLoginEvent       `json:"sshLogin,omitempty"`

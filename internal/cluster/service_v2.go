@@ -680,7 +680,8 @@ func publicHostV2(
 		next = timePointer(current.nextPollAt)
 	}
 	return Host{
-		ID: record.ID, Name: name, Origin: record.Origin,
+		Disks: snapshotDisks(current.snapshot),
+		ID:    record.ID, Name: name, Origin: record.Origin,
 		Kind:                    HostKindPanel,
 		TransportSecurity:       record.TransportSecurity,
 		PeerFingerprint:         record.PeerFingerprint,

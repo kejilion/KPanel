@@ -41,6 +41,7 @@ import {
   Wrench,
 } from '@lucide/vue'
 import ModalDialog from '@/components/common/ModalDialog.vue'
+import DiskSwitcherMenu from '@/components/common/DiskSwitcherMenu.vue'
 import ErrorState from '@/components/feedback/ErrorState.vue'
 import LoadingState from '@/components/feedback/LoadingState.vue'
 import StatusBadge from '@/components/feedback/StatusBadge.vue'
@@ -50,6 +51,12 @@ import { detectOperatingSystemIdentity } from '@/lib/operatingSystem'
 import CountryFlagIcon from '@/components/overview/CountryFlagIcon.vue'
 import { ApiError, api } from '@/lib/api'
 import { mergeOverviewUpdate, pendingOverview } from '@/lib/overviewState'
+import {
+  diskMetaText,
+  diskShortLabel,
+  formatDiskHoverSummary,
+  selectActiveDisk,
+} from '@/lib/diskVolumes'
 import { desktopWindowActiveKey } from '@/lib/desktopRouteKeys'
 import { pageInventoryKey } from '@/lib/kpanelUpdate'
 import {
@@ -182,6 +189,7 @@ const mirrorPresets: Array<{
 
 const selectedTool = ref<ManagementTool>()
 const selectedResourceDialog = ref<ResourceDialogID>()
+const selectedDiskKey = ref('')
 // Keep visited dialogs alive for their existing close watchers, drafts and task cleanup.
 const openedDialogs = shallowReactive(new Map<ResourceDialogID, Component>())
 const loadingDialog = computed(() => {
@@ -231,6 +239,38 @@ const loadPercent = computed(() => {
   const cores = Number(data.value?.load.unit || 1)
   return clampPercent(((data.value?.load.value || 0) / Math.max(cores, 1)) * 100)
 })
+
+const overviewDiskState = computed(() => {
+  const current = data.value
+  return selectActiveDisk(current?.disks, selectedDiskKey.value, {
+    usedBytes: current?.disk.value || 0,
+    totalBytes: current?.disk.total,
+    usagePercent: current?.disk.percent,
+  })
+})
+
+const overviewDiskLabel = computed(() => {
+  const active = overviewDiskState.value.active
+  if (!active || active.mountPoint === '/') return '系统盘'
+  return diskShortLabel(active, phrase('系统盘'))
+})
+
+const overviewDiskLiteralLabel = computed(() => {
+  const active = overviewDiskState.value.active
+  return Boolean(active && active.mountPoint !== '/')
+})
+
+const overviewDiskTitle = computed(() => {
+  const active = overviewDiskState.value.active
+  return active ? diskMetaText(active) : ''
+})
+
+const overviewDiskHoverSummary = computed(() => formatDiskHoverSummary(
+  overviewDiskState.value.volumes,
+  phrase('系统盘'),
+  (used, total) => `${formatBytes(used)} / ${formatBytes(total)}`,
+  formatPercent,
+))
 
 const agentLabel = computed(() => {
   const agent = data.value?.agent
@@ -1237,7 +1277,34 @@ onBeforeUnmount(() => {
               :detail="`${formatBytes(data.memory.value)} / ${formatBytes(data.memory.total)}`"
             />
           </RouterLink>
+          <div v-if="overviewDiskState.volumes.length > 1" class="metric-link-slot">
+            <RouterLink
+              class="metric-link"
+              :to="{ path: '/monitoring', query: { metric: 'disk' } }"
+              aria-label="查看系统盘历史趋势"
+            >
+              <MetricCard
+                :label="overviewDiskLabel"
+                :label-title="overviewDiskTitle"
+                :literal-label="overviewDiskLiteralLabel"
+                :has-corner-action="true"
+                :icon="HardDrive"
+                tone="violet"
+                :value="formatPercent(overviewDiskState.usagePercent)"
+                :percent="overviewDiskState.usagePercent"
+                :detail="`${formatBytes(overviewDiskState.usedBytes)} / ${formatBytes(overviewDiskState.totalBytes)}`"
+              />
+            </RouterLink>
+            <DiskSwitcherMenu
+              v-model="selectedDiskKey"
+              class="metric-link-slot__switcher"
+              :disks="overviewDiskState.volumes"
+              variant="card"
+              :trigger-title="overviewDiskHoverSummary"
+            />
+          </div>
           <RouterLink
+            v-else
             class="metric-link"
             :to="{ path: '/monitoring', query: { metric: 'disk' } }"
             aria-label="查看系统盘历史趋势"

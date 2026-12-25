@@ -10,10 +10,12 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/kejilion/kejilion-panel/internal/contract"
 )
@@ -550,6 +552,24 @@ func (c *Collector) readDisks() []contract.DiskSummary {
 	return diskSummaries(c.readOptional("self/mounts"), diskUsage)
 }
 
+// CollectDisks reads only mounted local volumes without sampling CPU or
+// touching network/userspace filesystems.
+func (c *Collector) CollectDisks() []contract.DiskSummary {
+	c.prepareDefaults()
+	if disks, handled := c.collectPlatformDisks(); handled {
+		return disks
+	}
+	return c.readDisks()
+}
+
+type diskMountCandidate struct {
+	device      string
+	mountPoint  string
+	fileSystem  string
+	overlayRoot bool
+	sourceKey   string
+}
+
 func diskSummaries(data string, usage func(string) (uint64, uint64, float64, bool)) []contract.DiskSummary {
 	// A writable overlay root reports the upper filesystem's capacity via
 	// statfs("/"). Do not also count the mount backing its upper directory.
@@ -581,27 +601,58 @@ func diskSummaries(data string, usage func(string) (uint64, uint64, float64, boo
 			}
 		}
 	}
-	seen := make(map[string]bool)
-	result := make([]contract.DiskSummary, 0)
+
+	seenMounts := make(map[string]bool)
+	bySource := make(map[string]diskMountCandidate)
 	for _, line := range strings.Split(data, "\n") {
 		fields := strings.Fields(line)
 		if len(fields) < 3 {
 			continue
 		}
+		device := unescapeMount(fields[0])
 		mountPoint := unescapeMount(fields[1])
-		overlayRoot := mountPoint == "/" && fields[2] == "overlay" && upper != ""
-		if seen[mountPoint] || mountPoint == backing || (!overlayRoot && !meaningfulMount(mountPoint, fields[2])) {
+		fs := fields[2]
+		overlayRoot := mountPoint == "/" && fs == "overlay" && upper != ""
+		if seenMounts[mountPoint] || mountPoint == backing {
 			continue
 		}
-		seen[mountPoint] = true
-		total, used, usagePercent, ok := usage(mountPoint)
+		if !overlayRoot && (!meaningfulMount(mountPoint, fs) || excludedMountDevice(device, mountPoint)) {
+			continue
+		}
+		seenMounts[mountPoint] = true
+		candidate := diskMountCandidate{
+			device:      device,
+			mountPoint:  mountPoint,
+			fileSystem:  fs,
+			overlayRoot: overlayRoot,
+			sourceKey:   diskSourceKey(device, fs, mountPoint, overlayRoot),
+		}
+		if existing, ok := bySource[candidate.sourceKey]; !ok || preferMountCandidate(candidate, existing) {
+			bySource[candidate.sourceKey] = candidate
+		}
+	}
+
+	candidates := make([]diskMountCandidate, 0, len(bySource))
+	for _, candidate := range bySource {
+		candidates = append(candidates, candidate)
+	}
+	sort.Slice(candidates, func(i, j int) bool {
+		return compareDiskMountOrder(candidates[i].mountPoint, candidates[j].mountPoint) < 0
+	})
+
+	result := make([]contract.DiskSummary, 0, min(len(candidates), contract.MaxReportedDisks))
+	for _, candidate := range candidates {
+		if len(result) >= contract.MaxReportedDisks {
+			break
+		}
+		total, used, usagePercent, ok := usage(candidate.mountPoint)
 		if !ok || total == 0 {
 			continue
 		}
 		result = append(result, contract.DiskSummary{
-			Device:       unescapeMount(fields[0]),
-			MountPoint:   mountPoint,
-			FileSystem:   fields[2],
+			Device:       candidate.device,
+			MountPoint:   candidate.mountPoint,
+			FileSystem:   candidate.fileSystem,
 			TotalBytes:   total,
 			UsedBytes:    used,
 			UsagePercent: usagePercent,
@@ -647,19 +698,211 @@ func unescapeMount(value string) string {
 	return replacer.Replace(value)
 }
 
-func meaningfulMount(path, fs string) bool {
+func meaningfulMount(mountPoint, fs string) bool {
 	// Statfs has no cancellation API. A stalled userspace or network filesystem
-	// can therefore block collection indefinitely, so never probe these mount
-	// types from the periodic host summary path.
+	// can therefore block collection indefinitely, so only probe real local
+	// kernel filesystems from the periodic host summary path.
+	if !localDiskFilesystem(fs) {
+		return false
+	}
+	if mountPoint == "" || !path.IsAbs(mountPoint) || path.Clean(mountPoint) != mountPoint {
+		return false
+	}
+	for _, r := range mountPoint {
+		if unicode.IsControl(r) {
+			return false
+		}
+	}
+	if mountPoint == "/" {
+		return true
+	}
+	return !excludedSystemMount(mountPoint)
+}
+
+func localDiskFilesystem(fs string) bool {
 	if strings.HasPrefix(fs, "fuse") {
 		return false
 	}
 	switch fs {
-	case "proc", "sysfs", "devtmpfs", "devpts", "tmpfs", "cgroup", "cgroup2",
-		"overlay", "squashfs", "nsfs", "mqueue", "securityfs", "pstore", "tracefs",
-		"debugfs", "configfs", "fusectl", "hugetlbfs", "rpc_pipefs", "autofs",
-		"nfs", "nfs4", "cifs", "smb3", "9p", "ceph", "glusterfs", "davfs", "vboxsf":
+	case "ext2", "ext3", "ext4", "xfs", "btrfs", "zfs",
+		"vfat", "msdos", "exfat", "ntfs", "ntfs3",
+		"f2fs", "jfs", "reiserfs", "bcachefs", "ufs", "nilfs2", "ocfs2", "gfs2":
+		return true
+	default:
 		return false
 	}
-	return path == "/" || path == "/home" || strings.HasPrefix(path, "/mnt/") || strings.HasPrefix(path, "/data")
+}
+
+func excludedMountDevice(device, mountPoint string) bool {
+	if mountPoint == "/" {
+		return false
+	}
+	return strings.HasPrefix(device, "/dev/loop") || strings.HasPrefix(device, "/dev/sr")
+}
+
+func excludedSystemMount(mountPoint string) bool {
+	if mountPoint == "/run" || (strings.HasPrefix(mountPoint, "/run/") &&
+		mountPoint != "/run/media" && !strings.HasPrefix(mountPoint, "/run/media/")) {
+		return true
+	}
+	for _, prefix := range []string{
+		"/proc", "/sys", "/dev", "/tmp", "/boot", "/efi", "/recovery", "/cdrom",
+		"/snap", "/var/snap",
+		"/var/lib/docker", "/var/lib/containerd", "/var/lib/kubelet",
+		"/var/lib/lxc", "/var/lib/lxd", "/var/lib/incus", "/var/lib/podman",
+		"/var/lib/flatpak", "/var/cache", "/var/log", "/var/tmp",
+		"/etc", "/usr", "/lib", "/lib64", "/bin", "/sbin",
+		"/rom", "/overlay", "/opt/containerd",
+	} {
+		if mountPoint == prefix || strings.HasPrefix(mountPoint, prefix+"/") {
+			return true
+		}
+	}
+	// Skip internal NAS/Btrfs/ZFS dot or @-prefixed mount targets such as
+	// /mnt/.ix-apps, /volume1/@docker, /vol1/@appcenter, or .snapshots.
+	for _, segment := range strings.Split(strings.TrimPrefix(mountPoint, "/"), "/") {
+		if segment == "" {
+			continue
+		}
+		if strings.HasPrefix(segment, ".") || strings.HasPrefix(segment, "@") {
+			return true
+		}
+	}
+	return false
+}
+
+func diskSourceKey(device, fs, mountPoint string, overlayRoot bool) string {
+	if overlayRoot {
+		return "overlay:/"
+	}
+	if fs == "zfs" && device != "" {
+		pool, _, _ := strings.Cut(device, "/")
+		return "zfs:" + pool
+	}
+	if device != "" {
+		return fs + ":" + device
+	}
+	return "mount:" + mountPoint
+}
+
+func preferMountCandidate(a, b diskMountCandidate) bool {
+	if (a.mountPoint == "/") != (b.mountPoint == "/") {
+		return a.mountPoint == "/"
+	}
+	if a.fileSystem == "zfs" && b.fileSystem == "zfs" {
+		aRoot := !strings.Contains(a.device, "/")
+		bRoot := !strings.Contains(b.device, "/")
+		if aRoot != bRoot {
+			return aRoot
+		}
+	}
+	aTier, bTier := mountPriorityTier(a.mountPoint), mountPriorityTier(b.mountPoint)
+	if aTier != bTier {
+		return aTier < bTier
+	}
+	aDepth := strings.Count(a.mountPoint, "/")
+	bDepth := strings.Count(b.mountPoint, "/")
+	if aDepth != bDepth {
+		return aDepth < bDepth
+	}
+	if len(a.mountPoint) != len(b.mountPoint) {
+		return len(a.mountPoint) < len(b.mountPoint)
+	}
+	return compareNaturalPath(a.mountPoint, b.mountPoint) < 0
+}
+
+func mountPriorityTier(mountPoint string) int {
+	if mountPoint == "/" {
+		return 0
+	}
+	if isNASOrStorageMount(mountPoint) {
+		return 1
+	}
+	if mountPoint == "/home" {
+		return 2
+	}
+	return 3
+}
+
+func isNASOrStorageMount(mountPoint string) bool {
+	switch {
+	case strings.HasPrefix(mountPoint, "/vol"),
+		strings.HasPrefix(mountPoint, "/volume"),
+		strings.HasPrefix(mountPoint, "/share/"),
+		strings.HasPrefix(mountPoint, "/mnt/"),
+		mountPoint == "/data",
+		strings.HasPrefix(mountPoint, "/data/"),
+		strings.HasPrefix(mountPoint, "/data") && len(mountPoint) > len("/data") && mountPoint[len("/data")] >= '0' && mountPoint[len("/data")] <= '9',
+		strings.HasPrefix(mountPoint, "/srv/"),
+		strings.HasPrefix(mountPoint, "/media/"),
+		strings.HasPrefix(mountPoint, "/run/media/"),
+		strings.HasPrefix(mountPoint, "/storage"):
+		return true
+	default:
+		return false
+	}
+}
+
+func compareDiskMountOrder(a, b string) int {
+	aTier, bTier := mountPriorityTier(a), mountPriorityTier(b)
+	if aTier != bTier {
+		if aTier < bTier {
+			return -1
+		}
+		return 1
+	}
+	return compareNaturalPath(a, b)
+}
+
+func compareNaturalPath(a, b string) int {
+	i, j := 0, 0
+	for i < len(a) && j < len(b) {
+		aDigit := a[i] >= '0' && a[i] <= '9'
+		bDigit := b[j] >= '0' && b[j] <= '9'
+		if aDigit && bDigit {
+			iStart, jStart := i, j
+			for i < len(a) && a[i] >= '0' && a[i] <= '9' {
+				i++
+			}
+			for j < len(b) && b[j] >= '0' && b[j] <= '9' {
+				j++
+			}
+			aNum := strings.TrimLeft(a[iStart:i], "0")
+			bNum := strings.TrimLeft(b[jStart:j], "0")
+			if len(aNum) != len(bNum) {
+				if len(aNum) < len(bNum) {
+					return -1
+				}
+				return 1
+			}
+			if aNum != bNum {
+				if aNum < bNum {
+					return -1
+				}
+				return 1
+			}
+			if (i - iStart) != (j - jStart) {
+				if (i - iStart) < (j - jStart) {
+					return -1
+				}
+				return 1
+			}
+			continue
+		}
+		if a[i] != b[j] {
+			if a[i] < b[j] {
+				return -1
+			}
+			return 1
+		}
+		i++
+		j++
+	}
+	if len(a) < len(b) {
+		return -1
+	}
+	if len(a) > len(b) {
+		return 1
+	}
+	return 0
 }

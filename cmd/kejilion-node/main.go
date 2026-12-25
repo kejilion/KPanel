@@ -56,6 +56,7 @@ type nodeConfig struct {
 	SSHLogin            bool     `json:"sshLogin,omitempty"`
 	Health              bool     `json:"-"`
 	ServiceChecks       bool     `json:"-"`
+	MultiDisk           bool     `json:"-"`
 	ChecksSync          bool     `json:"-"`
 }
 
@@ -273,6 +274,7 @@ func runEnroll(arguments []string) error {
 		SSHLogin:      hasResponseCapability(responseHeaders, cluster.SSHLoginCapability),
 		Health:        hasResponseCapability(responseHeaders, cluster.LightHealthCapability),
 		ServiceChecks: hasResponseCapability(responseHeaders, cluster.ServiceChecksCapability),
+		MultiDisk:     hasResponseCapability(responseHeaders, cluster.MultiDiskCapability),
 		ChecksSync:    hasResponseCapability(responseHeaders, cluster.MonitoringChecksSyncCapability),
 	}
 	if runtime.GOOS == "windows" {
@@ -377,15 +379,10 @@ func collectAndReport(
 	if collectErr != nil && (runtime.GOOS == "windows" || summary.Hostname == "") {
 		return config, 0, fmt.Errorf("collect host telemetry: %w", collectErr)
 	}
-	disk := contract.DiskCapacitySummary{}
-	if len(summary.Disks) > 0 {
-		selected := summary.Disks[0]
-		for _, candidate := range summary.Disks {
-			if candidate.MountPoint == "/" || (selected.MountPoint != "/" && candidate.TotalBytes > selected.TotalBytes) {
-				selected = candidate
-			}
-		}
-		disk = contract.DiskCapacitySummary{TotalBytes: selected.TotalBytes, UsedBytes: selected.UsedBytes, UsagePercent: selected.UsagePercent}
+	disk := contract.SelectPrimaryDisk(summary.Disks)
+	var disks []contract.DiskSummary
+	if config.MultiDisk {
+		disks = contract.BoundDiskSummaries(summary.Disks)
 	}
 	var sshLogin *contract.SSHLoginEvent
 	if config.SSHLogin {
@@ -404,7 +401,7 @@ func collectAndReport(
 		Hostname: summary.Hostname, OS: summary.OS, OSID: summary.OSID, OSLike: summary.OSLike,
 		Kernel: summary.Kernel, Architecture: summary.Architecture, UptimeSeconds: summary.UptimeSeconds,
 		UnavailableMetrics: append([]string(nil), summary.UnavailableMetrics...),
-		Load:               summary.Load, CPU: summary.CPU, Memory: summary.Memory, Disk: disk,
+		Load:               summary.Load, CPU: summary.CPU, Memory: summary.Memory, Disk: disk, Disks: disks,
 		Network: summary.Network, PublicNetwork: summary.PublicNetwork, SSHLogin: sshLogin, CollectedAt: summary.CollectedAt,
 	}}
 	applyPlatformReport(&payload, config)
@@ -426,6 +423,9 @@ func sendLightReport(ctx context.Context, config nodeConfig, secret []byte, payl
 	if !config.ServiceChecks {
 		payload.Telemetry.ServiceChecks = nil
 	}
+	if !config.MultiDisk {
+		payload.Telemetry.Disks = nil
+	}
 	if !config.Health {
 		payload.Health = nil
 	}
@@ -443,9 +443,10 @@ func sendLightReport(ctx context.Context, config nodeConfig, secret []byte, payl
 	var response reportResponse
 	requestStartedAt := time.Now()
 	status, responseHeaders, err := postRawJSONWithHTTPClient(ctx, httpClient, config.Origin+lightReportPath, body, headers, &response)
-	if err != nil && (config.SSHLogin || config.Health || config.ServiceChecks || config.ChecksSync) && shouldRetryLightReportWithoutSSHLogin(status) {
+	if err != nil && (config.SSHLogin || config.Health || config.ServiceChecks || config.MultiDisk || config.ChecksSync) && shouldRetryLightReportWithoutSSHLogin(status) {
 		payload.Telemetry.SSHLogin = nil
 		payload.Telemetry.ServiceChecks = nil
+		payload.Telemetry.Disks = nil
 		payload.Health = nil
 		payload.Capabilities = nil
 		body, err = json.Marshal(payload)
@@ -467,6 +468,7 @@ func enableSSHLoginCapability(config nodeConfig, headers http.Header) nodeConfig
 	config.SSHLogin = hasResponseCapability(headers, cluster.SSHLoginCapability)
 	config.Health = hasResponseCapability(headers, cluster.LightHealthCapability)
 	config.ServiceChecks = hasResponseCapability(headers, cluster.ServiceChecksCapability)
+	config.MultiDisk = hasResponseCapability(headers, cluster.MultiDiskCapability)
 	config.ChecksSync = hasResponseCapability(headers, cluster.MonitoringChecksSyncCapability)
 	return config
 }

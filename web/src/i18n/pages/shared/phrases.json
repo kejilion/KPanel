@@ -1903,5 +1903,9 @@
   ["同步失败：已重试 3 次，节点重新连接后再试", "Failed after 3 attempts; retries when the node reconnects", "同步失敗：已重試 3 次，節點重新連線後再試"],
   ["无法读取轻量节点的下发状态。", "Could not read light node sync status.", "無法讀取輕量節點的下發狀態。"],
   ["下发设置保存失败。", "Could not save the push setting.", "下發設定儲存失敗。"],
-  ["检测项已保存，将在下一轮采样生效，并自动下发到轻量节点。", "Checks saved. They apply from the next sample and are pushed to light nodes.", "檢測項已儲存，將在下一輪取樣生效，並自動下發到輕量節點。"]
+  ["检测项已保存，将在下一轮采样生效，并自动下发到轻量节点。", "Checks saved. They apply from the next sample and are pushed to light nodes.", "檢測項已儲存，將在下一輪取樣生效，並自動下發到輕量節點。"],
+  ["系统盘", "System disk", "系統盤"],
+  ["切换磁盘", "Switch disk", "切換磁碟"],
+  ["切换磁盘（当前第 {0} 块，共 {1} 块）", "Switch disk ({0} of {1})", "切換磁碟（目前第 {0} 塊，共 {1} 塊）"],
+  ["共 {0} 块磁盘", "{0} disks", "共 {0} 塊磁碟"]
 ]

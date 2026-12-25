@@ -115,6 +115,9 @@ interface ClusterBindings {
   shareForm: { enabled: boolean; title: string; description: string; applyPanelOrder: boolean }
   enablingMutualFiles: Ref<boolean>
   selected: Ref<ClusterHost | undefined>
+  hostDiskState: (host: ClusterHost) => { volumes: Array<{ mountPoint: string }>; activeKey: string; usagePercent?: number; usedBytes: number; totalBytes?: number }
+  hostDiskLabel: (host: ClusterHost) => string
+  selectHostDisk: (hostId: string, key: string) => void
   pairingCode: Ref<ClusterPairingCode | undefined>
   lightEnrollment: Ref<ClusterLightEnrollment | undefined>
   lightEnrollmentConnected: Ref<boolean>
@@ -1772,5 +1775,27 @@ describe('ClusterView optional server details', () => {
     })
     expect(view.inventory.value?.hostDetails?.[target.id]).toEqual({ resourceVersion: 'details-v3' })
     expect(view.manageError.value).toBe('')
+  })
+
+  it('switches displayed disks independently per cluster host without altering single-disk hosts', () => {
+    const view = setupView()
+    const single = host('single', false, 'https://vps.example.com')
+    const nas = host('nas', false, 'https://nas.example.com')
+    nas.disks = [
+      { device: '/dev/nvme0n1p2', mountPoint: '/', fileSystem: 'ext4', totalBytes: 100 * 1024 ** 3, usedBytes: 25 * 1024 ** 3, usagePercent: 25 },
+      { device: '/dev/mapper/cachedev_0', mountPoint: '/volume1', fileSystem: 'btrfs', totalBytes: 16 * 1024 ** 4, usedBytes: 12 * 1024 ** 4, usagePercent: 75 },
+    ]
+
+    expect(view.hostDiskState(single).volumes).toHaveLength(0)
+    expect(view.hostDiskLabel(single)).toBe('磁盘')
+
+    expect(view.hostDiskState(nas).volumes).toHaveLength(2)
+    expect(view.hostDiskLabel(nas)).toBe('磁盘')
+    expect(view.hostDiskState(nas).usagePercent).toBe(25)
+
+    view.selectHostDisk(nas.id, '/volume1')
+    expect(view.hostDiskLabel(nas)).toBe('volume1')
+    expect(view.hostDiskState(nas).usagePercent).toBe(75)
+    expect(view.hostDiskLabel(single)).toBe('磁盘')
   })
 })

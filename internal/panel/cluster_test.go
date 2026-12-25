@@ -862,3 +862,66 @@ func TestClusterControllerFileRelayGrantIsTargetControlled(t *testing.T) {
 		t.Fatalf("withdrawn controller capabilities = %q, want none", got)
 	}
 }
+
+type diskTelemetryMockAgent struct {
+	telemetryBody []byte
+	disksStatus   int
+	disksBody     []byte
+	queries       []string
+}
+
+func (m *diskTelemetryMockAgent) Get(_ context.Context, path, rawQuery, _ string) (AgentResponse, error) {
+	m.queries = append(m.queries, path+"?"+rawQuery)
+	switch path {
+	case "/v1/system/telemetry":
+		return AgentResponse{StatusCode: http.StatusOK, Body: m.telemetryBody}, nil
+	case "/v1/system/disks":
+		return AgentResponse{StatusCode: m.disksStatus, Body: m.disksBody}, nil
+	default:
+		return AgentResponse{StatusCode: http.StatusNotFound}, nil
+	}
+}
+
+func (m *diskTelemetryMockAgent) Do(context.Context, string, string, string, string, []byte) (AgentResponse, error) {
+	return AgentResponse{StatusCode: http.StatusNotFound}, nil
+}
+
+func TestClusterTelemetrySourceReadsOptionalDisksAndSurvivesLegacyAgent404(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	baseTelemetry, err := json.Marshal(contract.HostTelemetry{
+		AgentVersion: "1.32.0", AgentProtocolVersion: "v1alpha1",
+		Hostname: "nas-host", OS: "Debian", CollectedAt: now,
+		Disk: contract.DiskCapacitySummary{TotalBytes: 100 << 30, UsedBytes: 25 << 30, UsagePercent: 25},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	disksPayload, err := json.Marshal([]contract.DiskSummary{
+		{Device: "/dev/nvme0n1p2", MountPoint: "/", FileSystem: "ext4", TotalBytes: 100 << 30, UsedBytes: 25 << 30, UsagePercent: 25},
+		{Device: "/dev/mapper/trim-0", MountPoint: "/vol1", FileSystem: "btrfs", TotalBytes: 8 << 40, UsedBytes: 4 << 40, UsagePercent: 50},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	modern := &diskTelemetryMockAgent{telemetryBody: baseTelemetry, disksStatus: http.StatusOK, disksBody: disksPayload}
+	got, err := (clusterTelemetrySource{agent: modern}).Telemetry(context.Background())
+	if err != nil {
+		t.Fatalf("modern Telemetry() error = %v", err)
+	}
+	if len(got.Disks) != 2 || got.Disks[1].MountPoint != "/vol1" {
+		t.Fatalf("modern disks = %#v, want 2 disks including /vol1", got.Disks)
+	}
+	if modern.queries[0] != "/v1/system/telemetry?capabilities=ssh-login-v1" {
+		t.Fatalf("telemetry query changed: %q", modern.queries[0])
+	}
+
+	legacy := &diskTelemetryMockAgent{telemetryBody: baseTelemetry, disksStatus: http.StatusNotFound}
+	legacyGot, err := (clusterTelemetrySource{agent: legacy}).Telemetry(context.Background())
+	if err != nil {
+		t.Fatalf("legacy Telemetry() error = %v", err)
+	}
+	if len(legacyGot.Disks) != 0 || legacyGot.Hostname != "nas-host" {
+		t.Fatalf("legacy Telemetry() = %#v", legacyGot)
+	}
+}

@@ -36,6 +36,10 @@ interface OverviewBindings {
   overviewSystemTools: ComputedRef<Array<{ id: string; title: string; capability: string }>>
   systemCenterSections: ComputedRef<Array<{ id: string; title: string; tools: Array<{ id: string; recommended?: boolean }> }>>
   selectedResourceDialog: Ref<string | undefined>
+  selectedDiskKey: Ref<string>
+  overviewDiskState: ComputedRef<{ volumes: Array<{ mountPoint: string }>; activeKey: string; usagePercent?: number; usedBytes: number; totalBytes?: number }>
+  overviewDiskLabel: ComputedRef<string>
+  overviewDiskLiteralLabel: ComputedRef<boolean>
   resourceModules: { load: (id: string) => Promise<{ default: object }> }
   openedDialogs: Map<string, object>
   closeResourceDialog: () => void
@@ -385,5 +389,34 @@ describe('OverviewView refresh stability', () => {
     expect(view.selectedResourceDialog.value).toBe('system-logs')
     view.openTool({ id: 'virus-scan' })
     expect(view.selectedResourceDialog.value).toBe('virus-scan')
+  })
+
+  it('keeps single-disk overview unchanged and switches cleanly across multiple NAS volumes', () => {
+    const view = setupView()
+    view.data.value = {
+      ...pendingOverview(),
+      disk: { value: 20 * 1024 ** 3, total: 100 * 1024 ** 3, percent: 20, unit: 'bytes' },
+      disks: [
+        { device: '/dev/nvme0n1p2', mountPoint: '/', fileSystem: 'ext4', totalBytes: 100 * 1024 ** 3, usedBytes: 20 * 1024 ** 3, usagePercent: 20 },
+      ],
+    }
+    expect(view.overviewDiskState.value.volumes).toHaveLength(1)
+    expect(view.overviewDiskLabel.value).toBe('系统盘')
+    expect(view.overviewDiskLiteralLabel.value).toBe(false)
+
+    view.data.value = {
+      ...view.data.value,
+      disks: [
+        { device: '/dev/nvme0n1p2', mountPoint: '/', fileSystem: 'ext4', totalBytes: 100 * 1024 ** 3, usedBytes: 20 * 1024 ** 3, usagePercent: 20 },
+        { device: '/dev/mapper/trim-0', mountPoint: '/vol1', fileSystem: 'btrfs', totalBytes: 8 * 1024 ** 4, usedBytes: 6 * 1024 ** 4, usagePercent: 75 },
+      ],
+    }
+    expect(view.overviewDiskState.value.volumes).toHaveLength(2)
+    expect(view.overviewDiskLabel.value).toBe('系统盘')
+
+    view.selectedDiskKey.value = '/vol1'
+    expect(view.overviewDiskLabel.value).toBe('vol1')
+    expect(view.overviewDiskLiteralLabel.value).toBe(true)
+    expect(view.overviewDiskState.value.usagePercent).toBe(75)
   })
 })

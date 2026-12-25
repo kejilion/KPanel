@@ -317,7 +317,7 @@ func (c *RemoteClient) SummaryWithCapabilities(
 	}
 	request.Header.Set(
 		FederationCapabilitiesHeader,
-		SecurityEntrancePathCapability+", "+SSHLoginCapability+", "+ServiceChecksCapability+", "+FileRelayV1Capability,
+		SecurityEntrancePathCapability+", "+SSHLoginCapability+", "+ServiceChecksCapability+", "+MultiDiskCapability+", "+FileRelayV1Capability,
 	)
 	var response FederationSummary
 	headers, err := c.doJSONWithHeaders(c.summaryHTTPClient(), request, MaxSummaryBytes, &response)

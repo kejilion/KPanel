@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -154,7 +155,7 @@ func TestRemoteAccessBlocksEveryOutgoingTransportWithoutChangingLocalCapabilitie
 		t.Fatal(err)
 	}
 	local := Host{IsLocal: true, TerminalAvailable: true, FileManagementAvailable: true, Scope: SummaryTerminalFilesScope}
-	if s.applyRemoteAccess(local) != local {
+	if !reflect.DeepEqual(s.applyRemoteAccess(local), local) {
 		t.Fatal("local capabilities changed")
 	}
 	remote := local

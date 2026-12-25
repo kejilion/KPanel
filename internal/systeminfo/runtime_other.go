@@ -10,3 +10,7 @@ import (
 func (*Collector) collectPlatformRuntime(context.Context) (contract.SystemSummary, error, bool) {
 	return contract.SystemSummary{}, nil, false
 }
+
+func (*Collector) collectPlatformDisks() ([]contract.DiskSummary, bool) {
+	return nil, false
+}

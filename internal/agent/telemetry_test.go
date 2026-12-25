@@ -136,3 +136,42 @@ func TestSystemTelemetryUsesClusterSSHLoginSourceOnlyWhenNegotiated(t *testing.T
 		t.Fatalf("negotiated telemetry status=%d calls=%d body=%s", response.Code, source.calls, response.Body.String())
 	}
 }
+
+func TestSystemDisksAuthMethodsQueriesAndPayload(t *testing.T) {
+	server := testServer(t)
+	authorization := "Bearer " + strings.Repeat("x", 32)
+
+	unauth := httptest.NewRecorder()
+	server.ServeHTTP(unauth, httptest.NewRequest(http.MethodGet, "/v1/system/disks", nil))
+	if unauth.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated status = %d, want 401", unauth.Code)
+	}
+
+	postReq := httptest.NewRequest(http.MethodPost, "/v1/system/disks", nil)
+	postReq.Header.Set("Authorization", authorization)
+	postResp := httptest.NewRecorder()
+	server.ServeHTTP(postResp, postReq)
+	if postResp.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST status = %d, want 405", postResp.Code)
+	}
+
+	badQuery := httptest.NewRequest(http.MethodGet, "/v1/system/disks?extra=1", nil)
+	badQuery.Header.Set("Authorization", authorization)
+	badQueryResp := httptest.NewRecorder()
+	server.ServeHTTP(badQueryResp, badQuery)
+	if badQueryResp.Code != http.StatusBadRequest {
+		t.Fatalf("query status = %d, want 400", badQueryResp.Code)
+	}
+
+	okReq := httptest.NewRequest(http.MethodGet, "/v1/system/disks", nil)
+	okReq.Header.Set("Authorization", authorization)
+	okResp := httptest.NewRecorder()
+	server.ServeHTTP(okResp, okReq)
+	if okResp.Code != http.StatusOK {
+		t.Fatalf("GET status = %d body=%s", okResp.Code, okResp.Body.String())
+	}
+	var disks []contract.DiskSummary
+	if err := json.Unmarshal(okResp.Body.Bytes(), &disks); err != nil {
+		t.Fatalf("invalid disks JSON: %v body=%s", err, okResp.Body.String())
+	}
+}

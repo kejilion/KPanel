@@ -407,7 +407,7 @@ func (c *RemoteClient) exchangeV2Headers(
 	if path == v2SummaryPath {
 		request.Header.Set(
 			FederationCapabilitiesHeader,
-			SecurityEntrancePathCapability+", "+SSHLoginCapability+", "+ServiceChecksCapability,
+			SecurityEntrancePathCapability+", "+SSHLoginCapability+", "+ServiceChecksCapability+", "+MultiDiskCapability,
 		)
 	}
 	var response v2Envelope

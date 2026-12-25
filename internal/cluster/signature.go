@@ -27,6 +27,7 @@ const (
 	SecurityEntrancePathCapability = "security-entrance-path-v1"
 	SSHLoginCapability             = "ssh-login-v1"
 	ServiceChecksCapability        = "service-checks-v1"
+	MultiDiskCapability            = "multi-disk-v1"
 	LightHealthCapability          = "light-health-v1"
 	FileRelayV1Capability          = "file-relay-v1"
 	// MonitoringChecksSyncCapability lets a center push its service checks to a

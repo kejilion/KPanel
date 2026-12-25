@@ -409,6 +409,7 @@ func publicLightHostWithCapabilities(record lightHostRecord, now time.Time, term
 	}
 	host := Host{
 		LightHealth: health,
+		Disks:       snapshotDisks(record.LastSnapshot),
 		ID:          record.ID, Name: record.Name, Kind: HostKindLightNode,
 		TransportSecurity: TransportSecurityTLS, RemoteNodeID: record.ID,
 		FederationProtocol: LightNodeProtocol, PanelVersion: record.NodeVersion,
