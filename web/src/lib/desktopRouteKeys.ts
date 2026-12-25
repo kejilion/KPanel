@@ -42,10 +42,47 @@ export const desktopWindowTitlebarTargetKey = Symbol('desktop-window-titlebar-ta
 /** Request the owning desktop window to close through its registered guards. */
 export const desktopWindowCloseKey = Symbol('desktop-window-close') as InjectionKey<() => Promise<void>>
 
+import type { DesktopIconBounds } from '@/lib/desktopIconLayout'
+import type { WindowGeometry } from '@/lib/desktopWindowGeometry'
+
 /** Native document-history bridge shared by all independent desktop windows. */
 export const desktopBrowserHistoryKey = Symbol(
   'desktop-browser-history',
 ) as InjectionKey<DesktopBrowserHistory>
+
+export interface DesktopWindowPinController {
+  /** Whether wide desktop pinning is available on the current viewport. */
+  canPinToDesktop: Readonly<Ref<boolean>>
+  /** Current scrollable work area bounds in CSS pixels. */
+  getWorkAreaBounds: () => DesktopIconBounds
+  /** Current vertical scroll offset of the desktop work area. */
+  getScrollTop: () => number
+  /** Toggle pin/unpin with collision-free placement and smooth visual focus. */
+  togglePin: (windowId: number, windowElement: HTMLElement | undefined) => void
+  /** Cancel any in-flight smooth scroll, FLIP transition, snap settle, or arrival emphasis for a window. */
+  cancelPinEffects: (windowId: number) => void
+  /** Subscribe to manual scroll changes on the desktop work area during a pinned drag. */
+  subscribeScroll: (listener: () => void) => () => void
+  /** Drive edge auto-scrolling while dragging a pinned window near work-area bounds. */
+  updatePinnedDragEdge: (clientY: number | null, onScroll: () => void) => void
+  /** Show or hide the live desktop-grid snap guide while moving or resizing a pinned window. */
+  updatePinnedSnapPreview: (windowId: number, geometry: WindowGeometry | null) => void
+  /** Briefly animate a pinned window settling into its snapped desktop grid slot. */
+  settlePinnedWindow: (windowId: number) => void
+  /** Stop edge auto-scrolling and release any temporary extra drag surface. */
+  finishPinnedDrag: () => void
+  /** Window id currently playing a brief arrival emphasis after smooth focus. */
+  arrivingWindowId: Readonly<Ref<number>>
+  /** Window ids currently running a pin/unpin FLIP transform transition. */
+  transitioningWindowIds: Readonly<Ref<ReadonlySet<number>>>
+  /** Window ids briefly gliding into a snapped desktop grid slot after drag/resize release. */
+  settlingWindowIds: Readonly<Ref<ReadonlySet<number>>>
+}
+
+/** Coordinates pinning/unpinning desktop windows onto the scrollable desktop surface. */
+export const desktopWindowPinControllerKey = Symbol(
+  'desktop-window-pin-controller',
+) as InjectionKey<DesktopWindowPinController>
 
 export interface DesktopWindowCloseGuardRegistry {
   register: (guard: () => boolean | Promise<boolean>) => () => void

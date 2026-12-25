@@ -1056,6 +1056,8 @@
   "desktop.startMenuRetry": ["重试", "Retry", "重試"],
   "desktop.startMenuUpdate": ["KPanel 版本与更新", "KPanel version and updates", "KPanel 版本與更新"],
   "desktop.startMenuCurrentVersion": ["当前 v{version}", "Current v{version}", "目前 v{version}"],
+  "desktop.pinToDesktop": ["钉在桌面上", "Pin to desktop", "釘在桌面上"],
+  "desktop.unpinFromDesktop": ["从桌面取消固定", "Unpin from desktop", "從桌面取消固定"],
   "desktop.minimize": ["最小化", "Minimize", "最小化"],
   "desktop.maximize": ["最大化", "Maximize", "最大化"],
   "desktop.restore": ["还原", "Restore", "還原"],

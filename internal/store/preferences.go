@@ -134,13 +134,15 @@ type DesktopGeometry struct {
 }
 
 type DesktopWindow struct {
-	ID        int64           `json:"id"`
-	Path      string          `json:"path"`
-	Geometry  DesktopGeometry `json:"geometry"`
-	Minimized bool            `json:"minimized"`
-	Maximized bool            `json:"maximized"`
-	Snap      string          `json:"snap"`
-	Z         int             `json:"z"`
+	ID             int64            `json:"id"`
+	Path           string           `json:"path"`
+	Geometry       DesktopGeometry  `json:"geometry"`
+	Minimized      bool             `json:"minimized"`
+	Maximized      bool             `json:"maximized"`
+	Snap           string           `json:"snap"`
+	Z              int              `json:"z"`
+	Pinned         bool             `json:"pinned,omitempty"`
+	PinnedGeometry *DesktopGeometry `json:"pinnedGeometry,omitempty"`
 }
 
 type DesktopWindowSize struct {
@@ -186,6 +188,17 @@ func ValidatePreferences(value Preferences) error {
 	for _, w := range d.Windows {
 		g := w.Geometry
 		if w.ID <= 0 || w.ID > 9007199254740991 || ids[w.ID] || !validDesktopPath(w.Path) || !validDimension(g.Width) || !validDimension(g.Height) || math.IsNaN(g.Left) || math.IsNaN(g.Top) || math.Abs(g.Left) > 16384 || math.Abs(g.Top) > 16384 || (w.Snap != "" && w.Snap != "left" && w.Snap != "right") || w.Z < 0 || w.Z > 1000 {
+			return ErrInvalidRecord
+		}
+		if w.Pinned {
+			if w.PinnedGeometry == nil || w.Maximized || w.Snap != "" {
+				return ErrInvalidRecord
+			}
+			pg := w.PinnedGeometry
+			if !validDimension(pg.Width) || !validDimension(pg.Height) || math.IsNaN(pg.Left) || math.IsInf(pg.Left, 0) || math.IsNaN(pg.Top) || math.IsInf(pg.Top, 0) || pg.Left < 0 || pg.Left > 16384 || pg.Top < 0 || pg.Top > 65536 {
+				return ErrInvalidRecord
+			}
+		} else if w.PinnedGeometry != nil {
 			return ErrInvalidRecord
 		}
 		ids[w.ID] = true
@@ -234,6 +247,12 @@ func clonePreferences(value Preferences) Preferences {
 	if value.Desktop != nil {
 		d := *value.Desktop
 		d.Windows = append([]DesktopWindow{}, d.Windows...)
+		for i := range d.Windows {
+			if d.Windows[i].PinnedGeometry != nil {
+				pg := *d.Windows[i].PinnedGeometry
+				d.Windows[i].PinnedGeometry = &pg
+			}
+		}
 		d.WindowSizes = append([]DesktopWindowSize{}, d.WindowSizes...)
 		value.Desktop = &d
 	}
@@ -253,7 +272,8 @@ func (s *Store) Preferences() (Preferences, string) {
 
 // PatchPreferences preserves omitted sections atomically under the version lock.
 func (s *Store) PatchPreferences(expected string, patch Preferences) error {
-	if err := ValidatePreferences(patch); err != nil {
+	owned := clonePreferences(patch)
+	if err := ValidatePreferences(owned); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -262,29 +282,29 @@ func (s *Store) PatchPreferences(expected string, patch Preferences) error {
 		return ErrConflict
 	}
 	previous := cloneDiskState(s.data)
-	if patch.Browser != nil {
-		s.data.Preferences.Browser = clonePreferences(patch).Browser
+	if owned.Browser != nil {
+		s.data.Preferences.Browser = owned.Browser
 	}
-	if patch.Locale != "" {
-		s.data.Preferences.Locale = patch.Locale
+	if owned.Locale != "" {
+		s.data.Preferences.Locale = owned.Locale
 	}
-	if patch.Desktop != nil {
-		s.data.Preferences.Desktop = clonePreferences(patch).Desktop
+	if owned.Desktop != nil {
+		s.data.Preferences.Desktop = owned.Desktop
 	}
-	if patch.GalleryLocation != nil {
-		s.data.Preferences.GalleryLocation = clonePreferences(patch).GalleryLocation
+	if owned.GalleryLocation != nil {
+		s.data.Preferences.GalleryLocation = owned.GalleryLocation
 	}
-	if patch.MusicLocation != nil {
-		s.data.Preferences.MusicLocation = clonePreferences(patch).MusicLocation
+	if owned.MusicLocation != nil {
+		s.data.Preferences.MusicLocation = owned.MusicLocation
 	}
-	if patch.CinemaLocation != nil {
-		s.data.Preferences.CinemaLocation = clonePreferences(patch).CinemaLocation
+	if owned.CinemaLocation != nil {
+		s.data.Preferences.CinemaLocation = owned.CinemaLocation
 	}
-	if patch.CinemaPlayback != nil {
-		s.data.Preferences.CinemaPlayback = mergeCinemaPlayback(s.data.Preferences.CinemaPlayback, patch.CinemaPlayback)
+	if owned.CinemaPlayback != nil {
+		s.data.Preferences.CinemaPlayback = mergeCinemaPlayback(s.data.Preferences.CinemaPlayback, owned.CinemaPlayback)
 	}
-	if patch.MusicPlayback != nil {
-		s.data.Preferences.MusicPlayback = clonePreferences(patch).MusicPlayback
+	if owned.MusicPlayback != nil {
+		s.data.Preferences.MusicPlayback = owned.MusicPlayback
 	}
 	if err := s.persistLocked(); err != nil {
 		s.data = previous

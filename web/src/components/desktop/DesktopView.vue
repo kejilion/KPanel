@@ -35,6 +35,8 @@ import {
   Download,
   Maximize2,
   Minimize2,
+  Pin,
+  PinOff,
   SwitchCamera,
   LayoutDashboard,
   X,
@@ -162,8 +164,16 @@ import {
 import { desktopWidgetKeys, desktopWidgets, type DesktopWidgetDefinition } from '@/lib/desktopWidgets'
 import { prefetchNavigationRoute } from '@/lib/navigation'
 import {
+  computeDesktopScrollSurfaceHeight,
+  computePinnedWindowRevealScrollTop,
+  isPinnedWindowVisibleInViewport,
+  MAX_PINNED_WINDOW_TOP,
+  snapPinnedWindowToGrid,
+} from '@/lib/desktopPinnedWindowLayout'
+import {
   desktopCloseGuardCoordinator,
   desktopCloseGuardCoordinatorKey,
+  desktopWindowPinControllerKey,
 } from '@/lib/desktopRouteKeys'
 import { useDesktopMode, type DesktopWindowState } from '@/stores/desktopMode'
 import { useDesktopIcons } from '@/stores/desktopIcons'
@@ -450,6 +460,21 @@ const desktopShortcutPaths = computed(() => [...new Set(
 const desktopShortcutPathSignature = computed(() => desktopShortcutPaths.value.join('\0'))
 
 const iconsElement = ref<HTMLElement>()
+const pinnedWindowsElement = ref<HTMLElement>()
+const arrivingPinnedWindowId = ref(0)
+const transitioningPinnedWindowIds = ref<ReadonlySet<number>>(new Set())
+const settlingPinnedWindowIds = ref<ReadonlySet<number>>(new Set())
+const pinnedSnapPreview = ref<{ windowId: number; geometry: { left: number; top: number; width: number; height: number } } | null>(null)
+const shortLandscapeViewport = ref(window.innerHeight <= 560 && window.innerWidth > window.innerHeight)
+let arrivingPinnedTimer: number | undefined
+let desktopSmoothScrollFrame: number | undefined
+let cancelDesktopSmoothScrollListeners: (() => void) | undefined
+let pinnedDragAutoScrollFrame: number | undefined
+let pinnedDragEdgeClientY: number | null = null
+let pinnedDragOnScrollCallback: (() => void) | undefined
+const activePinFlipCleanups = new Map<number, () => void>()
+const activePinSettleTimers = new Map<number, number>()
+const pinToggleSequence = new Map<number, number>()
 const initialLayoutReady = ref(false)
 const initialLayoutTransitionsReady = ref(false)
 const viewportLayoutResizing = ref(false)
@@ -888,21 +913,476 @@ const iconOverflowStartTop = computed(() => (
   renderedIconLayout.value.contentHeight
   + (renderedIconLayout.value.overflowKeys.length ? 44 : 0)
 ))
-const baseIconScrollHeight = computed(() => {
-  const layout = renderedDesktopLayout.value
-  const overflowCount = layout.overflowKeys.length
-  if (!overflowCount) return Math.ceil(layout.contentHeight)
-  const overflowRows = Math.ceil(overflowCount / layout.grid.columns)
-  return Math.ceil(
-    iconOverflowStartTop.value
-    + Math.max(0, overflowRows - 1) * layout.grid.stepY
-    + layout.grid.metrics.height,
-  )
+const canPinToDesktop = computed(() => !compactIconLayout.value && !coarseDesktopPointer && !shortLandscapeViewport.value)
+const maxDesktopScrollHeight = computed(() => {
+  const grid = renderedDesktopLayout.value.grid
+  return Math.max(grid.bounds.height, grid.maxRow * grid.stepY + grid.metrics.height)
 })
-const iconScrollHeight = computed(() => Math.max(
-  baseIconScrollHeight.value,
-  iconDragSurfaceHeight.value,
-))
+const lowestDesktopElementBottom = computed(() => {
+  const layout = renderedDesktopLayout.value
+  let lowest = 0
+  for (const placement of layout.placements) {
+    const rect = desktopGridPlacementRect(placement, iconBounds.value)
+    lowest = Math.max(lowest, rect.top + rect.height)
+  }
+  const overflowCount = layout.overflowKeys.length
+  if (overflowCount) {
+    const overflowRows = Math.ceil(overflowCount / layout.grid.columns)
+    lowest = Math.max(
+      lowest,
+      iconOverflowStartTop.value
+        + Math.max(0, overflowRows - 1) * layout.grid.stepY
+        + layout.grid.metrics.height,
+    )
+  }
+  if (canPinToDesktop.value) {
+    for (const windowState of openWindows.value) {
+      if (windowState.pinned && !windowState.minimized && windowState.pinnedGeometry) {
+        lowest = Math.max(lowest, windowState.pinnedGeometry.top + windowState.pinnedGeometry.height)
+      }
+    }
+  }
+  return Math.ceil(lowest)
+})
+const baseIconScrollHeight = computed(() => computeDesktopScrollSurfaceHeight({
+  bounds: iconBounds.value,
+  lowestElementBottom: lowestDesktopElementBottom.value,
+  maxHeight: maxDesktopScrollHeight.value,
+}))
+const iconScrollHeight = computed(() => computeDesktopScrollSurfaceHeight({
+  bounds: iconBounds.value,
+  lowestElementBottom: lowestDesktopElementBottom.value,
+  maxHeight: maxDesktopScrollHeight.value,
+  dragSurfaceHeight: iconDragSurfaceHeight.value,
+}))
+
+function cancelDesktopSmoothScroll(): void {
+  if (desktopSmoothScrollFrame !== undefined) {
+    window.cancelAnimationFrame(desktopSmoothScrollFrame)
+    desktopSmoothScrollFrame = undefined
+  }
+  cancelDesktopSmoothScrollListeners?.()
+  cancelDesktopSmoothScrollListeners = undefined
+}
+
+function smoothScrollDesktopTo(targetScrollTop: number): void {
+  const element = iconsElement.value
+  if (!element || compactIconLayout.value) return
+  cancelDesktopSmoothScroll()
+  const maxScroll = Math.max(0, Math.max(element.scrollHeight, iconScrollHeight.value) - element.clientHeight)
+  const target = Math.max(0, Math.min(maxScroll, Math.round(targetScrollTop)))
+  const start = element.scrollTop
+  const delta = target - start
+  if (Math.abs(delta) < 1) return
+  if (!motionDuration(1)) {
+    element.scrollTop = target
+    return
+  }
+  const onUserInterrupt = () => cancelDesktopSmoothScroll()
+  element.addEventListener('wheel', onUserInterrupt, { passive: true, once: true })
+  element.addEventListener('touchstart', onUserInterrupt, { passive: true, once: true })
+  cancelDesktopSmoothScrollListeners = () => {
+    element.removeEventListener('wheel', onUserInterrupt)
+    element.removeEventListener('touchstart', onUserInterrupt)
+  }
+  const duration = Math.min(440, Math.max(260, Math.round(220 + Math.abs(delta) * 0.14)))
+  const startTime = performance.now()
+  const step = (now: number) => {
+    const progress = Math.min(1, (now - startTime) / duration)
+    const eased = 1 - Math.pow(1 - progress, 3)
+    element.scrollTop = start + delta * eased
+    if (progress < 1) {
+      desktopSmoothScrollFrame = window.requestAnimationFrame(step)
+    } else {
+      element.scrollTop = target
+      desktopSmoothScrollFrame = undefined
+      cancelDesktopSmoothScrollListeners?.()
+      cancelDesktopSmoothScrollListeners = undefined
+    }
+  }
+  desktopSmoothScrollFrame = window.requestAnimationFrame(step)
+}
+
+function markPinnedWindowArriving(windowId: number): void {
+  if (arrivingPinnedTimer !== undefined) {
+    window.clearTimeout(arrivingPinnedTimer)
+    arrivingPinnedTimer = undefined
+  }
+  if (!motionDuration(1)) {
+    arrivingPinnedWindowId.value = 0
+    return
+  }
+  arrivingPinnedWindowId.value = windowId
+  arrivingPinnedTimer = window.setTimeout(() => {
+    arrivingPinnedWindowId.value = 0
+    arrivingPinnedTimer = undefined
+  }, 560)
+}
+
+function captureWindowScrollState(root: HTMLElement | undefined): Array<{ element: HTMLElement; top: number; left: number }> {
+  if (!root) return []
+  const saved: Array<{ element: HTMLElement; top: number; left: number }> = []
+  for (const element of [root, ...root.querySelectorAll<HTMLElement>('*')]) {
+    if (element.scrollTop !== 0 || element.scrollLeft !== 0) {
+      saved.push({ element, top: element.scrollTop, left: element.scrollLeft })
+    }
+  }
+  return saved
+}
+
+function restoreWindowScrollState(saved: Array<{ element: HTMLElement; top: number; left: number }>): void {
+  for (const item of saved) {
+    item.element.scrollTop = item.top
+    item.element.scrollLeft = item.left
+  }
+}
+
+function setPinTransitioning(windowId: number, active: boolean): void {
+  const current = transitioningPinnedWindowIds.value
+  if (active === current.has(windowId)) return
+  const next = new Set(current)
+  if (active) next.add(windowId)
+  else next.delete(windowId)
+  transitioningPinnedWindowIds.value = next
+}
+
+function clearPinSettling(windowId: number): void {
+  const timer = activePinSettleTimers.get(windowId)
+  if (timer !== undefined) {
+    window.clearTimeout(timer)
+    activePinSettleTimers.delete(windowId)
+  }
+  const current = settlingPinnedWindowIds.value
+  if (!current.has(windowId)) return
+  const next = new Set(current)
+  next.delete(windowId)
+  settlingPinnedWindowIds.value = next
+}
+
+function clearAllPinSettling(): void {
+  for (const timer of activePinSettleTimers.values()) window.clearTimeout(timer)
+  activePinSettleTimers.clear()
+  if (settlingPinnedWindowIds.value.size) settlingPinnedWindowIds.value = new Set()
+}
+
+function settlePinnedWindow(windowId: number): void {
+  clearPinSettling(windowId)
+  const duration = motionDuration(180)
+  if (!duration) return
+  const next = new Set(settlingPinnedWindowIds.value)
+  next.add(windowId)
+  settlingPinnedWindowIds.value = next
+  activePinSettleTimers.set(windowId, window.setTimeout(() => {
+    clearPinSettling(windowId)
+  }, duration))
+}
+
+function updatePinnedSnapPreview(
+  windowId: number,
+  geometry: { left: number; top: number; width: number; height: number } | null,
+): void {
+  if (!geometry) {
+    if (pinnedSnapPreview.value?.windowId === windowId) pinnedSnapPreview.value = null
+    return
+  }
+  pinnedSnapPreview.value = { windowId, geometry }
+}
+
+const pinnedSnapPreviewStyle = computed(() => {
+  const preview = pinnedSnapPreview.value
+  if (!preview) return undefined
+  const owner = desktop.windows.value.find((item) => item.id === preview.windowId)
+  return {
+    left: `${preview.geometry.left}px`,
+    top: `${preview.geometry.top}px`,
+    width: `${preview.geometry.width}px`,
+    height: `${preview.geometry.height}px`,
+    zIndex: String(Math.max(1, (owner?.z ?? 100) - 1)),
+  }
+})
+
+function cancelPinEffects(windowId: number): void {
+  pinToggleSequence.set(windowId, (pinToggleSequence.get(windowId) ?? 0) + 1)
+  cancelDesktopSmoothScroll()
+  activePinFlipCleanups.get(windowId)?.()
+  clearPinSettling(windowId)
+  if (pinnedSnapPreview.value?.windowId === windowId) pinnedSnapPreview.value = null
+  if (arrivingPinnedWindowId.value === windowId) {
+    if (arrivingPinnedTimer !== undefined) {
+      window.clearTimeout(arrivingPinnedTimer)
+      arrivingPinnedTimer = undefined
+    }
+    arrivingPinnedWindowId.value = 0
+  }
+}
+
+function animateWindowPinFlip(
+  windowId: number,
+  windowEl: HTMLElement,
+  beforeRect: DOMRect,
+  scrollDelta = 0,
+): void {
+  activePinFlipCleanups.get(windowId)?.()
+  if (!motionDuration(1) || beforeRect.width <= 0 || beforeRect.height <= 0) return
+  const afterRect = windowEl.getBoundingClientRect()
+  if (afterRect.width <= 0 || afterRect.height <= 0) return
+
+  const dx = beforeRect.left - afterRect.left
+  const rawDy = beforeRect.top - (afterRect.top - scrollDelta)
+  const dy = Math.abs(scrollDelta) > 24
+    ? Math.max(-96, Math.min(96, rawDy))
+    : rawDy
+  const sx = Math.max(0.75, Math.min(1.25, beforeRect.width / afterRect.width))
+  const sy = Math.max(0.75, Math.min(1.25, beforeRect.height / afterRect.height))
+  if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(sx - 1) < 0.01 && Math.abs(sy - 1) < 0.01) return
+
+  let cleanupTimer: number | undefined
+  let rafHandle: number | undefined
+  const cleanup = () => {
+    if (rafHandle !== undefined) window.cancelAnimationFrame(rafHandle)
+    if (cleanupTimer !== undefined) window.clearTimeout(cleanupTimer)
+    setPinTransitioning(windowId, false)
+    windowEl.style.removeProperty('transition')
+    windowEl.style.removeProperty('transform')
+    windowEl.style.removeProperty('transform-origin')
+    windowEl.style.removeProperty('will-change')
+    activePinFlipCleanups.delete(windowId)
+  }
+  activePinFlipCleanups.set(windowId, cleanup)
+
+  windowEl.style.transition = 'none'
+  windowEl.style.transformOrigin = 'top left'
+  windowEl.style.willChange = 'transform'
+  windowEl.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})`
+  void windowEl.offsetWidth
+
+  rafHandle = window.requestAnimationFrame(() => {
+    rafHandle = undefined
+    setPinTransitioning(windowId, true)
+    windowEl.style.removeProperty('transition')
+    windowEl.style.removeProperty('transform')
+    cleanupTimer = window.setTimeout(cleanup, 320)
+  })
+}
+
+function revealPinnedWindow(windowId: number, focus = true): void {
+  const element = iconsElement.value
+  const target = desktop.windows.value.find((windowState) => windowState.id === windowId)
+  if (!element || !target || !target.pinned || target.minimized || !target.pinnedGeometry || !canPinToDesktop.value) return
+  const maxScroll = Math.max(0, element.scrollHeight - element.clientHeight)
+  const targetScrollTop = computePinnedWindowRevealScrollTop(
+    target.pinnedGeometry,
+    element.scrollTop,
+    element.clientHeight,
+    maxScroll,
+  )
+  smoothScrollDesktopTo(targetScrollTop)
+  markPinnedWindowArriving(windowId)
+  if (focus) {
+    desktopElement.value?.querySelector<HTMLElement>(`#desktop-window-${windowId}`)?.focus({ preventScroll: true })
+  }
+}
+
+function revealPinnedWindowIfNeeded(windowId: number): void {
+  if (!windowId || !canPinToDesktop.value) return
+  const target = desktop.windows.value.find((windowState) => windowState.id === windowId)
+  if (!target?.pinned || target.minimized) return
+  void nextTick(() => revealPinnedWindow(windowId))
+}
+
+function stopPinnedDragAutoScroll(): void {
+  if (pinnedDragAutoScrollFrame !== undefined) {
+    window.cancelAnimationFrame(pinnedDragAutoScrollFrame)
+    pinnedDragAutoScrollFrame = undefined
+  }
+  pinnedDragEdgeClientY = null
+  pinnedDragOnScrollCallback = undefined
+}
+
+function schedulePinnedDragAutoScroll(): void {
+  if (pinnedDragAutoScrollFrame !== undefined || pinnedDragEdgeClientY === null) return
+  if (!iconAutoScrollVelocity(pinnedDragEdgeClientY)) return
+  pinnedDragAutoScrollFrame = window.requestAnimationFrame(() => {
+    pinnedDragAutoScrollFrame = undefined
+    const element = iconsElement.value
+    if (!element || pinnedDragEdgeClientY === null) return
+    const velocity = iconAutoScrollVelocity(pinnedDragEdgeClientY)
+    if (!velocity) return
+    const before = element.scrollTop
+    const currentMaxScroll = Math.max(0, element.scrollHeight - element.clientHeight)
+    const expanded = velocity > 0 && before >= currentMaxScroll - 1
+      ? expandIconDragSurface()
+      : false
+    const maxScroll = Math.max(0, element.scrollHeight - element.clientHeight)
+    element.scrollTop = Math.max(0, Math.min(maxScroll, before + velocity))
+    const scrolled = element.scrollTop !== before
+    if (scrolled) pinnedDragOnScrollCallback?.()
+    if (expanded || scrolled) schedulePinnedDragAutoScroll()
+  })
+}
+
+function togglePinWindow(windowId: number, providedWindowEl?: HTMLElement): void {
+  if (!canPinToDesktop.value) return
+  const target = desktop.windows.value.find((windowState) => windowState.id === windowId)
+  if (!target) return
+  const seq = (pinToggleSequence.get(windowId) ?? 0) + 1
+  pinToggleSequence.set(windowId, seq)
+  cancelDesktopSmoothScroll()
+  activePinFlipCleanups.get(windowId)?.()
+
+  const windowEl = providedWindowEl ?? desktopElement.value?.querySelector<HTMLElement>(`#desktop-window-${windowId}`) ?? undefined
+  const savedScroll = captureWindowScrollState(windowEl)
+  const beforeRect = windowEl?.getBoundingClientRect()
+
+  if (target.pinned) {
+    const visibleInViewport = Boolean(
+      !target.minimized
+      && beforeRect
+      && beforeRect.width > 0
+      && beforeRect.height > 0
+      && beforeRect.bottom > 40
+      && beforeRect.top < window.innerHeight - 96
+      && beforeRect.right > 40
+      && beforeRect.left < window.innerWidth - 40,
+    )
+    const floatingTarget = visibleInViewport && beforeRect
+      ? {
+          left: Math.round(beforeRect.left),
+          top: Math.round(beforeRect.top),
+          width: Math.round(target.pinnedGeometry?.width ?? beforeRect.width),
+          height: Math.round(target.pinnedGeometry?.height ?? beforeRect.height),
+        }
+      : {
+          ...target.geometry,
+          ...(target.pinnedGeometry
+            ? { width: Math.round(target.pinnedGeometry.width), height: Math.round(target.pinnedGeometry.height) }
+            : {}),
+        }
+    desktop.unpinWindow(windowId, floatingTarget)
+    void nextTick(() => {
+      if (pinToggleSequence.get(windowId) !== seq) return
+      const current = desktop.windows.value.find((item) => item.id === windowId)
+      if (!current || current.pinned) return
+      restoreWindowScrollState(savedScroll)
+      const el = desktopElement.value?.querySelector<HTMLElement>(`#desktop-window-${windowId}`)
+      if (el && beforeRect && visibleInViewport) animateWindowPinFlip(windowId, el, beforeRect, 0)
+      el?.focus({ preventScroll: true })
+    })
+    return
+  }
+
+  const element = iconsElement.value
+  const startScrollTop = element?.scrollTop ?? 0
+  const iconsRect = element?.getBoundingClientRect()
+  const maxTop = Math.min(MAX_PINNED_WINDOW_TOP, Math.max(iconBounds.value.height, maxDesktopScrollHeight.value - 240))
+  const requestedSize = target.snap && beforeRect && beforeRect.width > 0 && beforeRect.height > 0
+    ? { width: beforeRect.width, height: beforeRect.height }
+    : { width: target.geometry.width, height: target.geometry.height }
+  const useMeasuredVisualOrigin = Boolean(
+    !target.minimized
+    && !target.maximized
+    && beforeRect
+    && beforeRect.width > 0
+    && beforeRect.height > 0
+    && iconsRect
+    && iconsRect.width > 0,
+  )
+  const preferredLeft = useMeasuredVisualOrigin
+    ? beforeRect!.left - iconsRect!.left
+    : target.geometry.left - (iconsRect?.left ?? 12)
+  const preferredTop = useMeasuredVisualOrigin
+    ? beforeRect!.top - iconsRect!.top + startScrollTop
+    : target.geometry.top - (iconsRect?.top ?? 16) + startScrollTop
+  const placement = snapPinnedWindowToGrid(
+    {
+      left: preferredLeft,
+      top: preferredTop,
+      width: requestedSize.width,
+      height: requestedSize.height,
+    },
+    iconBounds.value,
+    maxTop,
+    undefined,
+    { fitViewportHeight: true },
+  )
+  const shouldFlipFromFloating = Boolean(!target.minimized && beforeRect && beforeRect.width > 0 && beforeRect.height > 0)
+  desktop.pinWindow(windowId, placement, iconBounds.value)
+  void nextTick(() => {
+    if (pinToggleSequence.get(windowId) !== seq) return
+    const current = desktop.windows.value.find((item) => item.id === windowId)
+    if (!current || !current.pinned) return
+    restoreWindowScrollState(savedScroll)
+    const el = desktopElement.value?.querySelector<HTMLElement>(`#desktop-window-${windowId}`)
+    if (element) {
+      const maxScroll = Math.max(0, Math.max(element.scrollHeight, iconScrollHeight.value) - element.clientHeight)
+      const fitsCurrentViewport = placement.top >= startScrollTop - 2
+        && placement.top + placement.height <= startScrollTop + element.clientHeight + 2
+      const targetScrollTop = fitsCurrentViewport
+        ? startScrollTop
+        : computePinnedWindowRevealScrollTop(
+            placement,
+            startScrollTop,
+            element.clientHeight,
+            maxScroll,
+          )
+      smoothScrollDesktopTo(targetScrollTop)
+      if (el && beforeRect && shouldFlipFromFloating) {
+        animateWindowPinFlip(windowId, el, beforeRect, targetScrollTop - startScrollTop)
+      }
+    } else if (el && beforeRect && shouldFlipFromFloating) {
+      animateWindowPinFlip(windowId, el, beforeRect, 0)
+    }
+    markPinnedWindowArriving(windowId)
+    el?.focus({ preventScroll: true })
+  })
+}
+
+watch(() => desktop.revealRequest.value.seq, () => {
+  const windowId = desktop.revealRequest.value.id
+  if (windowId) revealPinnedWindowIfNeeded(windowId)
+})
+
+watch(canPinToDesktop, (enabled) => {
+  if (!enabled) {
+    cancelDesktopSmoothScroll()
+    stopPinnedDragAutoScroll()
+    clearAllPinSettling()
+    pinnedSnapPreview.value = null
+    resetIconDragSurface()
+  }
+})
+
+provide(desktopWindowPinControllerKey, {
+  canPinToDesktop,
+  getWorkAreaBounds: () => iconBounds.value,
+  getScrollTop: () => iconsElement.value?.scrollTop ?? 0,
+  togglePin: togglePinWindow,
+  cancelPinEffects,
+  subscribeScroll: (listener) => {
+    const element = iconsElement.value
+    if (!element) return () => undefined
+    element.addEventListener('scroll', listener, { passive: true })
+    return () => element.removeEventListener('scroll', listener)
+  },
+  updatePinnedDragEdge: (clientY, onScroll) => {
+    pinnedDragEdgeClientY = clientY
+    pinnedDragOnScrollCallback = onScroll
+    if (clientY === null || !iconAutoScrollVelocity(clientY)) {
+      stopPinnedDragAutoScroll()
+      return
+    }
+    schedulePinnedDragAutoScroll()
+  },
+  updatePinnedSnapPreview,
+  settlePinnedWindow,
+  finishPinnedDrag: () => {
+    stopPinnedDragAutoScroll()
+    resetIconDragSurface()
+  },
+  arrivingWindowId: arrivingPinnedWindowId,
+  transitioningWindowIds: transitioningPinnedWindowIds,
+  settlingWindowIds: settlingPinnedWindowIds,
+})
 
 // Compact viewports page the desktop sideways like a phone home screen. The
 // order follows the saved wide layout and is never written back.
@@ -1336,6 +1816,8 @@ function openApp(path: string): void {
     toast.show(i18n.t('desktop.windowLimitTitle'), {
       message: i18n.t('desktop.windowLimitMessage'),
     })
+  } else {
+    revealPinnedWindowIfNeeded(windowId)
   }
   bounceTimer = window.setTimeout(() => {
     bouncingIcon.value = ''
@@ -1356,6 +1838,8 @@ function openKPanelUpdate(): void {
     toast.show(i18n.t('desktop.windowLimitTitle'), {
       message: i18n.t('desktop.windowLimitMessage'),
     })
+  } else {
+    revealPinnedWindowIfNeeded(windowId)
   }
 }
 
@@ -1365,6 +1849,7 @@ function openEntry(entry: DesktopEntry): void {
       '/command-shortcut/' + entry.id, 'desktop.shortcutTypeCommand', false, true,
     )
     if (windowId === 0) toast.show(i18n.t('desktop.windowLimitTitle'), { message: i18n.t('desktop.windowLimitMessage') })
+    else revealPinnedWindowIfNeeded(windowId)
     return
   }
   if (entry.kind === 'app' && entry.launch === 'script') {
@@ -1474,10 +1959,12 @@ function openBrowserEntry(entry: DesktopEntry): void {
   if (existing) {
     desktop.updateWindowRoute(existing.id, path, 'route.browser')
     desktop.restoreWindow(existing.id)
+    revealPinnedWindowIfNeeded(existing.id)
     return
   }
   const id = desktop.openWindow(path, 'route.browser', false, true)
   if (!id) toast.show(i18n.t('desktop.windowLimitTitle'), { message: i18n.t('desktop.windowLimitMessage') })
+  else revealPinnedWindowIfNeeded(id)
 }
 
 function openAppScriptEntry(entry: DesktopEntry): void {
@@ -1489,6 +1976,8 @@ function openAppScriptEntry(entry: DesktopEntry): void {
     toast.show(i18n.t('desktop.windowLimitTitle'), {
       message: i18n.t('desktop.windowLimitMessage'),
     })
+  } else {
+    revealPinnedWindowIfNeeded(windowId)
   }
 }
 
@@ -1506,6 +1995,8 @@ function openAppMarketEntry(entry: DesktopEntry): void {
     toast.show(i18n.t('desktop.windowLimitTitle'), {
       message: i18n.t('desktop.windowLimitMessage'),
     })
+  } else {
+    revealPinnedWindowIfNeeded(windowId)
   }
 }
 
@@ -1719,6 +2210,7 @@ function measureIconWorkArea(): void {
   if (!widgetsVisible && widgetLayoutVisible.value) cancelWidgetDrag()
   compactIconLayout.value = compact
   widgetLayoutVisible.value = widgetsVisible
+  shortLandscapeViewport.value = window.innerHeight <= 560 && window.innerWidth > window.innerHeight
 }
 
 watch(() => desktopIcons.loading.value, async (workspaceBusy, _, onCleanup) => {
@@ -2940,7 +3432,7 @@ let desktopWindowSnapshot: number[] = []
 
 function toggleDesktopWindows(): boolean {
   const available = desktop.windows.value.filter((item) =>
-    desktopElement.value?.querySelector(`#desktop-window-${item.id}:not(.desktop-window--closing)`))
+    !(item.pinned && canPinToDesktop.value) && desktopElement.value?.querySelector(`#desktop-window-${item.id}:not(.desktop-window--closing)`))
   const visible = available.filter((item) => !item.minimized).sort((a, b) => a.z - b.z)
   if (!visible.length && desktopWindowSnapshot.length) {
     // Restore bottom to top; closed windows stay closed and windows minimized
@@ -2999,6 +3491,10 @@ function onGlobalKeyDown(event: KeyboardEvent): void {
     // Restored windows must lose inert before they can receive keyboard focus.
     void nextTick(() => {
       if (desktop.focusedId.value !== next.id || next.minimized) return
+      if (next.pinned && canPinToDesktop.value) {
+        revealPinnedWindow(next.id, true)
+        return
+      }
       desktopElement.value?.querySelector<HTMLElement>(`#desktop-window-${next.id}`)?.focus({ preventScroll: true })
     })
     return
@@ -4301,14 +4797,55 @@ function editMenuShortcut(): void {
   if (shortcut?.targetType === 'url' || isDesktopCommandShortcut(shortcut)) openShortcutDialog(shortcut)
 }
 
+const menuWindow = computed(() => (
+  menuWindowId.value === undefined
+    ? undefined
+    : desktop.windows.value.find((windowState) => windowState.id === menuWindowId.value)
+))
+
 function onTaskbarClick(windowId: number): void {
   const target = desktop.windows.value.find((windowState) => windowState.id === windowId)
   if (!target) return
+  if (target.pinned && canPinToDesktop.value && target.pinnedGeometry) {
+    const element = iconsElement.value
+    if (target.minimized) {
+      desktop.restoreWindow(windowId)
+      void nextTick(() => revealPinnedWindow(windowId))
+      return
+    }
+    if (desktop.focusedId.value !== windowId) {
+      desktop.focusWindow(windowId)
+      void nextTick(() => revealPinnedWindow(windowId))
+      return
+    }
+    if (element) {
+      const maxScroll = Math.max(0, element.scrollHeight - element.clientHeight)
+      const targetScroll = computePinnedWindowRevealScrollTop(
+        target.pinnedGeometry,
+        element.scrollTop,
+        element.clientHeight,
+        maxScroll,
+      )
+      if (!isPinnedWindowVisibleInViewport(target.pinnedGeometry, element.scrollTop, element.clientHeight)
+        && Math.abs(targetScroll - element.scrollTop) > 2) {
+        revealPinnedWindow(windowId)
+        return
+      }
+    }
+    desktop.minimizeWindow(windowId)
+    return
+  }
   if (target.minimized || desktop.focusedId.value !== windowId) {
     desktop.restoreWindow(windowId)
   } else {
     desktop.minimizeWindow(windowId)
   }
+}
+
+function toggleTaskbarWindowPin(): void {
+  const windowId = menuWindowId.value
+  closeContextMenu(false)
+  if (windowId !== undefined) togglePinWindow(windowId)
 }
 
 async function closeTaskbarWindow(): Promise<void> {
@@ -4540,6 +5077,13 @@ onBeforeUnmount(() => {
   cancelIconDrag()
   cancelWidgetDrag()
   cancelSelectionFrame()
+  cancelDesktopSmoothScroll()
+  stopPinnedDragAutoScroll()
+  clearAllPinSettling()
+  pinnedSnapPreview.value = null
+  for (const cleanup of [...activePinFlipCleanups.values()]) cleanup()
+  activePinFlipCleanups.clear()
+  if (arrivingPinnedTimer !== undefined) window.clearTimeout(arrivingPinnedTimer)
   desktopShortcutNativeDrag = undefined
   resetIconDragSurface()
   clearDesktopFileDrag()
@@ -4564,6 +5108,11 @@ function onViewportResize(): void {
     cancelIconDrag()
     cancelWidgetDrag()
     cancelSelectionFrame()
+    cancelDesktopSmoothScroll()
+    stopPinnedDragAutoScroll()
+    clearAllPinSettling()
+    pinnedSnapPreview.value = null
+    resetIconDragSurface()
   }
   if (resizeFrame !== undefined) window.cancelAnimationFrame(resizeFrame)
   resizeFrame = window.requestAnimationFrame(() => {
@@ -4945,6 +5494,18 @@ function onViewportResize(): void {
           {{ i18n.t('desktop.widgetPageEdit') }}
         </button>
       </section>
+      <div
+        ref="pinnedWindowsElement"
+        class="desktop__pinned-windows"
+        :style="{ height: pagerLayout ? '0px' : `${iconScrollHeight}px` }"
+      >
+        <div
+          v-if="pinnedSnapPreview"
+          class="desktop__pinned-snap-guide"
+          :style="pinnedSnapPreviewStyle"
+          aria-hidden="true"
+        />
+      </div>
       <span v-if="entriesLoading" class="desktop__sr-only" aria-live="polite">
         {{ i18n.t('desktop.entriesLoading') }}
       </span>
@@ -5024,15 +5585,20 @@ function onViewportResize(): void {
       </div>
     </Transition>
 
-    <DesktopWindow
-      v-for="windowState in openWindows"
-      :key="windowState.id"
-      :ref="(instance) => setDesktopWindowRef(windowState.id, instance)"
-      :window-state="windowState"
-      :icon="windowIcon(windowState.path)"
-      :icon-url="windowIconURL(windowState.path)"
-      :title="windowTitle(windowState.titleKey, windowState.path)"
-    />
+    <template v-for="windowState in openWindows" :key="windowState.id">
+      <Teleport
+        :to="pinnedWindowsElement || 'body'"
+        :disabled="!(windowState.pinned && windowState.pinnedGeometry && canPinToDesktop && pinnedWindowsElement)"
+      >
+        <DesktopWindow
+          :ref="(instance) => setDesktopWindowRef(windowState.id, instance)"
+          :window-state="windowState"
+          :icon="windowIcon(windowState.path)"
+          :icon-url="windowIconURL(windowState.path)"
+          :title="windowTitle(windowState.titleKey, windowState.path)"
+        />
+      </Teleport>
+    </template>
 
     <div
       v-if="sideSplitWindows"
@@ -5212,6 +5778,17 @@ function onViewportResize(): void {
           </button>
         </template>
         <template v-else-if="contextMenuTarget === 'taskbar-window'">
+          <button
+            v-if="canPinToDesktop"
+            type="button"
+            role="menuitem"
+            data-context-action="toggle-pin-window"
+            @click="toggleTaskbarWindowPin"
+          >
+            <PinOff v-if="menuWindow?.pinned" :size="15" aria-hidden="true" />
+            <Pin v-else :size="15" aria-hidden="true" />
+            {{ i18n.t(menuWindow?.pinned ? 'desktop.unpinFromDesktop' : 'desktop.pinToDesktop') }}
+          </button>
           <button
             type="button"
             role="menuitem"
@@ -5488,6 +6065,7 @@ function onViewportResize(): void {
           :class="{
             'desktop__taskbar-item--active': windowState.id === focusedWindow?.id,
             'desktop__taskbar-item--minimized': windowState.minimized,
+            'desktop__taskbar-item--pinned': windowState.pinned && canPinToDesktop,
           }"
           type="button"
           :data-window-id="windowState.id"

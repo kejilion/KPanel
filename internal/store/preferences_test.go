@@ -393,3 +393,122 @@ func TestMusicQueueBoundsAndExplicitEmpty(t *testing.T) {
 		t.Fatal("empty queue became legacy omitted queue")
 	}
 }
+
+func TestPinnedDesktopWindowsPersistCloneAndValidate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "panel.json")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, version := s.Preferences()
+	desktop := sampleDesktop()
+	desktop.Windows = []DesktopWindow{
+		{
+			ID:             3,
+			Path:           "/files?path=%2Fhome",
+			Geometry:       DesktopGeometry{Left: 10, Top: 20, Width: 900, Height: 600},
+			Z:              101,
+			Pinned:         true,
+			PinnedGeometry: &DesktopGeometry{Left: 220, Top: 640, Width: 820, Height: 520},
+		},
+		{
+			ID:             4,
+			Path:           "/monitoring",
+			Geometry:       DesktopGeometry{Left: 40, Top: 50, Width: 860, Height: 540},
+			Z:              102,
+			Pinned:         true,
+			PinnedGeometry: &DesktopGeometry{Left: 220, Top: 1180, Width: 820, Height: 520},
+		},
+	}
+	if err := s.PatchPreferences(version, Preferences{Desktop: desktop}); err != nil {
+		t.Fatal(err)
+	}
+	desktop.Windows[0].PinnedGeometry.Top = 9999
+	got, _ := s.Preferences()
+	if got.Desktop.Windows[0].PinnedGeometry == nil || got.Desktop.Windows[0].PinnedGeometry.Top != 640 {
+		t.Fatalf("input pinned geometry aliased store: %+v", got.Desktop.Windows[0])
+	}
+	got.Desktop.Windows[0].PinnedGeometry.Left = 1234
+	reRead, _ := s.Preferences()
+	if reRead.Desktop.Windows[0].PinnedGeometry.Left != 220 {
+		t.Fatalf("snapshot pinned geometry aliased store: %+v", reRead.Desktop.Windows[0])
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	restored, _ := s.Preferences()
+	if !reflect.DeepEqual(restored, reRead) {
+		t.Fatalf("restart lost pinned windows: got %+v want %+v", restored, reRead)
+	}
+
+	invalidCases := map[string]func(*DesktopWindow){
+		"missing geometry": func(w *DesktopWindow) { w.Pinned = true; w.PinnedGeometry = nil },
+		"pinned and maximized": func(w *DesktopWindow) {
+			w.Pinned = true
+			w.Maximized = true
+			w.PinnedGeometry = &DesktopGeometry{Left: 10, Top: 10, Width: 500, Height: 400}
+		},
+		"pinned and snapped": func(w *DesktopWindow) {
+			w.Pinned = true
+			w.Snap = "left"
+			w.PinnedGeometry = &DesktopGeometry{Left: 10, Top: 10, Width: 500, Height: 400}
+		},
+		"negative top": func(w *DesktopWindow) {
+			w.Pinned = true
+			w.PinnedGeometry = &DesktopGeometry{Left: 10, Top: -1, Width: 500, Height: 400}
+		},
+		"out of range top": func(w *DesktopWindow) {
+			w.Pinned = true
+			w.PinnedGeometry = &DesktopGeometry{Left: 10, Top: 70000, Width: 500, Height: 400}
+		},
+		"negative left": func(w *DesktopWindow) {
+			w.Pinned = true
+			w.PinnedGeometry = &DesktopGeometry{Left: -1, Top: 10, Width: 500, Height: 400}
+		},
+		"out of range left": func(w *DesktopWindow) {
+			w.Pinned = true
+			w.PinnedGeometry = &DesktopGeometry{Left: 16385, Top: 10, Width: 500, Height: 400}
+		},
+		"nan left": func(w *DesktopWindow) {
+			w.Pinned = true
+			w.PinnedGeometry = &DesktopGeometry{Left: math.NaN(), Top: 10, Width: 500, Height: 400}
+		},
+		"inf top": func(w *DesktopWindow) {
+			w.Pinned = true
+			w.PinnedGeometry = &DesktopGeometry{Left: 10, Top: math.Inf(1), Width: 500, Height: 400}
+		},
+		"zero width": func(w *DesktopWindow) {
+			w.Pinned = true
+			w.PinnedGeometry = &DesktopGeometry{Left: 10, Top: 10, Width: 0, Height: 400}
+		},
+		"oversize height": func(w *DesktopWindow) {
+			w.Pinned = true
+			w.PinnedGeometry = &DesktopGeometry{Left: 10, Top: 10, Width: 500, Height: 16385}
+		},
+		"geometry when unpin": func(w *DesktopWindow) {
+			w.Pinned = false
+			w.PinnedGeometry = &DesktopGeometry{Left: 10, Top: 10, Width: 500, Height: 400}
+		},
+	}
+	for name, mutate := range invalidCases {
+		t.Run(name, func(t *testing.T) {
+			p := Preferences{Desktop: sampleDesktop()}
+			mutate(&p.Desktop.Windows[0])
+			if ValidatePreferences(p) == nil {
+				t.Fatalf("accepted invalid pinned window case %s", name)
+			}
+		})
+	}
+	boundary := Preferences{Desktop: sampleDesktop()}
+	boundary.Desktop.Windows[0].Pinned = true
+	boundary.Desktop.Windows[0].Minimized = true
+	boundary.Desktop.Windows[0].PinnedGeometry = &DesktopGeometry{Left: 16384, Top: 65536, Width: 16384, Height: 16384}
+	if err := ValidatePreferences(boundary); err != nil {
+		t.Fatalf("rejected valid boundary pinned window: %v", err)
+	}
+}

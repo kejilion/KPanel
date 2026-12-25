@@ -15,8 +15,8 @@ import { MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT } from '@/lib/desktopWindowGeometry
 export type ResizeEdge = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
 
 type Gesture =
-  | { kind: 'move'; startX: number; startY: number; startGeometry: WindowGeometry; moved: boolean }
-  | { kind: 'resize'; edge: ResizeEdge; startX: number; startY: number; startGeometry: WindowGeometry; moved: boolean }
+  | { kind: 'move'; startX: number; startY: number; lastX: number; lastY: number; startScrollTop: number; startGeometry: WindowGeometry; moved: boolean }
+  | { kind: 'resize'; edge: ResizeEdge; startX: number; startY: number; lastX: number; lastY: number; startScrollTop: number; startGeometry: WindowGeometry; moved: boolean }
 
 export type WindowGestureKind = Gesture['kind']
 
@@ -33,6 +33,8 @@ export interface WindowGestureCallbacks {
   onMoveActivate?: (event: PointerEvent) => WindowGeometry | undefined
   onMove?: (kind: WindowGestureKind, event: PointerEvent) => void
   onEnd?: (result: WindowGestureEnd) => void
+  /** Optional scroll container offset so dragging inside a scrollable surface follows scroll. */
+  getScrollTop?: () => number
 }
 
 const RESIZE_MARGIN = 6
@@ -44,9 +46,35 @@ function edgeForTarget(target: HTMLElement): ResizeEdge | null {
   return valid.includes(edge as ResizeEdge) ? (edge as ResizeEdge) : null
 }
 
-function beginGesture(event: PointerEvent, startGeometry: WindowGeometry, edge: ResizeEdge | null): Gesture {
-  if (edge) return { kind: 'resize', edge, startX: event.clientX, startY: event.clientY, startGeometry, moved: false }
-  return { kind: 'move', startX: event.clientX, startY: event.clientY, startGeometry, moved: false }
+function beginGesture(
+  event: PointerEvent,
+  startGeometry: WindowGeometry,
+  edge: ResizeEdge | null,
+  startScrollTop: number,
+): Gesture {
+  if (edge) {
+    return {
+      kind: 'resize',
+      edge,
+      startX: event.clientX,
+      startY: event.clientY,
+      lastX: event.clientX,
+      lastY: event.clientY,
+      startScrollTop,
+      startGeometry,
+      moved: false,
+    }
+  }
+  return {
+    kind: 'move',
+    startX: event.clientX,
+    startY: event.clientY,
+    lastX: event.clientX,
+    lastY: event.clientY,
+    startScrollTop,
+    startGeometry,
+    moved: false,
+  }
 }
 
 export function useWindowGesture(
@@ -86,7 +114,7 @@ export function useWindowGesture(
     if (gesture) return
     const target = event.currentTarget as HTMLElement | null
     if (target?.hasAttribute('data-no-drag')) return
-    gesture = beginGesture(event, getGeometry(), edge)
+    gesture = beginGesture(event, getGeometry(), edge, callbacks.getScrollTop?.() ?? 0)
     active.value = true
     pointerId = event.pointerId
     if (target && typeof target.setPointerCapture === 'function') {
@@ -99,6 +127,9 @@ export function useWindowGesture(
       }
     }
     callbacks.onStart?.(gesture.kind, event)
+    if (gesture) {
+      gesture.startScrollTop = callbacks.getScrollTop?.() ?? 0
+    }
     window.addEventListener('pointermove', onPointerMove)
     window.addEventListener('pointerup', onPointerUp)
     window.addEventListener('pointercancel', onPointerCancel)
@@ -106,28 +137,11 @@ export function useWindowGesture(
     event.preventDefault()
   }
 
-  function onPointerMove(event: PointerEvent): void {
-    if (!gesture || pointerId !== event.pointerId) return
-    let dx = event.clientX - gesture.startX
-    let dy = event.clientY - gesture.startY
-    if (!gesture.moved) {
-      if (gesture.kind === 'move' && Math.hypot(dx, dy) < 3) {
-        event.preventDefault()
-        return
-      }
-      gesture.moved = dx !== 0 || dy !== 0
-      if (gesture.kind === 'move') {
-        const restored = callbacks.onMoveActivate?.(event)
-        if (restored) {
-          gesture.startGeometry = restored
-          gesture.startX = event.clientX
-          gesture.startY = event.clientY
-          dx = 0
-          dy = 0
-        }
-      }
-    }
-    callbacks.onMove?.(gesture.kind, event)
+  function applyGestureOffset(): void {
+    if (!gesture || !gesture.moved) return
+    const dx = gesture.lastX - gesture.startX
+    const scrollDelta = (callbacks.getScrollTop?.() ?? 0) - gesture.startScrollTop
+    const dy = (gesture.lastY - gesture.startY) + scrollDelta
     const next: WindowGeometry = { ...gesture.startGeometry }
     if (gesture.kind === 'move') {
       next.left = gesture.startGeometry.left + dx
@@ -145,8 +159,39 @@ export function useWindowGesture(
         next.top = gesture.startGeometry.top + (gesture.startGeometry.height - next.height)
       }
     }
-    if (dx !== 0 || dy !== 0) scheduleGeometry(next)
+    scheduleGeometry(next)
+  }
+
+  function onPointerMove(event: PointerEvent): void {
+    if (!gesture || pointerId !== event.pointerId) return
+    gesture.lastX = event.clientX
+    gesture.lastY = event.clientY
+    const dx = event.clientX - gesture.startX
+    const scrollDelta = (callbacks.getScrollTop?.() ?? 0) - gesture.startScrollTop
+    const dy = (event.clientY - gesture.startY) + scrollDelta
+    if (!gesture.moved) {
+      if (gesture.kind === 'move' && Math.hypot(dx, dy) < 3) {
+        event.preventDefault()
+        return
+      }
+      gesture.moved = dx !== 0 || dy !== 0
+      if (gesture.kind === 'move') {
+        const restored = callbacks.onMoveActivate?.(event)
+        if (restored) {
+          gesture.startGeometry = restored
+          gesture.startX = event.clientX
+          gesture.startY = event.clientY
+          gesture.startScrollTop = callbacks.getScrollTop?.() ?? 0
+        }
+      }
+    }
+    callbacks.onMove?.(gesture.kind, event)
+    applyGestureOffset()
     event.preventDefault()
+  }
+
+  function syncScroll(): void {
+    applyGestureOffset()
   }
 
   function onPointerUp(event: PointerEvent): void {
@@ -203,9 +248,17 @@ export function useWindowGesture(
 
   onBeforeUnmount(() => finishGesture(undefined, true))
 
+  function getActiveResize(): { edge: ResizeEdge; startGeometry: WindowGeometry } | undefined {
+    return gesture?.kind === 'resize'
+      ? { edge: gesture.edge, startGeometry: gesture.startGeometry }
+      : undefined
+  }
+
   return {
     onPointerDown,
     edgeForTarget,
+    syncScroll,
+    getActiveResize,
     cancel: () => finishGesture(undefined, true),
     active,
     RESIZE_MARGIN,

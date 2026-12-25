@@ -12,6 +12,13 @@ import {
   type WindowSnapTarget,
 } from '@/lib/desktopWindowGeometry'
 import { canonicalDesktopAppPath, desktopRoutePath, findDesktopApp } from '@/lib/desktopApps'
+import type { DesktopIconBounds } from '@/lib/desktopIconLayout'
+import {
+  clampPinnedWindowGeometry,
+  clampPinnedWindowResize,
+  MAX_PINNED_WINDOW_LEFT,
+  MAX_PINNED_WINDOW_TOP,
+} from '@/lib/desktopPinnedWindowLayout'
 import type { DesktopSessionPreferences } from '@/types/api'
 
 /**
@@ -37,6 +44,10 @@ export interface DesktopWindowState {
   z: number
   /** Focused window id (0 = none). */
   focusedId: number
+  /** Whether the window is pinned onto the scrollable desktop surface. */
+  pinned: boolean
+  /** Coordinates inside the scrollable desktop work area when pinned. */
+  pinnedGeometry: WindowGeometry | null
   /** One-time user launch intent; never restored from browser storage. */
   launchPending?: boolean
 }
@@ -46,6 +57,7 @@ interface DesktopState {
   windows: DesktopWindowState[]
   focusedId: number
   sideSplitRatio: number
+  revealRequest: { id: number; seq: number }
 }
 
 export interface StorageLike {
@@ -75,7 +87,12 @@ const state = reactive<DesktopState>({
   windows: [],
   focusedId: 0,
   sideSplitRatio: DEFAULT_SIDE_SPLIT_RATIO,
+  revealRequest: { id: 0, seq: 0 },
 })
+
+function requestWindowReveal(id: number): void {
+  state.revealRequest = { id, seq: state.revealRequest.seq + 1 }
+}
 
 let nextWindowId = 1
 let nextZ = BASE_WINDOW_Z
@@ -85,10 +102,30 @@ const windowPreferences = new Map<string, WindowSizePreference>()
 const sizeDirtyWindowIds = new Set<number>()
 let applyingPreferences = false
 // Shared layout is independent from the clamped presentation on this screen.
-const sharedLayouts = new Map<number, { geometry: WindowGeometry; snap: WindowSnap | null }>()
+const sharedLayouts = new Map<number, {
+  geometry: WindowGeometry
+  snap: WindowSnap | null
+  pinned: boolean
+  pinnedGeometry: WindowGeometry | null
+}>()
 let sharedSideSplitRatio = DEFAULT_SIDE_SPLIT_RATIO
 const desktopFallbackViewport = { width: 1440, height: 1000 }
 const compactViewport = (viewport = defaultViewport()): boolean => viewport.width <= 760
+
+function parsePinnedGeometry(raw: unknown): WindowGeometry | null {
+  if (!isWindowRecord(raw)) return null
+  const left = raw.left
+  const top = raw.top
+  const width = raw.width
+  const height = raw.height
+  if (
+    typeof left !== 'number' || !Number.isFinite(left) || left < 0 || left > MAX_PINNED_WINDOW_LEFT
+    || typeof top !== 'number' || !Number.isFinite(top) || top < 0 || top > MAX_PINNED_WINDOW_TOP
+    || typeof width !== 'number' || !Number.isFinite(width) || width <= 0 || width > MAX_WINDOW_PREFERENCE_DIMENSION
+    || typeof height !== 'number' || !Number.isFinite(height) || height <= 0 || height > MAX_WINDOW_PREFERENCE_DIMENSION
+  ) return null
+  return { left, top, width, height }
+}
 
 function sharedGeometry(raw: unknown): WindowGeometry {
   if (isWindowRecord(raw) && ['left', 'top', 'width', 'height'].every((key) => typeof raw[key] === 'number'
@@ -117,10 +154,29 @@ export function parseDesktopSessionPreferences(value: unknown): DesktopSessionPr
     if (!dimension(g.width) || !dimension(g.height) || typeof g.left !== 'number' || typeof g.top !== 'number'
       || !Number.isFinite(g.left) || !Number.isFinite(g.top) || Math.abs(g.left) > MAX_WINDOW_PREFERENCE_DIMENSION
       || Math.abs(g.top) > MAX_WINDOW_PREFERENCE_DIMENSION) return undefined
+    const pinnedRaw = item.pinned === undefined ? false : item.pinned
+    if (typeof pinnedRaw !== 'boolean') return undefined
+    let pinnedGeometry: WindowGeometry | undefined
+    if (pinnedRaw) {
+      if (item.maximized || item.snap !== '') return undefined
+      const parsedPinned = parsePinnedGeometry(item.pinnedGeometry)
+      if (!parsedPinned) return undefined
+      pinnedGeometry = parsedPinned
+    } else if (item.pinnedGeometry !== undefined) {
+      return undefined
+    }
     const id = Number(item.id)
     ids.add(id)
-    windows.push({ id, path: item.path, minimized: item.minimized, maximized: item.maximized, snap: item.snap,
-      z: Number(item.z), geometry: { left: g.left, top: g.top, width: g.width, height: g.height } })
+    windows.push({
+      id,
+      path: item.path,
+      minimized: item.minimized,
+      maximized: item.maximized,
+      snap: item.snap,
+      z: Number(item.z),
+      geometry: { left: g.left, top: g.top, width: g.width, height: g.height },
+      ...(pinnedRaw && pinnedGeometry ? { pinned: true, pinnedGeometry } : {}),
+    })
   }
   if (value.focusedId !== 0 && !ids.has(Number(value.focusedId))) return undefined
   const paths = new Set<string>()
@@ -136,10 +192,21 @@ export function parseDesktopSessionPreferences(value: unknown): DesktopSessionPr
 
 export function desktopPreferencesSnapshot(): DesktopSessionPreferences {
   ensureWindowPreferences()
-  const windows = state.windows.filter((item) => isSafeWindowFullPath(item.path)).slice(0, MAX_WINDOWS).map((item) => ({
-    id: item.id, path: item.path, geometry: { ...(sharedLayouts.get(item.id)?.geometry ?? item.geometry) }, minimized: item.minimized,
-    maximized: item.maximized, snap: sharedLayouts.get(item.id)?.snap ?? '' as const, z: item.z,
-  }))
+  const windows = state.windows.filter((item) => isSafeWindowFullPath(item.path)).slice(0, MAX_WINDOWS).map((item) => {
+    const layout = sharedLayouts.get(item.id)
+    const pinned = Boolean(layout ? layout.pinned : item.pinned)
+    const pinnedGeometry = pinned ? (layout?.pinnedGeometry ?? item.pinnedGeometry) : null
+    return {
+      id: item.id,
+      path: item.path,
+      geometry: { ...(layout?.geometry ?? item.geometry) },
+      minimized: item.minimized,
+      maximized: pinned ? false : item.maximized,
+      snap: pinned ? '' as const : (layout?.snap ?? '' as const),
+      z: item.z,
+      ...(pinned && pinnedGeometry ? { pinned: true, pinnedGeometry: { ...pinnedGeometry } } : {}),
+    }
+  })
   return {
     mode: state.mode, windows, windowSizes: [...windowPreferences.values()].map((item) => ({ ...item })),
     sideSplitRatio: sharedSideSplitRatio, focusedId: windows.some((item) => item.id === state.focusedId) ? state.focusedId : 0,
@@ -284,7 +351,13 @@ function rememberWindowPreference(path: string, geometry: WindowGeometry): void 
 
 function commitWindowPreference(windowState: DesktopWindowState): void {
   if (windowState.maximized || !sizeDirtyWindowIds.delete(windowState.id)) return
-  if (!compactViewport()) rememberWindowPreference(windowState.path, sharedLayouts.get(windowState.id)?.geometry ?? windowState.geometry)
+  if (!compactViewport()) {
+    const layout = sharedLayouts.get(windowState.id)
+    const sourceGeometry = windowState.pinned && windowState.pinnedGeometry
+      ? (layout?.pinnedGeometry ?? windowState.pinnedGeometry)
+      : (layout?.geometry ?? windowState.geometry)
+    rememberWindowPreference(windowState.path, sourceGeometry)
+  }
 }
 
 function readPersistedMode(storage: StorageLike | undefined): DesktopMode {
@@ -323,9 +396,18 @@ function readPersistedWindows(
       const canReuseId = Number.isSafeInteger(persistedId) && Number(persistedId) > 0 && !usedIds.has(Number(persistedId))
       const id = canReuseId ? Number(persistedId) : allocateId()
       usedIds.add(id)
-      const maximized = Boolean(value.maximized)
+      const parsedPinned = value.pinned === true ? parsePinnedGeometry(value.pinnedGeometry) : null
+      const pinned = Boolean(parsedPinned)
+      const maximized = pinned ? false : Boolean(value.maximized)
+      const snap = !pinned && !maximized && isWindowSnap(value.snap) ? value.snap : null
       const geometry = sharedGeometry(value.geometry)
-      sharedLayouts.set(id, { geometry, snap: !maximized && isWindowSnap(value.snap) ? value.snap : null })
+      sharedLayouts.set(id, {
+        geometry,
+        snap,
+        pinned,
+        pinnedGeometry: parsedPinned ? { ...parsedPinned } : null,
+      })
+      const workAreaBounds = { width: Math.max(240, viewport.width - 24), height: Math.max(240, viewport.height - 88) }
       restored.push({
         id,
         path,
@@ -333,9 +415,11 @@ function readPersistedWindows(
         geometry: clampToViewport(geometry, viewport),
         minimized: Boolean(value.minimized),
         maximized,
-        snap: !maximized && isWindowSnap(value.snap) && supportsSideWindowSnap(viewport) ? value.snap : null,
+        snap: snap && supportsSideWindowSnap(viewport) ? snap : null,
         z: BASE_WINDOW_Z,
         focusedId: id,
+        pinned,
+        pinnedGeometry: parsedPinned ? clampPinnedWindowGeometry(parsedPinned, workAreaBounds) : null,
       })
     }
     return restored
@@ -349,15 +433,21 @@ function persistWindows(storage: StorageLike | undefined): void {
   try {
     const snapshot = state.windows
       .slice(0, MAX_WINDOWS)
-      .map((windowState) => ({
-        id: windowState.id,
-        path: windowState.path,
-        titleKey: windowState.titleKey,
-        geometry: sharedLayouts.get(windowState.id)?.geometry ?? windowState.geometry,
-        minimized: windowState.minimized,
-        maximized: windowState.maximized,
-        snap: sharedLayouts.get(windowState.id)?.snap ?? null,
-      }))
+      .map((windowState) => {
+        const layout = sharedLayouts.get(windowState.id)
+        const pinned = Boolean(layout ? layout.pinned : windowState.pinned)
+        const pinnedGeometry = pinned ? (layout?.pinnedGeometry ?? windowState.pinnedGeometry) : null
+        return {
+          id: windowState.id,
+          path: windowState.path,
+          titleKey: windowState.titleKey,
+          geometry: layout?.geometry ?? windowState.geometry,
+          minimized: windowState.minimized,
+          maximized: pinned ? false : windowState.maximized,
+          snap: pinned ? null : (layout?.snap ?? null),
+          ...(pinned && pinnedGeometry ? { pinned: true, pinnedGeometry } : {}),
+        }
+      })
     storage?.setItem(WINDOWS_KEY, JSON.stringify(snapshot))
   } catch {
     // Storage full/unavailable: desktop keeps working for the session.
@@ -419,10 +509,17 @@ function normalizeWindowStack(): void {
 
 function resizeForViewport(viewport: ViewportSize, persist = true): void {
   state.sideSplitRatio = normalizeSideSplitRatio(sharedSideSplitRatio, viewport)
+  const workAreaBounds = { width: Math.max(240, viewport.width - 24), height: Math.max(240, viewport.height - 88) }
   for (const windowState of state.windows) {
     const layout = sharedLayouts.get(windowState.id)
     windowState.geometry = clampToViewport(layout?.geometry ?? windowState.geometry, viewport)
-    windowState.snap = !windowState.maximized && supportsSideWindowSnap(viewport) ? layout?.snap ?? null : null
+    windowState.snap = !windowState.pinned && !windowState.maximized && supportsSideWindowSnap(viewport) ? layout?.snap ?? null : null
+    if (windowState.pinned) {
+      const sourcePinned = layout?.pinnedGeometry ?? windowState.pinnedGeometry
+      if (sourcePinned) {
+        windowState.pinnedGeometry = clampPinnedWindowGeometry(sourcePinned, workAreaBounds)
+      }
+    }
   }
   if (persist) {
     // Viewport fitting is local presentation, not an explicit shared layout edit.
@@ -524,6 +621,7 @@ function createDesktopMode() {
         }
         existing.minimized = false
         bringToFront(existing.id)
+        requestWindowReveal(existing.id)
         persistWindows(defaultStorage())
         return existing.id
       }
@@ -533,7 +631,7 @@ function createDesktopMode() {
     const id = nextWindowId++
     nextZ += 1
     const geometry = cascadeGeometry(id, path)
-    sharedLayouts.set(id, { geometry, snap: null })
+    sharedLayouts.set(id, { geometry, snap: null, pinned: false, pinnedGeometry: null })
     state.windows.push({
       id,
       path,
@@ -544,6 +642,8 @@ function createDesktopMode() {
       snap: null,
       z: nextZ,
       focusedId: id,
+      pinned: false,
+      pinnedGeometry: null,
       launchPending: true,
     })
     state.focusedId = id
@@ -602,6 +702,7 @@ function createDesktopMode() {
     if (!target) return
     target.minimized = false
     bringToFront(id)
+    requestWindowReveal(id)
     persistWindows(defaultStorage())
   }
 
@@ -615,6 +716,21 @@ function createDesktopMode() {
   function toggleMaximize(id: number): void {
     const target = state.windows.find((windowState) => windowState.id === id)
     if (!target) return
+    if (target.pinned) {
+      target.pinned = false
+      target.pinnedGeometry = null
+      target.maximized = true
+      target.snap = null
+      const layout = sharedLayouts.get(id)
+      if (layout) {
+        layout.pinned = false
+        layout.pinnedGeometry = null
+        layout.snap = null
+      }
+      bringToFront(id)
+      persistWindows(defaultStorage())
+      return
+    }
     target.maximized = !target.maximized
     target.snap = null
     if (!compactViewport()) {
@@ -622,6 +738,98 @@ function createDesktopMode() {
       if (layout) layout.snap = null
     }
     bringToFront(id)
+    persistWindows(defaultStorage())
+  }
+
+  function pinWindow(
+    id: number,
+    pinnedGeometry: WindowGeometry,
+    bounds: DesktopIconBounds = { width: Math.max(240, defaultViewport().width - 24), height: Math.max(240, defaultViewport().height - 88) },
+  ): void {
+    const target = state.windows.find((windowState) => windowState.id === id)
+    if (!target || compactViewport()) return
+    const clamped = clampPinnedWindowGeometry(pinnedGeometry, bounds)
+    target.pinned = true
+    target.pinnedGeometry = clamped
+    target.maximized = false
+    target.snap = null
+    target.minimized = false
+    const layout = sharedLayouts.get(id)
+    if (layout) {
+      layout.pinned = true
+      layout.pinnedGeometry = { ...clamped }
+      layout.snap = null
+    } else {
+      sharedLayouts.set(id, {
+        geometry: { ...target.geometry },
+        snap: null,
+        pinned: true,
+        pinnedGeometry: { ...clamped },
+      })
+    }
+    bringToFront(id)
+    persistWindows(defaultStorage())
+  }
+
+  function unpinWindow(id: number, floatingGeometry?: WindowGeometry): void {
+    const target = state.windows.find((windowState) => windowState.id === id)
+    if (!target || !target.pinned) return
+    target.pinned = false
+    target.pinnedGeometry = null
+    target.minimized = false
+    if (floatingGeometry) {
+      target.geometry = clampToViewport(floatingGeometry, defaultViewport())
+    }
+    const layout = sharedLayouts.get(id)
+    if (layout) {
+      layout.pinned = false
+      layout.pinnedGeometry = null
+      if (floatingGeometry && !compactViewport()) {
+        layout.geometry = { ...target.geometry }
+      }
+    }
+    bringToFront(id)
+    persistWindows(defaultStorage())
+  }
+
+  function updatePinnedGeometry(
+    id: number,
+    geometry: WindowGeometry,
+    bounds: DesktopIconBounds,
+    persist = true,
+    resize?: { edge: 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'; startGeometry: WindowGeometry },
+  ): void {
+    const target = state.windows.find((windowState) => windowState.id === id)
+    if (!target || !target.pinned) return
+    const previousWidth = target.pinnedGeometry?.width ?? target.geometry.width
+    const previousHeight = target.pinnedGeometry?.height ?? target.geometry.height
+    const clamped = resize
+      ? clampPinnedWindowResize(resize.startGeometry, geometry, resize.edge, bounds)
+      : clampPinnedWindowGeometry(geometry, bounds)
+    target.pinnedGeometry = clamped
+    const layout = sharedLayouts.get(id)
+    if (layout && !compactViewport()) {
+      const previousShared = layout.pinnedGeometry
+      layout.pinned = true
+      layout.pinnedGeometry = {
+        ...clamped,
+        width: clamped.width !== previousWidth ? clamped.width : (previousShared?.width ?? clamped.width),
+        height: clamped.height !== previousHeight ? clamped.height : (previousShared?.height ?? clamped.height),
+      }
+    }
+    if (clamped.width !== previousWidth || clamped.height !== previousHeight) {
+      sizeDirtyWindowIds.add(id)
+    }
+    if (persist) {
+      commitWindowPreference(target)
+      persistWindows(defaultStorage())
+    }
+  }
+
+  function commitPinnedGeometry(id: number): void {
+    const target = state.windows.find((windowState) => windowState.id === id)
+    if (!target || !target.pinned) return
+    commitWindowPreference(target)
     persistWindows(defaultStorage())
   }
 
@@ -682,6 +890,15 @@ function createDesktopMode() {
   function snapWindow(id: number, snap: WindowSnapTarget): void {
     const target = state.windows.find((windowState) => windowState.id === id)
     if (!target) return
+    if (target.pinned) {
+      target.pinned = false
+      target.pinnedGeometry = null
+      const layout = sharedLayouts.get(id)
+      if (layout) {
+        layout.pinned = false
+        layout.pinnedGeometry = null
+      }
+    }
     if (snap === 'maximize') {
       target.maximized = true
       target.snap = null
@@ -727,6 +944,7 @@ function createDesktopMode() {
     state: readonly(state),
     windows,
     focusedId: computed(() => state.focusedId),
+    revealRequest: computed(() => state.revealRequest),
     sideSplitRatio: computed(() => state.sideSplitRatio),
     mode: computed(() => state.mode),
     enterDesktop,
@@ -739,6 +957,10 @@ function createDesktopMode() {
     restoreWindow,
     toggleMinimized,
     toggleMaximize,
+    pinWindow,
+    unpinWindow,
+    updatePinnedGeometry,
+    commitPinnedGeometry,
     focusWindow,
     updateGeometry,
     commitGeometry,
@@ -765,6 +987,7 @@ export function resetDesktopModeForTest(): void {
   state.windows.splice(0, state.windows.length)
   state.focusedId = 0
   state.sideSplitRatio = DEFAULT_SIDE_SPLIT_RATIO
+  state.revealRequest = { id: 0, seq: 0 }
   nextWindowId = 1
   nextZ = BASE_WINDOW_Z
   windowPreferences.clear()

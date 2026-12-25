@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest'
-import { initializeDesktopMode, resetDesktopModeForTest, useDesktopMode } from './desktopMode'
+import {
+  applyDesktopPreferences,
+  desktopPreferencesSnapshot,
+  initializeDesktopMode,
+  parseDesktopSessionPreferences,
+  resetDesktopModeForTest,
+  useDesktopMode,
+} from './desktopMode'
 
 function makeStorage(): { store: Map<string, string>; getItem: (k: string) => string | null; setItem: (k: string, v: string) => void } {
   const store = new Map<string, string>()
@@ -513,5 +520,61 @@ describe('desktop mode', () => {
     desktop.closeWindow(id)
     expect(desktop.windows.value).toHaveLength(0)
     expect(desktop.focusedId.value).toBe(0)
+  })
+
+  it('pins multiple windows to the desktop, persists them across reload and preferences sync, and unpins cleanly', () => {
+    window.localStorage.clear()
+    setupViewport(1440, 900)
+    initializeDesktopMode(window.localStorage, { width: 1440, height: 900 })
+    const desktop = useDesktopMode()
+    desktop.enterDesktop()
+    const first = desktop.openWindow('/overview', 'route.overview', false)
+    const second = desktop.openWindow('/files', 'route.files', true)
+
+    desktop.pinWindow(first, { left: 220, top: 24, width: 640, height: 480 }, { width: 1416, height: 812 })
+    desktop.pinWindow(second, { left: 220, top: 540, width: 680, height: 500 }, { width: 1416, height: 812 })
+
+    const firstState = desktop.windows.value.find((item) => item.id === first)!
+    const secondState = desktop.windows.value.find((item) => item.id === second)!
+    expect(firstState.pinned).toBe(true)
+    expect(firstState.pinnedGeometry).toEqual({ left: 220, top: 24, width: 640, height: 480 })
+    expect(secondState.pinned).toBe(true)
+    expect(secondState.pinnedGeometry).toEqual({ left: 220, top: 540, width: 680, height: 500 })
+
+    // Snapshot & parse round-trip matches the preferences API DTO contract.
+    const snapshot = desktopPreferencesSnapshot()
+    const parsed = parseDesktopSessionPreferences(JSON.parse(JSON.stringify(snapshot)))
+    expect(parsed).toBeDefined()
+    expect(parsed?.windows.filter((item) => item.pinned)).toHaveLength(2)
+
+    // Resizing down to compact and back preserves pinned state in sharedLayouts.
+    desktop.resizeForViewport({ width: 420, height: 800 })
+    desktop.resizeForViewport({ width: 1440, height: 900 })
+    expect(desktop.windows.value.find((item) => item.id === second)?.pinned).toBe(true)
+    expect(desktop.windows.value.find((item) => item.id === second)?.pinnedGeometry?.top).toBe(540)
+
+    // Reloading from localStorage restores both pinned windows.
+    resetDesktopModeForTest()
+    initializeDesktopMode(window.localStorage, { width: 1440, height: 900 })
+    expect(desktop.windows.value.find((item) => item.id === first)?.pinned).toBe(true)
+    expect(desktop.windows.value.find((item) => item.id === second)?.pinnedGeometry?.top).toBe(540)
+
+    // Applying preferences restores pinned state and unpinning switches back to floating geometry.
+    resetDesktopModeForTest()
+    applyDesktopPreferences(parsed!)
+    expect(desktop.windows.value.find((item) => item.id === first)?.pinned).toBe(true)
+    desktop.unpinWindow(first, { left: 160, top: 90, width: 640, height: 480 })
+    const unpinned = desktop.windows.value.find((item) => item.id === first)!
+    expect(unpinned.pinned).toBe(false)
+    expect(unpinned.pinnedGeometry).toBeNull()
+    expect(unpinned.geometry).toMatchObject({ left: 160, top: 90, width: 640, height: 480 })
+
+    // Maximizing a pinned window cleanly unpins it into maximized floating mode.
+    desktop.toggleMaximize(second)
+    const maximized = desktop.windows.value.find((item) => item.id === second)!
+    expect(maximized.pinned).toBe(false)
+    expect(maximized.pinnedGeometry).toBeNull()
+    expect(maximized.maximized).toBe(true)
+    window.localStorage.clear()
   })
 })
