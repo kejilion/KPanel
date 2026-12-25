@@ -693,6 +693,30 @@ const systemSummary = {
       usedBytes: 27 * 1024 ** 3,
       usagePercent: 33.75,
     },
+    {
+      device: '/dev/mapper/trim_nas-0',
+      mountPoint: '/vol1',
+      fileSystem: 'btrfs',
+      totalBytes: 8 * 1024 ** 4,
+      usedBytes: Math.round(5.48 * 1024 ** 4),
+      usagePercent: 68.5,
+    },
+    {
+      device: '/dev/mapper/cachedev_1',
+      mountPoint: '/volume2',
+      fileSystem: 'btrfs',
+      totalBytes: 16 * 1024 ** 4,
+      usedBytes: Math.round(13.18 * 1024 ** 4),
+      usagePercent: 82.4,
+    },
+    {
+      device: 'tank',
+      mountPoint: '/mnt/tank',
+      fileSystem: 'zfs',
+      totalBytes: 24 * 1024 ** 4,
+      usedBytes: Math.round(21.89 * 1024 ** 4),
+      usagePercent: 91.2,
+    },
   ],
   network: {
     receivedBytes: 24 * 1024 ** 3,
@@ -770,9 +794,10 @@ function visualClusterTelemetry({ hostname, os, osId, uptimeSeconds, receivedByt
   }
 }
 
-function visualClusterHost({ id, name, isLocal, state, hostname, os, osId, uptimeSeconds, receivedBytes, sentBytes, usagePercent, city, country, countryCode, kind = isLocal ? 'panel' : 'light_node', federationProtocol = 'v1', scope = 'cluster.summary.read', fileTransferAvailable = false, securityEntrancePath = '' }) {
+function visualClusterHost({ id, name, isLocal, state, hostname, os, osId, uptimeSeconds, receivedBytes, sentBytes, usagePercent, city, country, countryCode, kind = isLocal ? 'panel' : 'light_node', federationProtocol = 'v1', scope = 'cluster.summary.read', fileTransferAvailable = false, securityEntrancePath = '', disks = undefined }) {
   const telemetry = visualClusterTelemetry({ hostname, os, osId, uptimeSeconds, receivedBytes, sentBytes, usagePercent, city, country, countryCode })
   return {
+    ...(disks ? { disks } : {}),
     id,
     isLocal,
     name,
@@ -810,6 +835,7 @@ const visualClusterHosts = [
     os: 'Debian GNU/Linux 13', osId: 'debian', uptimeSeconds: 864000,
     receivedBytes: 24 * 1024 ** 3, sentBytes: 11 * 1024 ** 3,
     city: 'Shanghai', country: 'China', countryCode: 'CN',
+    disks: systemSummary.disks,
   }),
   visualClusterHost({
     id: 'b'.repeat(32), name: 'edge-melbourne', isLocal: false, state: 'degraded', hostname: 'edge-melbourne',
@@ -861,11 +887,20 @@ const mockNotificationHosts = [
 // Give notification preview hosts matching inventory entries for their OS marks.
 visualClusterHosts.push(
   visualClusterHost({ id: 'preview-es', name: '西班牙（演示）', hostname: 'preview-es', isLocal: false, state: 'online',
-    os: 'Ubuntu 24.04 LTS', osId: 'ubuntu', uptimeSeconds: 432000, receivedBytes: 8 * 1024 ** 3, sentBytes: 3 * 1024 ** 3,
-    city: 'Madrid', country: 'Spain', countryCode: 'ES' }),
+    os: 'Windows Server 2025', osId: 'windows', uptimeSeconds: 432000, receivedBytes: 8 * 1024 ** 3, sentBytes: 3 * 1024 ** 3,
+    city: 'Madrid', country: 'Spain', countryCode: 'ES',
+    disks: [
+      { device: 'C:\\', mountPoint: '/C', fileSystem: 'NTFS', totalBytes: 256 * 1024 ** 3, usedBytes: 64 * 1024 ** 3, usagePercent: 25 },
+      { device: 'D:\\', mountPoint: '/D', fileSystem: 'NTFS', totalBytes: 2 * 1024 ** 4, usedBytes: Math.round(1.4 * 1024 ** 4), usagePercent: 70 },
+    ] }),
   visualClusterHost({ id: 'preview-production', name: '生产环境（演示）', hostname: 'preview-production', isLocal: false, state: 'online',
     os: 'Rocky Linux 9', osId: 'rocky', uptimeSeconds: 864000, receivedBytes: 24 * 1024 ** 3, sentBytes: 11 * 1024 ** 3,
-    city: 'Singapore', country: 'Singapore', countryCode: 'SG' }),
+    city: 'Singapore', country: 'Singapore', countryCode: 'SG',
+    disks: [
+      { device: '/dev/nvme0n1p2', mountPoint: '/', fileSystem: 'ext4', totalBytes: 120 * 1024 ** 3, usedBytes: 36 * 1024 ** 3, usagePercent: 30 },
+      { device: '/dev/mapper/cachedev1', mountPoint: '/share/CACHEDEV1_DATA', fileSystem: 'ext4', totalBytes: 12 * 1024 ** 4, usedBytes: Math.round(9.4 * 1024 ** 4), usagePercent: 78.3 },
+      { device: '/dev/sdb1', mountPoint: '/srv/dev-disk-by-uuid-nas01', fileSystem: 'xfs', totalBytes: 4 * 1024 ** 4, usedBytes: Math.round(3.72 * 1024 ** 4), usagePercent: 93 },
+    ] }),
 )
 const mockNotificationScenarios = [
   { host: 0, rule: 'server-expiry', kind: 'info', body: `到期日期：${new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10)}\n剩余天数：7`, delivery: 'local_only' },
