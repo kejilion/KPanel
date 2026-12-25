@@ -13,7 +13,7 @@
     "Makefile": "c4aba38a7e5cbb48e67b9e358a93a705856dc42db0cda24c07b3c4ec8b25a034"
   },
   "closureSha256": "6b40da2b1d86a3738c9ddb927726b1f8fa015398b4a0bbd369e8b0444300d88f",
-  "firstPartySourceSha256": "0dca8970f48c1f3ba01336e30689a2e4a98ea4ec83afa222ae58c5bb3a8c2c5e",
+  "firstPartySourceSha256": "0f10b213e50830c32c9ca82f610254f79bc64cb8fac6e8e7917e2d8115439799",
   "buildTargetHashEncoding": "UTF-8 with LF line endings",
   "closureEncoding": "SHA256 of JSON.stringify of ordered OS/architecture rows; packages sorted by import path; path, module and selected version; stdlib go1.27.4; main-module packages additionally bind relative sourceDirectory and sorted actual GoFiles.",
   "firstPartySourceEncoding": "SHA256 of JSON.stringify of all cmd/internal Go source path and SHA256 pairs sorted by relative path; contents normalized to UTF-8 LF. All actual main-module production GoFiles must be covered. Generated .pb.go and .proto files or symlinks require a new review.",
@@ -218,7 +218,7 @@
       "workflowFileSha256": "22cfb31c7a991d0d484ecfb6f9d2ff7b3370be37f663f6efa67f3f09dbce4ff7",
       "scanAnnotationsSha256": "4f728a2cbd4e80195eed4bdd7071ea56c59e214a2e4dce1eae318d78a3327b92",
       "receiptSha256": "fd17ee12fbd40cd3af36c8279659b4e7d75bbe3f06a61ff831c140d6d963afa8",
-      "bindingSha256": "64e7c8008831e84b09243e80ef3a107b50eaeb7833b452ef6a8fd97855b0a98c"
+      "bindingSha256": "e3e314974fe629c0a783a7288bef18251920b5c71cdc454f906ee8702844a202"
     }
   },
   "findings": [

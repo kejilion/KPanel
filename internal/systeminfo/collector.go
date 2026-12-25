@@ -658,7 +658,11 @@ func diskSummaries(data string, usage func(string) (uint64, uint64, float64, boo
 			UsagePercent: usagePercent,
 		})
 	}
-	return contract.BoundDiskSummaries(result)
+	bounded := contract.BoundDiskSummaries(result)
+	if len(bounded) == 0 {
+		return []contract.DiskSummary{}
+	}
+	return bounded
 }
 
 func diskCapacity(blocks, free, available, blockSize uint64) (
