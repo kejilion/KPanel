@@ -27,6 +27,7 @@ const providerPresets:Array<{id:string;name:string;protocol:AIProtocol;apiMode?:
   {id:'anthropic',name:'Anthropic',protocol:'anthropic',baseUrl:'https://api.anthropic.com/v1',endpointScope:'public'},
   {id:'gemini',name:'Google Gemini',protocol:'gemini',baseUrl:'https://generativelanguage.googleapis.com/v1beta',endpointScope:'public'},
   {id:'openrouter',name:'OpenRouter',protocol:'openai_compatible',baseUrl:'https://openrouter.ai/api/v1',endpointScope:'public'},
+  {id:'trustedrouter',name:'TrustedRouter',protocol:'openai_compatible',baseUrl:'https://api.trustedrouter.com/v1',endpointScope:'public'},
   {id:'deepseek',name:'DeepSeek',protocol:'openai_compatible',baseUrl:'https://api.deepseek.com',endpointScope:'public'},
   {id:'qwen',name:'Qwen / 百炼',protocol:'openai_compatible',baseUrl:'https://dashscope.aliyuncs.com/compatible-mode/v1',endpointScope:'public'},
   {id:'moonshot',name:'Moonshot',protocol:'openai_compatible',baseUrl:'https://api.moonshot.cn/v1',endpointScope:'public'},
