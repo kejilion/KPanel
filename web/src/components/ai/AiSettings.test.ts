@@ -29,6 +29,18 @@ describe('AI provider API mode', () => {
     expect(wrapper.find('select[aria-label="OpenAI API 模式"]').exists()).toBe(false)
   })
 
+  it('saves the TrustedRouter preset with its own address and Chat Completions', async () => {
+    mocks.create.mockResolvedValue({id:'p-tr'})
+    const wrapper = mount(AiSettings, { props: { providers: [], models: [] } })
+    await wrapper.get('select[aria-label="Provider 快速预设"]').setValue('trustedrouter')
+    await wrapper.get('.ai-secret-input input').setValue('secret-for-test')
+    await wrapper.get('.ai-provider-submit .button--primary').trigger('click')
+    await flushPromises()
+    expect(mocks.create).toHaveBeenLastCalledWith(expect.objectContaining({
+      name: 'TrustedRouter', protocol: 'openai_compatible', apiMode: 'chat_completions', baseUrl: 'https://api.trustedrouter.com/v1', endpointScope: 'public',
+    }))
+  })
+
   it('restores the saved mode when editing a provider', async () => {
     const wrapper = mount(AiSettings, { props: { providers: [{
       id: 'p1', name: 'Responses', protocol: 'openai_compatible', apiMode: 'responses', baseUrl: 'https://api.example.com/v1',

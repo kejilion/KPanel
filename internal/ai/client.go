@@ -785,6 +785,9 @@ func (c *HTTPModelClient) do(ctx context.Context, provider Provider, apiKey, met
 	for name, value := range headers {
 		request.Header.Set(name, value)
 	}
+	if isTrustedRouter(provider) {
+		request.Header.Set("X-Title", "KPanel")
+	}
 	response, err := c.client(provider).Do(request)
 	if err != nil {
 		return nil, safeProviderTransportError(err, apiKey)
@@ -1686,6 +1689,11 @@ func providerNativeContextMatches(providerID, model, storedProviderID, storedMod
 	return storedProviderID == providerID && (storedModel == "" || storedModel == model)
 }
 
+func isTrustedRouter(provider Provider) bool {
+	parsed, err := url.Parse(provider.BaseURL)
+	return err == nil && provider.Protocol == ProtocolOpenAICompatible && strings.EqualFold(parsed.Hostname(), "api.trustedrouter.com")
+}
+
 func (c *HTTPModelClient) Models(ctx context.Context, provider Provider, apiKey string) ([]Model, error) {
 	if provider.Protocol == ProtocolAnthropic {
 		return nil, errors.New("Anthropic model discovery is not available; add models manually")
@@ -1695,6 +1703,15 @@ func (c *HTTPModelClient) Models(ctx context.Context, provider Provider, apiKey 
 	if provider.Protocol == ProtocolGemini {
 		endpoint = "/models"
 		headers = map[string]string{"X-Goog-Api-Key": apiKey, "Accept": "application/json"}
+	}
+	if isTrustedRouter(provider) {
+		// Its model list is public, so only /key shows whether the API key works.
+		response, err := c.do(ctx, provider, apiKey, http.MethodGet, "/key", nil, headers)
+		if err != nil {
+			return nil, err
+		}
+		_ = response.Body.Close()
+		endpoint, headers = "/models?output_modalities=text", map[string]string{"Accept": "application/json"}
 	}
 	response, err := c.do(ctx, provider, apiKey, http.MethodGet, endpoint, nil, headers)
 	if err != nil {
